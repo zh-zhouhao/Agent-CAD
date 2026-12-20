@@ -49,7 +49,7 @@ Workspace::Workspace(oda::Runtime &runtime) : runtime_(runtime)
         QLabel#brand { font-size:17px; color:#006d79; font-weight:700; padding:0 14px 0 8px; }
         QTabWidget::pane { border:0; }
         QTabBar::tab { padding:8px 14px; background:#dce3eb; color:#425269; }
-        QTabBar::tab:selected { border-top:3px solid #32c5bd; background:#18212d; color:white; }
+        QTabBar::tab:selected { border-top:3px solid #008888; background:#e6f4f5; color:#0c404c; }
         QLineEdit, QListWidget, QTableWidget { background:white; border:1px solid #d9e1e9; padding:5px; color:#25384c; }
         QListWidget::item { padding:6px; }
         QListWidget::item:selected { background:#d4efee; color:#075962; }

@@ -90,6 +90,15 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
     EXPECT_FALSE(scripts.registered("PARTIAL"));
     EXPECT_TRUE(scripts.registered("PLATE"));
     EXPECT_EQ(scripts.plugins().size(), 2u);
+    write("broken.py", "import cad\n@cad.command('LINE')\ndef override(): pass\n");
+    EXPECT_THROW(scripts.manage("load", broken), std::runtime_error);
+    EXPECT_FALSE(scripts.registered("LINE"));
+    ASSERT_TRUE(QDir(temp.path()).mkdir("sub"));
+    auto outside = write("sub/plugin.json", R"({"id":"escape","version":"1","name":"越界","entry":"../outside.py","api_version":1})");
+    write("outside.py", "import cad\n@cad.command('OUTSIDE')\ndef outside(): pass\n");
+    EXPECT_THROW(scripts.manage("load", outside), std::runtime_error);
+    EXPECT_FALSE(scripts.registered("OUTSIDE"));
+    EXPECT_TRUE(scripts.registered("PLATE"));
     EXPECT_THROW(run("import cad\ncad.draw.line((0,0),(1,1))\nraise ValueError('cancel')"), std::runtime_error);
     EXPECT_THROW(run("import cad\ncad.draw.circle((0,0),2)\ntry: cad.draw.circle((1,1),False)\nexcept ValueError: pass"), std::runtime_error);
     EXPECT_EQ(firstDifference(original, session.model()), "");
@@ -105,6 +114,8 @@ assert doc.entity(b.id).radius == 4 and c.center == (20,5)
 print(len(doc.model_space))
 )PY");
     EXPECT_EQ(log, "3");
+    EXPECT_TRUE(scripts.execute(*page, {}, "script", root + "/examples/inspect_current.py").contains("CIRCLE"));
+    EXPECT_THROW(run("import cad\ncad.ops.execute('UNDO')"), std::runtime_error);
     EXPECT_THROW(run("import cad\nprint(cad.retained.layer)"), std::runtime_error);
     std::vector<Handle> ids;
     for (const auto &entry : session.model().entities)

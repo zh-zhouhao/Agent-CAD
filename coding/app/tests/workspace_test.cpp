@@ -18,6 +18,10 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     QApplication::processEvents();
     auto *page = window.current();
     ASSERT_TRUE(page && page->ready());
+#ifndef PYTHONODA_TEST_SCRIPTS
+    EXPECT_FALSE(window.scripts.available());
+    EXPECT_THROW(window.scripts.manage("load", "unused"), std::logic_error);
+#endif
     auto *input = window.findChild<QLineEdit *>("command");
     ASSERT_NE(input, nullptr);
     auto enter = [&](QString text)

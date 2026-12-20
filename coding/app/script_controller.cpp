@@ -36,6 +36,7 @@ bool ScriptController::registered(const QString &command) const
     return false;
 }
 
+#ifdef PYTHONODA_WITH_PYTHON
 QString ScriptController::invoke(const std::string &action, const QString &arg, scripts::Context *ctx)
 {
     if (QThread::currentThread() != QCoreApplication::instance()->thread())
@@ -89,4 +90,16 @@ QString ScriptController::execute(Canvas &canvas, const QString &path, const std
     canvas.refresh(fit);
     return output;
 }
+#else
+// 纯原生预设从编译期移除模块解析和执行路径，目录里存在同名 DLL 也不会加载。
+QString ScriptController::manage(const std::string &, const QString &)
+{
+    throw std::logic_error("当前构建不包含脚本功能");
+}
+
+QString ScriptController::execute(Canvas &, const QString &, const std::string &, const QString &)
+{
+    throw std::logic_error("当前构建不包含脚本功能");
+}
+#endif
 } // namespace pythonoda
