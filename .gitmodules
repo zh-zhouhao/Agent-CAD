@@ -1,0 +1,6 @@
+[submodule "package_tools/vcpkg"]
+	path = package_tools/vcpkg
+	url = git@github.com:zh-zhouhao/vcpkg.git
+[submodule "package_tools/vcpkg-overlay"]
+	path = package_tools/vcpkg-overlay
+	url = git@github.com:zh-zhouhao/vcpkg-overlay.git
