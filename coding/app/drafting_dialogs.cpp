@@ -1,15 +1,19 @@
 #include "canvas.h"
+#include "ui/icons.h"
+#include <QAction>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStackedWidget>
+#include <QTableWidget>
 #include <pythonoda/commands/drafting.h>
 
 namespace pythonoda
@@ -72,6 +76,8 @@ bool Canvas::draftingDialog(const QString &token)
                 throw std::invalid_argument("请选择一条单行文字");
             t = std::get<TextLabel>(session.model().entities.at(*ids.begin()).geometry);
         }
+        if (t.content.size() > 255)
+            throw std::invalid_argument("文字超过 255 个字符，已保留原文");
         Form form(this, edit ? "编辑单行文字" : "单行文字", edit ? "应用" : "指定插入点");
         form.setObjectName("textForm");
         auto *content = new QLineEdit(QString::fromStdWString(t.content));
@@ -81,13 +87,17 @@ bool Canvas::draftingDialog(const QString &token)
         form.form->addRow("文字内容", content);
         auto *h = form.number("字高", t.height, 0.000001);
         auto *r = form.number("旋转角（°）", t.rotation * 180 / pi);
+        const double initialHeight = h->value(), initialRotation = r->value();
         if (!form.exec())
             return true;
         if (content->text().trimmed().isEmpty())
             throw std::invalid_argument("文字内容不能为空");
         t.content = content->text().toStdWString();
-        t.height = h->value();
-        t.rotation = r->value() * pi / 180;
+        // 仅更改正文时保留图中原始精度，避免数值框的显示舍入改变几何。
+        if (h->value() != initialHeight)
+            t.height = h->value();
+        if (r->value() != initialRotation)
+            t.rotation = r->value() * pi / 180;
         if (edit)
         {
             session.apply({oda::SetText{*ids.begin(), t.content, t.height, t.rotation}});
@@ -171,12 +181,31 @@ void Canvas::blockManager()
     QDialog dialog(this);
     dialog.setWindowTitle("块管理");
     dialog.setObjectName("blockManager");
-    dialog.setMinimumSize(425, 400);
+    dialog.setMinimumSize(490, 430);
     auto *layout = new QVBoxLayout(&dialog);
-    layout->addWidget(new QLabel("本地图块                                        模型空间直接参照数"));
-    auto *list = new QListWidget;
+    auto *filter = new QLineEdit;
+    filter->setPlaceholderText("查找本地图块");
+    filter->setClearButtonEnabled(true);
+    filter->setObjectName("blockSearch");
+    filter->addAction(ui::icon(ui::Glyph::Search), QLineEdit::LeadingPosition)->setEnabled(false);
+    layout->addWidget(filter);
+    auto *list = new QTableWidget(0, 3);
     list->setObjectName("blockList");
-    layout->addWidget(list);
+    list->setHorizontalHeaderLabels({"块名", "模型参照数", "类型"});
+    list->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    list->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    list->verticalHeader()->hide();
+    list->setSelectionMode(QAbstractItemView::SingleSelection);
+    list->setSelectionBehavior(QAbstractItemView::SelectRows);
+    list->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    list->setShowGrid(false);
+    list->setAlternatingRowColors(true);
+    auto *empty = new QLabel;
+    empty->setAlignment(Qt::AlignCenter);
+    auto *stack = new QStackedWidget;
+    stack->addWidget(list);
+    stack->addWidget(empty);
+    layout->addWidget(stack, 1);
     auto *buttons = new QHBoxLayout;
     layout->addLayout(buttons);
     auto button = [&](const char *label)
@@ -202,7 +231,11 @@ void Canvas::blockManager()
     insert->setObjectName("insertBlock");
     insert->setDefault(true);
     layout->addWidget(insert);
-    auto selected = [&] { return list->currentItem() ? list->currentItem()->data(Qt::UserRole).toString() : QString(); };
+    auto selected = [&]
+    {
+        auto *item = list->item(list->currentRow(), 0);
+        return item ? item->text() : QString();
+    };
     auto sync = [&]
     {
         auto it = session.model().blocks.find(selected().toStdWString());
@@ -213,26 +246,41 @@ void Canvas::blockManager()
     };
     auto refreshList = [&](const QString &preferred)
     {
-        list->clear();
+        list->setRowCount(0);
         int row = 0;
         for (const auto &[key, b] : session.model().blocks)
         {
             auto name = QString::fromStdWString(key);
-            auto *item = new QListWidgetItem(name + QString("        × %1").arg(b.references) + (b.attributes ? "    含属性定义" : ""), list);
-            item->setData(Qt::UserRole, name);
+            if (!name.contains(filter->text().trimmed(), Qt::CaseInsensitive))
+                continue;
+            const int n = list->rowCount();
+            list->insertRow(n);
+            auto *keyItem = new QTableWidgetItem(ui::icon(ui::Glyph::Block), name);
+            keyItem->setToolTip(name);
+            list->setItem(n, 0, keyItem);
+            auto *count = new QTableWidgetItem(QString::number(b.references));
+            count->setTextAlignment(Qt::AlignCenter);
+            list->setItem(n, 1, count);
+            list->setItem(n, 2, new QTableWidgetItem(b.attributes ? "含属性" : "普通块"));
             if (name == preferred)
-                row = list->count() - 1;
+                row = n;
         }
-        if (list->count())
-            list->setCurrentRow(row);
+        bool hasRows = list->rowCount() > 0;
+        stack->setCurrentIndex(hasRows ? 0 : 1);
+        if (hasRows)
+            list->setCurrentCell(row, 0);
         else
-        {
-            auto *item = new QListWidgetItem("暂无块定义，先选中图形再创建块。", list);
-            item->setFlags(Qt::NoItemFlags);
-        }
+            empty->setText(session.model().blocks.empty() ? "暂无块定义，先选中图形再创建块。" : "没有符合条件的块");
         sync();
     };
-    connect(list, &QListWidget::currentRowChanged, &dialog, sync);
+    connect(filter, &QLineEdit::textChanged, &dialog, [&] { refreshList(selected()); });
+    connect(list, &QTableWidget::currentCellChanged, &dialog, sync);
+    connect(list, &QTableWidget::cellDoubleClicked, &dialog,
+            [&]
+            {
+                if (insert->isEnabled())
+                    dialog.accept();
+            });
     refreshList({});
     connect(create, &QPushButton::clicked, &dialog, [&] { dialog.done(2); });
     connect(insert, &QPushButton::clicked, &dialog, &QDialog::accept);
@@ -260,6 +308,7 @@ void Canvas::blockManager()
                 session.apply({oda::RenameBlock{old.toStdWString(), next.toStdWString()}});
             }
             finishEdit();
+            filter->clear();
             refreshList(next);
         }
         catch (const std::exception &error)

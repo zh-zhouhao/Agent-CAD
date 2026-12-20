@@ -36,7 +36,7 @@ void Canvas::activate(Tool tool)
     if ((tool == Tool::Copy || tool == Tool::Rotate || tool == Tool::Trim || tool == Tool::Mirror || tool == Tool::Extend || tool == Tool::Block ||
          tool == Tool::Polar) &&
         selection.empty())
-        throw std::invalid_argument(tool == Tool::Trim ? "请先选择修剪边界" : "请先选择要编辑的对象");
+        throw std::invalid_argument(tool == Tool::Trim ? "请先选择修剪边界" : tool == Tool::Extend ? "请先选择延伸边界" : "请先选择要编辑的对象");
     if (tool == Tool::Offset && selection.size() != 1)
         throw std::invalid_argument("请先选择一条要偏移的曲线");
     if ((tool == Tool::DimRadius || tool == Tool::DimDiameter) &&

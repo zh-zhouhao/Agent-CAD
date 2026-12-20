@@ -606,6 +606,14 @@ TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
                        {
                            auto *d = window.findChild<QDialog *>("blockManager");
                            ASSERT_TRUE(d);
+                           auto *filter = d->findChild<QLineEdit *>("blockSearch");
+                           auto *insert = d->findChild<QPushButton *>("insertBlock");
+                           ASSERT_TRUE(filter && insert);
+                           filter->setText("空结果");
+                           EXPECT_FALSE(insert->isEnabled());
+                           filter->setText("安装");
+                           EXPECT_TRUE(insert->isEnabled());
+                           filter->clear();
                            EXPECT_TRUE(d->grab().save("block-manager.png"));
                            d->accept();
                        });
