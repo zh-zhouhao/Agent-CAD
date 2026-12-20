@@ -15,8 +15,11 @@ def _parameters(steps, values):
     rows = []
     points = [p for step in steps if step["op"] in ("line", "circle", "polyline", "arc")
               for p in step["points"]]
+    # 有主体轮廓时，标注界线与文字不能改变 W、H 的测量范围。
+    if not points:
+        points = [p for s in steps for p in s.get("points", ())]
     # 圆弧不能做非等比拉伸。旋转与非等比缩放也不能交换顺序。
-    stretch = not any(s["op"] in ("arc", "rotate") for s in steps)
+    stretch = not any(s["op"] in ("arc", "rotate", "polar", "mirror", "define_block", "insert") for s in steps)
 
     def add(key, label, original, positive=False):
         value = _number(values.get(key, original), positive)
@@ -137,6 +140,37 @@ def _operations(steps, names, transform):
                 vertices = ",\n            ".join(map(point, s["points"]))
                 args = f"[\n            {vertices},\n        ], closed={s['closed']!r}"
             lines.append(f"{name} = cad.draw.{op}({args}, layer={layer!r})")
+        elif op in ("text", "set_text"):
+            args = f"{s['text']!r}, height={s['height']!r}, rotation={s['rotation']!r}"
+            if op == "text":
+                lines.append(f"{name} = cad.draw.text({point(s['points'][0])}, {args}, layer={layer!r})")
+            else:
+                lines.append(f"{target}.set_text({args})")
+        elif op in ("dim_aligned", "dim_linear"):
+            args = ", ".join(map(point, s["points"]))
+            if op == "dim_linear":
+                args += f", angle={s['angle']!r}"
+            lines.append(f"{name} = cad.draw.{op}({args}, layer={layer!r})")
+        elif op in ("dim_radius", "dim_diameter"):
+            # 圆心随模板移动，弦点相对圆心的向量和半径固定。
+            dx, dy = s["chord"]
+            lines.append(f"cx, cy = {point(s['points'][0])}")
+            lines.append(f"{name} = cad.draw.{op}((cx, cy), (cx + ({dx!r}), cy + ({dy!r})), "
+                         f"leader={s['leader']!r}, layer={layer!r})")
+        elif op == "define_block":
+            if any(k not in names or names[k].startswith("target_") for k in s["members"]):
+                raise ValueError("录制创建块时，请从绘制块成员开始录制")
+            members = ", ".join(names[k] for k in s["members"])
+            lines.append(f"doc.blocks.define({s['name']!r}, {point(s['base'])}, [{members}])")
+        elif op == "insert":
+            lines.append(f"{name} = doc.blocks.insert({s['name']!r}, {point(s['points'][0])}, "
+                         f"scale={s['scale']!r}, rotation={s['rotation']!r}, layer={layer!r})")
+        elif op == "mirror":
+            lines.append(f'{name} = cad.ops.execute("MIRROR", entities=[{target}], '
+                         f'first={point(s["first"])}, second={point(s["second"])}).entity')
+        elif op == "polar":
+            lines.append(f'{name} = cad.ops.execute("ARRAYPOLAR", entities=[{target}], '
+                         f'center={point(s["base"])}, count=2, angle={s["angle"]!r}).entity')
         elif op in ("move", "copy"):
             x, y = s["delta"]
             delta = f"({x!r} * scale_x, {y!r} * scale_y)" if transform else repr((x, y))

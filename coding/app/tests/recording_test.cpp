@@ -75,6 +75,56 @@ protected:
     }
 };
 
+TEST_F(DrawingRecorder, ReplaysDimensionsAndTextWithoutChangingPlateParameters)
+{
+    auto *page = window.current();
+    auto &s = page->session;
+    s.startRecording();
+    page->execute("RECTANG 10,20 110,80");
+    page->execute("TEXT 20,40 4 0 安装板 'A'");
+    s.select({s.model().entities.rbegin()->first}, false, false);
+    page->execute("TEXTEDIT 3 0 安装板  B");
+    page->execute("CIRCLE 20,30 6");
+    page->execute("DIMDIAMETER 20,30 26,30 4");
+    page->execute("DIMLINEAR 10,20 110,20 50,8");
+    DrawingTemplate drawing(window.scripts, s.stopRecording());
+    ASSERT_EQ(drawing.parameters().size(), 4);
+    EXPECT_EQ(drawing.parameters().at(2).toObject()["value"].toDouble(), 100);
+    EXPECT_EQ(drawing.parameters().at(3).toObject()["value"].toDouble(), 60);
+    window.addDrawing();
+    auto *out = window.current();
+    drawing.play(*out);
+    EXPECT_EQ(firstDifference(byCreationOrder(s.model()), byCreationOrder(out->session.model())), "");
+    out->execute("UNDO");
+    drawing.configure({{"length", 200}, {"height", 120}});
+    drawing.play(*out);
+    auto &m = out->session.model();
+    EXPECT_NEAR(std::get<Dimension>(m.entities.rbegin()->second.geometry).measurement(), 200, 1e-7);
+    EXPECT_NEAR(std::get<Dimension>(std::next(m.entities.rbegin())->second.geometry).measurement(), 12, 1e-7);
+}
+
+TEST_F(DrawingRecorder, ReplaysBlockMirrorAndArraysAsOneCommand)
+{
+    auto *page = window.current();
+    auto &s = page->session;
+    s.startRecording();
+    page->execute("LINE 4,1 10,1");
+    s.select({s.model().entities.begin()->first}, false, false);
+    page->execute("BLOCK 定位 4,1");
+    page->execute("INSERT 定位 15,20 2 45");
+    page->execute("MIRROR 0,0 0,1");
+    page->execute("ARRAYPOLAR 0,0 4");
+    page->execute("ARRAY 2 2 40 30");
+    DrawingTemplate drawing(window.scripts, s.stopRecording());
+    window.addDrawing();
+    auto *out = window.current();
+    drawing.play(*out);
+    EXPECT_EQ(firstDifference(byCreationOrder(s.model()), byCreationOrder(out->session.model())), "");
+    out->execute("UNDO");
+    EXPECT_TRUE(out->session.model().blocks.empty());
+    EXPECT_TRUE(out->session.model().entities.empty());
+}
+
 TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
 {
     auto *page = window.current();

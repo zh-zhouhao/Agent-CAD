@@ -70,6 +70,65 @@ QJsonArray describe(const Recording &recording)
                     }
                     else if constexpr (std::is_same_v<T, AddArc>)
                         create("arc", edit.layer, {xy(arcPoint(edit.arc, 0)), xy(arcPoint(edit.arc, 0.5)), xy(arcPoint(edit.arc, 1))});
+                    else if constexpr (std::is_same_v<T, AddText> || std::is_same_v<T, SetText>)
+                    {
+                        if constexpr (std::is_same_v<T, AddText>)
+                        {
+                            create("text", edit.layer, {QJsonValue(xy(edit.text.position))});
+                            step["text"] = QString::fromStdWString(edit.text.content);
+                            step["height"] = edit.text.height;
+                            step["rotation"] = edit.text.rotation * 180 / pi;
+                        }
+                        else
+                        {
+                            ref(edit.handle);
+                            step["op"] = "set_text";
+                            step["text"] = QString::fromStdWString(edit.content);
+                            step["height"] = edit.height;
+                            step["rotation"] = edit.rotation * 180 / pi;
+                        }
+                    }
+                    else if constexpr (std::is_same_v<T, AddDimension>)
+                    {
+                        const auto &d = edit.dimension;
+                        if (d.kind == DimensionKind::Radius || d.kind == DimensionKind::Diameter)
+                        {
+                            create(d.kind == DimensionKind::Radius ? "dim_radius" : "dim_diameter", edit.layer, {QJsonValue(xy(d.first))});
+                            step["chord"] = QJsonArray{d.second.x - d.first.x, d.second.y - d.first.y};
+                            step["leader"] = d.leader;
+                        }
+                        else
+                        {
+                            create(d.kind == DimensionKind::Aligned ? "dim_aligned" : "dim_linear", edit.layer,
+                                   {xy(d.first), xy(d.second), xy(d.location)});
+                            step["angle"] = d.rotation * 180 / pi;
+                        }
+                    }
+                    else if constexpr (std::is_same_v<T, DefineBlock>)
+                    {
+                        step["op"] = "define_block";
+                        step["name"] = QString::fromStdWString(edit.name);
+                        step["base"] = xy(edit.base);
+                        QJsonArray members;
+                        for (auto id : edit.members)
+                            members.append(symbol(id));
+                        step["members"] = members;
+                    }
+                    else if constexpr (std::is_same_v<T, InsertBlock>)
+                    {
+                        create("insert", edit.layer, {QJsonValue(xy(edit.position))});
+                        step["name"] = QString::fromStdWString(edit.name);
+                        step["scale"] = edit.scale;
+                        step["rotation"] = edit.rotation * 180 / pi;
+                    }
+                    else if constexpr (std::is_same_v<T, MirrorEntity>)
+                    {
+                        ref(edit.handle);
+                        step["op"] = "mirror";
+                        step["out"] = symbol(entry.result);
+                        step["first"] = xy(edit.first);
+                        step["second"] = xy(edit.second);
+                    }
                     else if constexpr (std::is_same_v<T, ChangeLayer>)
                     {
                         ref(edit.handle);
@@ -84,6 +143,12 @@ QJsonArray describe(const Recording &recording)
                         if constexpr (std::is_same_v<T, CopyEntity>)
                         {
                             step["op"] = "copy";
+                            if (edit.degrees != 0)
+                            {
+                                step["op"] = "polar";
+                                step["base"] = xy(edit.base);
+                                step["angle"] = edit.degrees;
+                            }
                             step["out"] = symbol(entry.result);
                         }
                     }
