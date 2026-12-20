@@ -1,12 +1,14 @@
 #include "annotations.h"
 #include "curve_operations.h"
 #include <DbArc.h>
+#include <DbBlockReference.h>
 #include <DbBlockTableRecord.h>
 #include <DbCircle.h>
 #include <DbLayerTable.h>
 #include <DbLayerTableRecord.h>
 #include <DbLine.h>
 #include <DbPolyline.h>
+#include <Ge/GeScale3d.h>
 #include <QSet>
 #include <RxDynamicModule.h>
 #include <cmath>
@@ -238,7 +240,14 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                             checkGeometry(entity, op);
                         if constexpr (std::is_same_v<T, MoveEntity> || std::is_same_v<T, CopyEntity>)
                             checkPlanarEntity(entity, op.delta);
-                        if constexpr (std::is_same_v<T, RotateEntity>)
+                        if constexpr (std::is_same_v<T, MirrorEntity>)
+                        {
+                            checkPlanarEntity(entity);
+                            validatePlanar(Line{op.first, op.second});
+                            if (annotation(entity) && entity->isA() != OdDbBlockReference::desc())
+                                throw std::invalid_argument("镜像支持平面曲线和块参照");
+                        }
+                        if constexpr (std::is_same_v<T, RotateEntity> || std::is_same_v<T, CopyEntity>)
                         {
                             checkPlanarEntity(entity);
                             if (!std::isfinite(op.base.x) || !std::isfinite(op.base.y) || op.base.z != 0 || !std::isfinite(op.degrees))
@@ -383,12 +392,72 @@ Handle perform(OdDbDatabase *db, const CopyEntity &edit)
     auto source = editable(db, edit.handle, OdDb::kForRead);
     checkPlanarEntity(source, edit.delta);
     OdDbEntityPtr copy;
-    const auto status = source->getTransformedCopy(OdGeMatrix3d::translation(OdGeVector3d(edit.delta.x, edit.delta.y, 0)), copy);
+    auto transform = OdGeMatrix3d::translation(OdGeVector3d(edit.delta.x, edit.delta.y, 0));
+    if (edit.degrees != 0)
+        transform = transform * OdGeMatrix3d::rotation(std::remainder(edit.degrees, 360.0) * pi / 180, OdGeVector3d::kZAxis,
+                                                       OdGePoint3d(edit.base.x, edit.base.y, 0));
+    const auto status = source->getTransformedCopy(transform, copy);
     if (status != eOk)
         throw OdError(status);
     if (copy.isNull())
         throw std::runtime_error("复制未生成实体");
     return append(db, copy, static_cast<const wchar_t *>(source->layer()));
+}
+
+Handle perform(OdDbDatabase *db, const MirrorEntity &edit)
+{
+    auto src = editable(db, edit.handle, OdDb::kForRead);
+    OdDbEntityPtr copy;
+    auto status = src->getTransformedCopy(OdGeMatrix3d::kIdentity, copy);
+    if (status != eOk)
+        throw OdError(status);
+    if (copy.isNull())
+        throw std::runtime_error("镜像复制失败");
+    // 保留线型、颜色等原图属性。始终在正 Z 平面写入，反射会反转圆弧的起止顺序。
+    const auto angle = 2 * std::atan2(edit.second.y - edit.first.y, edit.second.x - edit.first.x);
+    const auto c = std::cos(angle), s = std::sin(angle);
+    auto reflect = [&](OdGePoint3d p)
+    {
+        const auto x = p.x - edit.first.x, y = p.y - edit.first.y;
+        return OdGePoint3d(edit.first.x + c * x + s * y, edit.first.y + s * x - c * y, 0);
+    };
+    if (auto l = OdDbLine::cast(copy); !l.isNull())
+    {
+        l->setStartPoint(reflect(l->startPoint()));
+        l->setEndPoint(reflect(l->endPoint()));
+    }
+    else if (auto circle = OdDbCircle::cast(copy); !circle.isNull())
+        circle->setCenter(reflect(circle->center()));
+    else if (auto arc = OdDbArc::cast(copy); !arc.isNull())
+    {
+        const auto start = arc->startAngle(), end = arc->endAngle();
+        arc->setCenter(reflect(arc->center()));
+        arc->setStartAngle(positiveAngle(angle - end));
+        arc->setEndAngle(positiveAngle(angle - start));
+    }
+    else if (auto path = OdDbPolyline::cast(copy); !path.isNull())
+    {
+        for (unsigned i = 0; i < path->numVerts(); ++i)
+        {
+            OdGePoint3d p;
+            path->getPointAt(i, p);
+            p = reflect(p);
+            path->setPointAt(i, OdGePoint2d(p.x, p.y));
+        }
+    }
+    else if (auto b = OdDbBlockReference::cast(copy); !b.isNull())
+    {
+        auto k = b->scaleFactors();
+        const auto r = b->rotation();
+        b->setPosition(reflect(b->position()));
+        k.sy = -k.sy;
+        b->setScaleFactors(k);
+        b->setRotation(positiveAngle(angle - r));
+    }
+    else
+        throw std::invalid_argument("对象不支持镜像");
+    checkPlanarEntity(copy);
+    return append(db, copy, static_cast<const wchar_t *>(src->layer()));
 }
 
 Handle perform(OdDbDatabase *db, const RotateEntity &edit)

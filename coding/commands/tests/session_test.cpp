@@ -4,6 +4,63 @@
 
 namespace pythonoda
 {
+TEST(CommandSession, MirrorsArcsAndArraysWithOneUndo)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("ARC 1,0 2,1 3,0");
+    auto id = s.model().entities.begin()->first;
+    s.select({id}, false, false);
+    s.execute("MIRROR 0,0 0,1");
+    auto arc = std::get<Arc>(s.model().entities.rbegin()->second.geometry);
+    EXPECT_NEAR(arc.center.x, -2, 1e-8);
+    EXPECT_NEAR(arcPoint(arc, .5).y, 1, 1e-8);
+    s.execute("UNDO");
+    EXPECT_THROW(s.execute("ARRAY 9999999 9999999 3 4"), std::invalid_argument);
+    EXPECT_TRUE(s.canRedo());
+    s.execute("ARRAY 2 3 -4 5");
+    EXPECT_EQ(s.model().entities.size(), 6u);
+    s.execute("UNDO");
+    s.execute("ARRAYPOLAR 0,0 4");
+    EXPECT_EQ(s.model().entities.size(), 4u);
+    EXPECT_NEAR(std::get<Arc>(s.model().entities.rbegin()->second.geometry).center.y, -2, 1e-9);
+    s.execute("UNDO");
+    EXPECT_EQ(s.model().entities.size(), 1u);
+    s.execute("TEXT 3,4 2 0 板  A");
+    EXPECT_EQ(std::get<TextLabel>(s.model().entities.rbegin()->second.geometry).content, L"板  A");
+    s.execute("DIMVERTICAL 0,0 12,6 14,2");
+    EXPECT_NEAR(std::get<Dimension>(s.model().entities.rbegin()->second.geometry).measurement(), 6, 1e-9);
+}
+
+TEST(CommandSession, ExtendAndFilletRespectPickedEndsUndoAndDwg)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    const auto ids = s.apply({oda::AddLine{{{0, 0}, {6, 0}}, L"0"}, oda::AddLine{{{10, 1}, {10, 10}}, L"0"}, oda::AddCircle{{{14, 0}, 2}, L"0"},
+                              oda::AddPolyline{rectangle({15, -1}, {16, 1}), L"0"}});
+    auto h = [](Handle id) { return QString::fromStdString(formatHandle(id)); };
+    s.select({ids[1], ids[2], ids[3]}, false, false);
+    EXPECT_THROW(s.execute("EXTEND " + h(ids[0]) + " 1,0"), std::invalid_argument);
+    s.execute("EXTEND " + h(ids[0]) + " 5,0");
+    EXPECT_EQ(std::get<Line>(s.model().entities.at(ids[0]).geometry).end.x, 12);
+    auto before = s.model();
+    auto fillet = [&](QString r) { s.execute("FILLET " + r + " " + h(ids[0]) + " 2,0 " + h(ids[1]) + " 10,5"); };
+    EXPECT_THROW(fillet("11"), std::invalid_argument);
+    fillet("2");
+    EXPECT_NEAR(std::get<Line>(s.model().entities.at(ids[0]).geometry).end.x, 8, 1e-9);
+    auto arc = std::get<Arc>(s.model().entities.rbegin()->second.geometry);
+    EXPECT_NEAR(arc.center.x, 8, 1e-9);
+    EXPECT_NEAR(arc.center.y, 2, 1e-9);
+    EXPECT_NEAR(arc.sweep, pi / 2, 1e-9);
+    QTemporaryDir dir;
+    s.saveCopy(dir.filePath("fillet.dwg").toStdWString());
+    s.execute("UNDO");
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    fillet("0");
+    EXPECT_NEAR(std::get<Line>(s.model().entities.at(ids[1]).geometry).start.y, 0, 1e-9);
+    EXPECT_EQ(s.model().entities.size(), 4u);
+}
+
 TEST(CommandSession, RecordsCommittedEditsAcrossUndoRedoAndBranches)
 {
     oda::Runtime runtime;

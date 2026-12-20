@@ -204,7 +204,11 @@ private:
             (*this)(v.handle, v.layer);
         else if constexpr (std::is_same_v<T, SetGeometry>)
             (*this)(v.handle, v.geometry);
-        else if constexpr (std::is_same_v<T, MoveEntity> || std::is_same_v<T, CopyEntity>)
+        else if constexpr (std::is_same_v<T, CopyEntity>)
+            (*this)(v.handle, v.delta, v.base, v.degrees);
+        else if constexpr (std::is_same_v<T, MirrorEntity>)
+            (*this)(v.handle, v.first, v.second);
+        else if constexpr (std::is_same_v<T, MoveEntity>)
             (*this)(v.handle, v.delta);
         else if constexpr (std::is_same_v<T, RotateEntity>)
             (*this)(v.handle, v.base, v.degrees);

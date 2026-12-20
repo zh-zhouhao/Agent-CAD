@@ -1,7 +1,12 @@
+# 共享几何计算只产生编辑计划。Python 模块无需链接 SDK，也不跨进程传递原生指针。
+add_library(cad_drafting STATIC include/pythonoda/commands/drafting.h src/drafting.cpp)
+target_include_directories(cad_drafting PUBLIC include ../oda/include)
+target_link_libraries(cad_drafting PUBLIC PythonOda::Core)
+set_target_properties(cad_drafting PROPERTIES FOLDER "PythonOda/Commands")
 add_library(cad_commands STATIC include/pythonoda/commands/session.h src/session.cpp)
 add_library(PythonOda::Commands ALIAS cad_commands)
 target_include_directories(cad_commands PUBLIC include)
-target_link_libraries(cad_commands PUBLIC PythonOda::Oda)
+target_link_libraries(cad_commands PUBLIC PythonOda::Oda cad_drafting)
 set_target_properties(cad_commands PROPERTIES FOLDER "PythonOda/Commands")
 
 if(BUILD_TESTING)

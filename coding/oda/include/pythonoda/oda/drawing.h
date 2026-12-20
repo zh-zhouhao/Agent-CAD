@@ -78,10 +78,18 @@ struct MoveEntity
     Vector3d delta;
 };
 
+struct MirrorEntity
+{
+    Handle handle;
+    Point3d first, second;
+};
+
 struct CopyEntity
 {
     Handle handle;
     Vector3d delta;
+    Point3d base{};
+    double degrees = 0;
 };
 
 struct RotateEntity
@@ -154,9 +162,9 @@ struct DeleteBlock
     std::wstring name;
 };
 
-using Edit =
-    std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, OffsetEntity, TrimEntity,
-                 EraseEntity, SetLayerFlag, SetGeometry, AddText, SetText, AddDimension, DefineBlock, InsertBlock, RenameBlock, DeleteBlock>;
+using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, OffsetEntity,
+                          TrimEntity, EraseEntity, SetLayerFlag, SetGeometry, AddText, SetText, AddDimension, DefineBlock, InsertBlock, RenameBlock,
+                          DeleteBlock, MirrorEntity>;
 
 class Drawing final
 {

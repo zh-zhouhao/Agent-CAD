@@ -1,5 +1,6 @@
 #include <QRegularExpression>
 #include <cmath>
+#include <pythonoda/commands/drafting.h>
 #include <pythonoda/commands/session.h>
 #include <stdexcept>
 
@@ -101,7 +102,8 @@ void Session::captureBatch(const std::vector<oda::Edit> &batch, const std::vecto
             {
                 using T = std::decay_t<decltype(op)>;
                 if constexpr (std::is_same_v<T, oda::ChangeLayer> || std::is_same_v<T, oda::MoveEntity> || std::is_same_v<T, oda::CopyEntity> ||
-                              std::is_same_v<T, oda::RotateEntity> || std::is_same_v<T, oda::EraseEntity> || std::is_same_v<T, oda::SetGeometry>)
+                              std::is_same_v<T, oda::MirrorEntity> || std::is_same_v<T, oda::SetText> || std::is_same_v<T, oda::RotateEntity> ||
+                              std::is_same_v<T, oda::EraseEntity> || std::is_same_v<T, oda::SetGeometry>)
                 {
                     const auto found = model_.entities.find(op.handle);
                     if (found == model_.entities.end())
@@ -320,6 +322,19 @@ void Session::execute(const QString &command)
         apply({oda::RenameBlock{parts[1].toStdWString(), parts[2].toStdWString()}});
     else if (op == "DELETEBLOCK" && parts.size() == 2)
         apply({oda::DeleteBlock{parts[1].toStdWString()}});
+    else if (op == "MIRROR" && parts.size() == 3)
+        apply(drafting::mirror({selection_.begin(), selection_.end()}, input::point(parts[1]), input::point(parts[2])));
+    else if ((op == "ARRAY" || op == "ARRAYRECT") && parts.size() == 5)
+        apply(drafting::rectangular({selection_.begin(), selection_.end()}, parts[1].toInt(), parts[2].toInt(), input::number(parts[3]),
+                                    input::number(parts[4])));
+    else if (op == "ARRAYPOLAR" && (parts.size() == 3 || parts.size() == 4))
+        apply(drafting::polar({selection_.begin(), selection_.end()}, input::point(parts[1]), parts[2].toInt(),
+                              parts.size() == 4 ? input::number(parts[3]) : 360));
+    else if (op == "EXTEND" && parts.size() == 3)
+        apply(drafting::extend(model_, parts[1].toULongLong(nullptr, 16), {selection_.begin(), selection_.end()}, input::point(parts[2])));
+    else if (op == "FILLET" && parts.size() == 6)
+        apply(drafting::fillet(model_, parts[2].toULongLong(nullptr, 16), input::point(parts[3]), parts[4].toULongLong(nullptr, 16),
+                               input::point(parts[5]), input::number(parts[1])));
     else if (op == "OFFSET" && (parts.size() == 2 || parts.size() == 3))
     {
         if (selection_.size() != 1)
