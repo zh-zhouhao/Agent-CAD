@@ -2,6 +2,18 @@
 
 使用 [CAD 启动器](../build_tools/start_cad.bat)。宿主在开图前初始化 CPython，导入依赖内置模块 `_cad_native` 的 `cad` 包并验证 `cad._host.dispatch`。进入工作区后按 Ctrl+Shift+P 打开交互窗口，按 Ctrl+Shift+R 运行本地脚本文件。开发编辑器可将本目录加入分析路径，类型提示见 [__init__.pyi](cad/__init__.pyi)。本机验证环境是 CPython 3.13.1 x64 和 pybind11 3.0.0。
 
+## 按工作场景选择案例
+
+[插件与脚本案例手册](../docs/08_Python插件与脚本案例.md) 收录 10 个脚本和 7 个插件的操作步骤、参数说明和实际出图。加载清单后，插件命令在底部 CAD 命令栏运行。`.py` 文件用 **Ctrl+Shift+R** 运行。
+
+| 工作场景 | 入口 | 结果 |
+| --- | --- | --- |
+| 法兰孔系 | [FLANGE](plugins/flange/plugin.json) → [CENTERMARKS、HOLETABLE](plugins/hole_tools/plugin.json) | 框选默认法兰，后两条命令分别填孔径 14，得到 8 组十字和 8 行孔位 |
+| 机械出图 | [stepped_shaft.py](examples/stepped_shaft.py) → [sheet_frame.py](examples/sheet_frame.py) | 五段阶梯轴、左端视图、尺寸、A3 横向图框和标题栏 |
+| 办公家具 | [office_plan.py](examples/office_plan.py) → [BLOCKCOUNT、BLOCKTAG](plugins/block_tools/plugin.json) | 统计 4 个工位和 6 把会议椅，框选后按空间顺序编号 |
+| 建筑柱网 | [COLUMNGRID](plugins/column_grid/plugin.json) | 自定义行列、间距和矩形柱宽（W）、柱高（H） |
+| 图纸检查 | [curve_lengths.py](examples/curve_lengths.py)、[check_geometry.py](examples/check_geometry.py) | 按图层汇总长度，检查重合圆、重合线和短线，只读输出 |
+
 ## 在图纸里直接输入
 
 选择 **Python → Python 控制台**。在 `>>>` 后输入 `r = 5` 并回车，再输入 `r * 2`，结果应为 `10`。把下方代码粘到多行编辑器，按 Ctrl+Enter 执行。
