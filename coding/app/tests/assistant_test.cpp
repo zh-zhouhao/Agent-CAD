@@ -19,6 +19,7 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextEdit>
 #include <gtest/gtest.h>
 #include <pythonoda/assistant/agent_protocol.h>
 #include <pythonoda/assistant/chat_client.h>
@@ -45,7 +46,7 @@ protected:
     Workspace window{*runtime};
     Canvas *page = nullptr;
     QWidget *panel = nullptr;
-    QPlainTextEdit *output = nullptr;
+    QTextEdit *output = nullptr;
     QComboBox *intent = nullptr;
     QPushButton *confirm = nullptr;
     const QString root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT);
@@ -95,7 +96,7 @@ protected:
         auto *dock = docks->findDockWidget("cad.assistant");
         ASSERT_TRUE(dock && dock->isFloating());
         panel = dock->widget();
-        output = panel->findChild<QPlainTextEdit *>("ai.output");
+        output = panel->findChild<QTextEdit *>("ai.output");
         intent = panel->findChild<QComboBox *>("ai.intent");
         confirm = button("confirm");
         ASSERT_TRUE(output && intent && confirm && !confirm->isEnabled());
@@ -423,6 +424,9 @@ TEST_F(CadAssistant, BareGatewayGreetsOnEmptyDrawingAndDoesNotRequireKnowledge)
     button("retrieve")->click();
     EXPECT_EQ(panel->findChild<QComboBox *>("ai.knowledge")->currentIndex(), -1);
     field("endpoint")->setText(base + "/v1/");
+    EXPECT_TRUE(task->toPlainText().isEmpty());
+    button("recall")->click();
+    EXPECT_EQ(task->toPlainText(), "你好");
     panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
     button("send")->click();
     ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
@@ -469,7 +473,7 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     field("key")->clear();
     EXPECT_TRUE(panel->window()->grab().save("assistant-model.png"));
     field("key")->setText("synthetic-test-key");
-    button("back")->click();
+    button("settings")->click();
     button("send")->click();
     ASSERT_TRUE(QTest::qWaitFor([&] { return confirm->isEnabled(); }, 6000)) << output->toPlainText().toStdString();
     ASSERT_EQ(gateway.bodies.size(), 2);
@@ -494,6 +498,7 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     EXPECT_TRUE(output->toPlainText().contains("已修改 2 个孔")) << output->toPlainText().toStdString();
     page->execute("UNDO");
     EXPECT_EQ(firstDifference(before, page->session.model()), "");
+    task->setPlainText("尝试未开放的操作");
     button("send")->click();
     ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
     EXPECT_FALSE(confirm->isEnabled());
@@ -501,8 +506,9 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     task->setPlainText("当前图里有多少个实体");
     button("send")->click();
     ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
-    EXPECT_TRUE(output->toPlainText().contains("本次只读"));
+    EXPECT_TRUE(output->toPlainText().contains("请按知识库核查孔位。"));
     EXPECT_FALSE(confirm->isEnabled());
+    task->setPlainText("等待取消测试");
     button("send")->click();
     ASSERT_TRUE(QTest::qWaitFor([&] { return gateway.bodies.size() == 5; }, 5000));
     button("cancel")->click();
@@ -516,6 +522,7 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     EXPECT_TRUE(field("key")->text().isEmpty());
     EXPECT_FALSE(consent->isChecked());
     consent->setChecked(true);
+    task->setPlainText("测试非法地址");
     button("send")->click();
     EXPECT_TRUE(output->toPlainText().contains("HTTPS"));
     EXPECT_EQ(firstDifference(before, page->session.model()), "");
@@ -555,7 +562,7 @@ TEST_F(CadAssistant, ConnectionTestAndChatOnlyCannotSubmitActionsOrIncludeDrawin
     EXPECT_FALSE(gateway.bodies.first().contains("本地任务原文"));
     QApplication::processEvents();
     EXPECT_TRUE(panel->window()->grab().save("assistant-test-connection.png"));
-    button("back")->click();
+    button("settings")->click();
     chat->setChecked(true);
     EXPECT_TRUE(button("local")->isHidden());
     button("send")->click();
@@ -654,6 +661,7 @@ TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoableDwg
     ASSERT_TRUE(locate && locate->isHidden());
     auto send = [&]
     {
+        panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText(text);
         button("send")->click();
         return QTest::qWaitFor([&] { return confirm->isEnabled() || button("send")->isEnabled(); }, 5000) && confirm->isEnabled();
     };
@@ -730,6 +738,7 @@ TEST_F(CadAssistant, CircleViaResponsesRespectsChatModeSelectionAndInvalidation)
     auto send = [&]
     {
         gateway.replies << reply;
+        task->setPlainText("在 (-5,2) 处画一个直径 9 的圆");
         button("send")->click();
         return QTest::qWaitFor([&] { return confirm->isEnabled() || button("send")->isEnabled(); }, 5000) && confirm->isEnabled();
     };
@@ -739,7 +748,8 @@ TEST_F(CadAssistant, CircleViaResponsesRespectsChatModeSelectionAndInvalidation)
     s.select({before.entities.begin()->first}, false, false);
     chat->setChecked(true);
     EXPECT_FALSE(send());
-    EXPECT_TRUE(output->toPlainText().contains("本次只读"));
+    EXPECT_TRUE(output->toPlainText().contains("draw_circle"));
+    EXPECT_FALSE(confirm->isEnabled());
     chat->setChecked(false);
     ASSERT_TRUE(send()) << output->toPlainText().toStdString();
     EXPECT_TRUE(output->toPlainText().contains("半径 4.5"));
@@ -767,6 +777,302 @@ TEST_F(CadAssistant, CircleViaResponsesRespectsChatModeSelectionAndInvalidation)
     EXPECT_TRUE(button("locate")->isHidden());
     EXPECT_EQ(firstDifference(before, s.model()), "");
     EXPECT_FALSE(window.current()->session.modified());
+}
+
+TEST_F(CadAssistant, DialogueHalvesTheOnlyCircleAndFollowsUpWithoutAGateway)
+{
+    auto &s = page->session;
+    run("doc=cad.context.active_document\ndoc.layers.ensure('零件')\ncad.draw.circle((50,30),15,layer='零件')\ncad.ops.execute('ZOOM_EXTENTS')");
+    const auto original = s.model();
+    const auto revision = s.revision();
+    auto *task = panel->findChild<QPlainTextEdit *>("ai.task");
+    auto *source = panel->findChild<QComboBox *>("ai.knowledge");
+    auto *settings = panel->findChild<QTabWidget *>("ai.settingsTabs");
+    ASSERT_TRUE(task && source && settings);
+    EXPECT_FALSE(source->isVisible());
+    EXPECT_FALSE(field("endpoint")->isVisible());
+    EXPECT_TRUE(panel->window()->grab().save("assistant-home.png"));
+    button("settings")->click();
+    settings->setCurrentIndex(1);
+    QApplication::processEvents();
+    ASSERT_TRUE(source->isVisible() && button("local")->isVisible());
+    field("query")->setText("安装孔");
+    button("retrieve")->click();
+    EXPECT_TRUE(source->currentText().contains("PLATE4"));
+    EXPECT_TRUE(panel->window()->grab().save("assistant-rules.png"));
+    button("settings")->click();
+    task->setPlainText("这个圆的半径是多少？");
+    QTest::keyClick(task, Qt::Key_Return, Qt::ShiftModifier);
+    EXPECT_TRUE(task->toPlainText().contains('\n'));
+    QTest::keyClick(task, Qt::Key_Return);
+    EXPECT_TRUE(output->toPlainText().contains("半径 15"));
+    EXPECT_TRUE(task->toPlainText().isEmpty());
+    EXPECT_EQ(s.revision(), revision);
+    task->setPlainText("把这个圆的半径减半");
+    QTest::keyClick(task, Qt::Key_Return);
+    ASSERT_TRUE(confirm->isEnabled()) << output->toPlainText().toStdString();
+    EXPECT_TRUE(output->toPlainText().contains("半径 15 → 7.5"));
+    EXPECT_TRUE(output->toPlainText().contains("这个圆的半径是多少"));
+    EXPECT_EQ(firstDifference(original, s.model()), "");
+    button("locate")->click();
+    QApplication::processEvents();
+    EXPECT_TRUE(panel->window()->grab().save("assistant-resize.png"));
+    EXPECT_TRUE(page->grab().save("assistant-resize-canvas.png"));
+    confirm->click();
+    EXPECT_FALSE(confirm->isEnabled());
+    const auto changed = s.model();
+    ASSERT_EQ(changed.entities.size(), 1u);
+    EXPECT_EQ(original.entities.begin()->first, changed.entities.begin()->first);
+    run("e=doc.model_space[0]\nassert e.center==(50,30) and e.radius==7.5 and e.layer=='零件'");
+    task->setPlainText("它的面积是多少？");
+    button("send")->click();
+    EXPECT_TRUE(output->toPlainText().contains("面积 176.714"));
+    EXPECT_TRUE(panel->window()->grab().save("assistant-dialog.png"));
+    task->setPlainText("再减半");
+    button("send")->click();
+    ASSERT_TRUE(confirm->isEnabled());
+    EXPECT_TRUE(output->toPlainText().contains("半径 7.5 → 3.75"));
+    button("cancel")->click();
+    EXPECT_EQ(firstDifference(changed, s.model()), "");
+    const auto file = dir.filePath("减半.dwg").toStdWString();
+    s.saveCopy(file);
+    EXPECT_EQ(firstDifference(changed, oda::Drawing::open(*runtime, file)->snapshot()), "");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(original, s.model()), "");
+    page->execute("REDO");
+    EXPECT_EQ(firstDifference(changed, s.model()), "");
+}
+
+TEST_F(CadAssistant, DialogueAsksOnlyForMissingCircleParametersAndDiscardsObsoleteDrafts)
+{
+    auto *task = panel->findChild<QPlainTextEdit *>("ai.task");
+    auto *tabs = panel->findChild<QTabWidget *>("ai.tabs");
+    const auto ask = [&](const QString &text)
+    {
+        task->setPlainText(text);
+        button("send")->click();
+        return confirm->isEnabled();
+    };
+    EXPECT_FALSE(ask("你能做什么？"));
+    EXPECT_TRUE(output->toPlainText().contains("点选对象"));
+    EXPECT_FALSE(ask("画个圆"));
+    EXPECT_TRUE(output->toPlainText().contains("请告诉我圆心和半径"));
+    EXPECT_FALSE(ask("圆心（50，30）"));
+    EXPECT_TRUE(output->toPlainText().contains("半径是多少"));
+    ASSERT_TRUE(ask("直径 30")) << output->toPlainText().toStdString();
+    EXPECT_TRUE(output->toPlainText().contains("圆心 (50, 30)  ·  半径 15"));
+    EXPECT_TRUE(page->session.model().entities.empty());
+    EXPECT_TRUE(panel->window()->grab().save("assistant-clarify.png"));
+    confirm->click();
+    EXPECT_FALSE(ask("这张图有几个圆？"));
+    EXPECT_TRUE(output->toPlainText().contains("模型空间有 1 个圆。"));
+    EXPECT_FALSE(ask("画一个半径为5的圆"));
+    ASSERT_TRUE(ask("原点"));
+    button("cancel")->click();
+    EXPECT_FALSE(ask("画圆"));
+    EXPECT_FALSE(ask("取消"));
+    EXPECT_TRUE(output->toPlainText().contains("已取消画圆"));
+    EXPECT_FALSE(ask("画圆，半径 7"));
+    button("new")->click();
+    EXPECT_FALSE(ask("原点"));
+    EXPECT_EQ(tabs->currentIndex(), 1);
+    button("settings")->click();
+    EXPECT_FALSE(ask("画圆，半径 7"));
+    page->execute("UNDO");
+    EXPECT_FALSE(ask("原点"));
+    EXPECT_EQ(tabs->currentIndex(), 1);
+    EXPECT_TRUE(page->session.model().entities.empty());
+}
+
+TEST_F(CadAssistant, DialogueDisambiguatesCirclesRespectsSelectionAndRejectsStaleTargets)
+{
+    auto &s = page->session;
+    run("doc=cad.context.active_document\na=cad.draw.circle((0,0),6)\nb=cad.draw.circle((60,0),8)\ncad.draw.line((0,1),(0,3))");
+    const auto original = s.model();
+    const auto first = original.entities.begin()->first, last = original.entities.rbegin()->first;
+    auto ask = [&](QString text)
+    {
+        panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText(text);
+        button("send")->click();
+        return confirm->isEnabled();
+    };
+    EXPECT_FALSE(ask("把这个圆的半径减半"));
+    EXPECT_TRUE(output->toPlainText().contains("2 个圆"));
+    s.select({last}, false, false);
+    EXPECT_FALSE(ask("半径减半"));
+    s.select({first, last}, false, false);
+    EXPECT_FALSE(ask("半径减半"));
+    s.select({first}, false, false);
+    ASSERT_TRUE(ask("半径减半")) << output->toPlainText().toStdString();
+    s.select({}, false, false);
+    confirm->click();
+    EXPECT_EQ(firstDifference(original, s.model()), "");
+    s.select({first}, false, false);
+    ASSERT_TRUE(ask("直径改为10"));
+    confirm->click();
+    run("assert a.radius==5 and b.radius==8");
+    s.select({}, false, false);
+    ASSERT_TRUE(ask("再减半"));
+    confirm->click();
+    run("assert a.radius==2.5 and b.radius==8");
+    page->execute("UNDO");
+    EXPECT_FALSE(ask("再减半"));
+    s.select({first}, false, false);
+    ASSERT_TRUE(ask("圆心改成(10,20)"));
+    run("doc.layers.get('0').locked=True");
+    EXPECT_FALSE(confirm->isEnabled());
+    EXPECT_FALSE(ask("半径减半"));
+    EXPECT_TRUE(output->toPlainText().contains("锁定"));
+    EXPECT_FALSE(output->toPlainText().contains("_assistant_geometry.py"));
+    page->execute("UNDO");
+    ASSERT_TRUE(ask("半径减半"));
+    button("new")->click();
+    EXPECT_TRUE(output->toPlainText().isEmpty());
+    EXPECT_FALSE(confirm->isEnabled());
+    s.select({}, false, false);
+    EXPECT_FALSE(ask("半径减半"));
+}
+
+TEST_F(CadAssistant, DialogueCreatesMeasuresMovesCopiesAndChangesLayersWithUndo)
+{
+    auto &s = page->session;
+    auto send = [&](QString text)
+    {
+        panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText(text);
+        const auto before = s.model();
+        button("send")->click();
+        EXPECT_EQ(firstDifference(before, s.model()), "");
+        if (!confirm->isEnabled())
+            return false;
+        if (!button("locate")->isHidden())
+            button("locate")->click();
+        confirm->click();
+        return firstDifference(before, s.model()) != "";
+    };
+    ASSERT_TRUE(send("画直线 (0,0) 到 (3,4)")) << output->toPlainText().toStdString();
+    EXPECT_TRUE(output->toPlainText().contains("长度 5"));
+    EXPECT_FALSE(send("这条线有多长？"));
+    EXPECT_TRUE(output->toPlainText().contains("长度 5。"));
+    ASSERT_TRUE(send("画矩形 (0,0) 到 (100,50)")) << output->toPlainText().toStdString();
+    EXPECT_FALSE(send("查看对象"));
+    EXPECT_TRUE(output->toPlainText().contains("长度 300"));
+    EXPECT_FALSE(send("它的周长是多少？"));
+    EXPECT_TRUE(output->toPlainText().contains("周长 300。"));
+    EXPECT_FALSE(send("它的面积是多少？"));
+    EXPECT_TRUE(output->toPlainText().contains("5000"));
+    ASSERT_TRUE(send("向右移动10")) << output->toPlainText().toStdString();
+    ASSERT_TRUE(send("向上复制20")) << output->toPlainText().toStdString();
+    ASSERT_TRUE(send("改到图层 轮廓")) << output->toPlainText().toStdString();
+    run("doc=cad.context.active_document\nassert len(doc.model_space)==3\nr=next(e for e in doc.model_space if e.layer=='轮廓')\nassert "
+        "r.points[0]==(10,20) and r.closed");
+    page->execute("UNDO");
+    run("assert doc.layers.get('轮廓') is None and len(doc.model_space)==3");
+    ASSERT_TRUE(send("新建图层 中心线"));
+    ASSERT_TRUE(send("画圆，圆心 (50, 30)，半径 15"));
+    ASSERT_TRUE(send("圆心移到(20,-15)"));
+    ASSERT_TRUE(send("把这个圆的半径减半"));
+    run("assert any(e.type=='CIRCLE' and e.center==(20,-15) and e.radius==7.5 for e in doc.model_space)");
+    EXPECT_FALSE(send("半径改为0"));
+    EXPECT_FALSE(send("画矩形(0,1)到(5,1)"));
+    EXPECT_FALSE(send("画直线(0,0)到(0,0)"));
+}
+
+TEST_F(CadAssistant, DialogueKeepsModelFollowupsSeparateFromLocalGeometry)
+{
+    TestGateway gateway;
+    ASSERT_TRUE(gateway.listen(QHostAddress::LocalHost, 0));
+    field("endpoint")->setText(QString("http://127.0.0.1:%1").arg(gateway.serverPort()));
+    field("model")->setText("dialog");
+    panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
+    auto *task = panel->findChild<QPlainTextEdit *>("ai.task");
+    auto ask = [&](const QString &question, const QString &reply)
+    {
+        gateway.replies << modelReply(reply);
+        task->setPlainText(question);
+        button("send")->click();
+        return QTest::qWaitFor([&] { return confirm->isEnabled() || button("send")->isEnabled(); }, 5000);
+    };
+    const auto input = [&]
+    {
+        const auto messages = QJsonDocument::fromJson(gateway.bodies.last()).object()["messages"].toArray();
+        return QJsonDocument::fromJson(messages.last().toObject()["content"].toString().toUtf8()).object();
+    };
+    run("doc=cad.context.active_document\ndoc.layers.ensure('私有测试层')\ncad.draw.circle((8837,9163),17.25,layer='私有测试层')");
+    ASSERT_TRUE(ask("我还想画一个半径为9的圆", R"({"action":"answer","message":"圆心在哪里？"})"));
+    EXPECT_TRUE(output->toPlainText().contains("圆心在哪里？"));
+    ASSERT_TRUE(ask("原点，放在默认层", R"({"action":"draw_circle","message":"预览","args":{"x":0,"y":0,"radius":9}})"));
+    ASSERT_EQ(gateway.bodies.size(), 2);
+    const auto history = input()["recent"].toArray();
+    ASSERT_EQ(history.size(), 1);
+    EXPECT_EQ(history.first().toObject()["user"], "我还想画一个半径为9的圆");
+    EXPECT_EQ(history.first().toObject()["assistant"], "圆心在哪里？");
+    ASSERT_TRUE(confirm->isEnabled()) << output->toPlainText().toStdString();
+    confirm->click();
+    task->setPlainText("把这个圆的半径减半");
+    button("send")->click();
+    ASSERT_TRUE(confirm->isEnabled());
+    EXPECT_EQ(gateway.bodies.size(), 2);
+    confirm->click();
+    run("assert sorted(e.radius for e in doc.model_space)==[4.5,17.25]");
+    ASSERT_TRUE(ask("把刚才新增的圆调整到它现在的三分之一", R"({"action":"resize_circle","message":"预览","args":{"factor":0.3333333333333333}})"));
+    EXPECT_TRUE(input()["observation"].toObject()["has_focus"].toBool());
+    ASSERT_TRUE(confirm->isEnabled());
+    EXPECT_TRUE(output->toPlainText().contains("半径 4.5 → 1.5"));
+    confirm->click();
+    run("assert sorted(e.radius for e in doc.model_space)==[1.5,17.25]");
+    ASSERT_TRUE(ask("刚才调整的那个图形详细参数呢", R"({"action":"describe","message":"读取","args":{"topic":"circle"}})"));
+    EXPECT_FALSE(confirm->isEnabled());
+    EXPECT_TRUE(output->toPlainText().contains("半径 1.5"));
+    for (int i = 0; i < 7; ++i)
+        ASSERT_TRUE(ask(QString("再解释一下 %1").arg(i), R"({"action":"answer","message":"<b>纯文本</b>"})"));
+    ASSERT_EQ(gateway.bodies.size(), 11);
+    EXPECT_EQ(input()["recent"].toArray().size(), 6);
+    EXPECT_TRUE(output->toPlainText().contains("<b>纯文本</b>"));
+    for (const auto &body : gateway.bodies)
+        EXPECT_FALSE(body.contains("私有测试层") || body.contains("8837") || body.contains("9163") || body.contains("17.25") ||
+                     body.contains("把这个圆的半径减半") || body.contains("周长 9.424"));
+    button("new")->click();
+    ASSERT_TRUE(ask("继续", R"({"action":"answer","message":"新会话"})"));
+    EXPECT_TRUE(input().contains("task"));
+    EXPECT_FALSE(input().contains("recent"));
+    EXPECT_FALSE(input()["observation"].toObject()["has_focus"].toBool());
+    field("model")->setText("another");
+    panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
+    ASSERT_TRUE(ask("新模型", R"({"action":"answer","message":"你好"})"));
+    EXPECT_TRUE(input().contains("task"));
+    EXPECT_FALSE(input().contains("recent"));
+    window.addDrawing();
+    EXPECT_TRUE(output->toPlainText().isEmpty());
+    ASSERT_TRUE(ask("换了一张图", R"({"action":"answer","message":"新图"})"));
+    EXPECT_TRUE(input().contains("task"));
+    EXPECT_FALSE(input().contains("recent"));
+}
+
+TEST_F(CadAssistant, DialogueProtocolRejectsUnsafeTargetsAndValidatesToolShapes)
+{
+    using namespace assistant;
+    const auto parseTool = [](const QString &actionName, const QString &json, Stage stage = Stage::Inspect)
+    {
+        const auto reply = QString(R"({"action":"%1","message":"x","args":%2})").arg(actionName, json);
+        return parse(stage, modelReply(reply));
+    };
+    EXPECT_THROW(parseTool("resize_circle", R"({"factor":0.5,"handle":42})"), std::runtime_error);
+    EXPECT_THROW(parseTool("resize_circle", R"({"factor":"0.5"})"), std::runtime_error);
+    EXPECT_THROW(parseTool("resize_circle", R"({"factor":0.5})", Stage::Review), std::runtime_error);
+    EXPECT_THROW(parseTool("move", R"({"dx":1,"dy":0,"target":"all"})"), std::runtime_error);
+    EXPECT_THROW(parseTool("copy", R"({"dx":1,"dy":0,"stamp":"override"})"), std::runtime_error);
+    EXPECT_THROW(parseTool("describe", R"({"topic":"raw"})"), std::runtime_error);
+    EXPECT_THROW(parseTool("describe", R"({"topic":"drawing","field":"半径"})"), std::runtime_error);
+    EXPECT_THROW(parseTool("describe", R"({"topic":"circle","field":"raw"})"), std::runtime_error);
+    EXPECT_EQ(parseTool("describe", R"({"topic":"circle","field":"面积"})").action, "describe");
+    EXPECT_THROW(parseTool("create_layer", R"({"layer":"a","code":"exec"})"), std::runtime_error);
+    EXPECT_THROW(parseTool("draw_line", R"({"x1":0,"y1":1,"y2":2})"), std::runtime_error);
+    EXPECT_THROW(parseTool("erase", R"({"target":"auto"})"), std::runtime_error);
+    EXPECT_EQ(parseTool("draw_rectangle", R"({"x1":0,"y1":1,"x2":4,"y2":5,"layer":"零件"})").action, "draw_rectangle");
+    EXPECT_EQ(parseTool("move", R"({"dx":1,"dy":0,"target":"selected"})").action, "move");
+    EXPECT_EQ(parseTool("set_center", R"({"x":4,"y":5})").action, "set_center");
+    EXPECT_EQ(parseTool("set_layer", R"({"layer":"零件"})").action, "set_layer");
+    EXPECT_EQ(parseTool("resize_circle", R"({"radius":5})", Stage::Chat).action, "answer");
 }
 
 TEST_F(CadAssistant, CircleProtocolNormalizesOneSizeAndRejectsUnsafeArguments)
