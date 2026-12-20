@@ -1,5 +1,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <cmath>
 #include <pythonoda/assistant/agent_protocol.h>
 #include <stdexcept>
 
@@ -18,11 +19,19 @@ QJsonObject request(const QString &model, const QString &task, Stage stage, cons
     QString input = task;
     if (stage != Stage::Chat)
     {
-        policy = "你是 CAD 制图助手。请只输出 JSON 对象，只有 action 和 message 两个字符串字段。"
-                 "message 用简短中文，不能声称已改图，不得返回代码或命令。"
-                 "问候、普通对话或不支持的请求都用 answer 自然回答，示例 {\"action\":\"answer\",\"message\":\"你好！\"}。";
+        policy = "你是 CAD 制图助手。只输出一个 JSON 对象，不加 Markdown、代码或命令。"
+                 "action 表示动作，message 是简短的中文说明，不得声称已改图。默认只有 action 和 message 两个字符串字段。"
+                 "问候、普通对话或不支持的请求用 answer 回答，示例 {\"action\":\"answer\",\"message\":\"你好！\"}。";
         if (stage == Stage::Inspect)
-            policy += "当前为读图阶段。可根据统计回答图纸问题。仅在用户要求检查、修正孔或生成孔位表时使用 check_holes。";
+            policy +=
+                "可依据统计回答图纸问题。只有用户要求检查、修正孔或生成孔位表时用 check_holes。"
+                "用户明确要求新画一个二维圆时，直接提出 draw_circle 方案，额外提供一个 args 对象。空白图也能画圆，宿主会在用户确认后建层并绘制。"
+                "示例：在轮廓层以 (10,-20) 为圆心画半径 5 的圆，输出"
+                "{\"action\":\"draw_circle\",\"message\":\"请核对圆心、尺寸和图层。\",\"args\":{\"x\":10,\"y\":-20,\"radius\":5,\"layer\":\"轮廓\"}}"
+                "。"
+                "x、y 是绝对坐标。用户给直径时用 diameter 替代 radius，直接填写原直径，二者只能给一个。"
+                "坐标和尺寸用 JSON 数字，按图形单位。layer 是图层名字符串，未指定时用 \"0\"。"
+                "只使用本次任务中的参数，缺少圆心或尺寸、有歧义或需多项操作时用 answer 请用户补全整条指令，禁止猜测。";
         else
             policy += "当前为孔位检查后的决策阶段。用户只要求检查或存在阻断时必须用 answer。"
                       "明确要求修改时可选 repair，单独制表选 table，修正并制表选 repair_table。"
@@ -39,6 +48,23 @@ QJsonObject request(const QString &model, const QString &task, Stage stage, cons
 
 namespace
 {
+QJsonObject circleArguments(const QJsonObject &args)
+{
+    // 只接收二维绝对坐标。直径在本地换算一次，画布与 Python 使用同一份半径。
+    const bool diameter = args.contains("diameter");
+    const auto size = args.value(diameter ? "diameter" : "radius");
+    const auto x = args.value("x"), y = args.value("y");
+    if (args.size() != (args.contains("layer") ? 4 : 3) || diameter == args.contains("radius") || !size.isDouble() || !x.isDouble() || !y.isDouble())
+        throw std::runtime_error("绘圆需要数字坐标 x、y，以及半径 radius 或直径 diameter，请补全指令后重试。");
+    const double radius = diameter ? size.toDouble() / 2 : size.toDouble();
+    if (!std::isfinite(x.toDouble()) || !std::isfinite(y.toDouble()) || !std::isfinite(radius) || radius <= 0)
+        throw std::runtime_error("绘圆坐标必须是有限数，半径必须大于零。");
+    const auto layer = args.contains("layer") ? args.value("layer").toString() : QString("0");
+    if (layer.isEmpty() || layer.size() > 255 || layer != layer.trimmed() || layer.toUtf8().contains('\0'))
+        throw std::runtime_error("绘圆图层名无效，请核对名称。");
+    return {{"x", x}, {"y", y}, {"radius", radius}, {"layer", layer}};
+}
+
 struct Reply
 {
     QString text;
@@ -148,10 +174,13 @@ Decision parse(Stage stage, const QByteArray &body)
         return {"answer", text};
     Decision decision{content.value("action").toString(), content.value("message").toString().trimmed()};
     const auto &intent = decision.action;
-    const bool allowed = intent == "answer" ||
+    const bool circle = stage == Stage::Inspect && intent == "draw_circle";
+    const bool allowed = circle || intent == "answer" ||
                          (stage == Stage::Inspect ? intent == "check_holes" : (intent == "repair" || intent == "table" || intent == "repair_table"));
-    if (!allowed || content.size() != 2 || decision.message.isEmpty() || decision.message.size() > (intent == "answer" ? 32000 : 1200))
+    if (!allowed || content.size() != (circle ? 3 : 2) || decision.message.isEmpty() || decision.message.size() > (intent == "answer" ? 32000 : 1200))
         throw std::runtime_error("模型返回了无效 JSON 或未开放的动作，已停止");
+    if (circle)
+        decision.arguments = circleArguments(content.value("args").toObject());
     return decision;
 }
 } // namespace pythonoda::assistant

@@ -554,18 +554,43 @@ TEST_F(CadAssistant, NormalizesOnlyApiRootsAndRejectsUntrustedResponses)
     diagnose("sensitive", "JSON");
 }
 
+namespace
+{
+QByteArray modelReply(const QString &json, const QString &reason = "stop")
+{
+    const QJsonObject item{{"finish_reason", reason}, {"message", QJsonObject{{"content", json}}}};
+    return QJsonDocument(QJsonObject{{"choices", QJsonArray{item}}}).toJson();
+}
+} // namespace
+
+TEST_F(CadAssistant, CircleProtocolNormalizesOneSizeAndRejectsUnsafeArguments)
+{
+    using namespace assistant;
+    const auto circle = [](const QString &args) { return modelReply(R"({"action":"draw_circle","message":"请核对参数","args":)" + args + "}"); };
+    const auto body = circle(R"({"x":-4.25,"y":0,"diameter":7.5})");
+    auto decision = parse(Stage::Inspect, body);
+    EXPECT_EQ(decision.action, "draw_circle");
+    EXPECT_EQ(decision.arguments, (QJsonObject{{"x", -4.25}, {"y", 0}, {"radius", 3.75}, {"layer", "0"}}));
+    EXPECT_THROW(parse(Stage::Review, body), std::runtime_error);
+    EXPECT_EQ(parse(Stage::Chat, body).action, "answer");
+    EXPECT_EQ(parse(Stage::Inspect, modelReply(R"({"action":"draw_circle","message":"x","args":{"x":0,"y":0,"radius":1}})", "")).action, "answer");
+    EXPECT_THROW(parse(Stage::Inspect, modelReply(R"({"action":"draw_circle","message":"x","args":{"x":0,"y":0,"radius":1},"python":"x"})")),
+                 std::runtime_error);
+    for (const auto *args :
+         {R"({"x":0,"radius":1})", R"({"x":0,"y":0,"radius":0})", R"({"x":0,"y":0,"diameter":-1})", R"({"x":0,"y":0,"radius":2,"diameter":4})",
+          R"({"x":true,"y":0,"radius":1})", R"({"x":0,"y":0,"radius":"1"})", R"({"x":0,"y":0,"radius":1,"layer":3})",
+          R"({"x":0,"y":0,"radius":1,"layer":"  "})", R"({"x":0,"y":0,"radius":1,"layer":"A\u0000B"})", R"({"x":0,"y":0,"radius":1,"python":"code"})",
+          R"({"x":0,"y":0,"radius":1,"layer":"0","z":1})"})
+        EXPECT_THROW(parse(Stage::Inspect, circle(args)), std::runtime_error) << args;
+}
+
 TEST_F(CadAssistant, ProtocolRejectsProposalsBeforeTheLocalCheckAndUnexpectedArguments)
 {
     using namespace assistant;
-    const auto response = [](const QString &json)
-    {
-        const QJsonObject item{{"finish_reason", "stop"}, {"message", QJsonObject{{"content", json}}}};
-        return QJsonDocument(QJsonObject{{"choices", QJsonArray{item}}}).toJson();
-    };
-    EXPECT_THROW(parse(Stage::Inspect, response(R"({"action":"repair","message":"x"})")), std::runtime_error);
-    EXPECT_THROW(parse(Stage::Review, response(R"({"action":"repair","message":"x","args":"extra"})")), std::runtime_error);
-    EXPECT_THROW(parse(Stage::Review, response(R"({"action":"check_holes","message":"x"})")), std::runtime_error);
+    EXPECT_THROW(parse(Stage::Inspect, modelReply(R"({"action":"repair","message":"x"})")), std::runtime_error);
+    EXPECT_THROW(parse(Stage::Review, modelReply(R"({"action":"repair","message":"x","args":"extra"})")), std::runtime_error);
+    EXPECT_THROW(parse(Stage::Review, modelReply(R"({"action":"check_holes","message":"x"})")), std::runtime_error);
     EXPECT_THROW(parse(Stage::Inspect, QByteArray("invalid")), std::runtime_error);
-    EXPECT_EQ(parse(Stage::Review, response(R"({"action":"table","message":"x"})")).action, "table");
+    EXPECT_EQ(parse(Stage::Review, modelReply(R"({"action":"table","message":"x"})")).action, "table");
 }
 } // namespace pythonoda
