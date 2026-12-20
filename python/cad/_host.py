@@ -13,7 +13,9 @@ from . import _console, _recording
 _plugins = {}
 _commands = {}
 _pending = None
-_reserved = {"LINE", "CIRCLE", "CHPROP", "MOVE", "ERASE", "ZOOM_EXTENTS", "UNDO", "REDO", "LAYER",
+_reserved = {"TEXT", "TEXTEDIT", "DIMLINEAR", "DIMVERTICAL", "DIMALIGNED", "DIMRADIUS", "DIMDIAMETER",
+             "BLOCK", "BLOCKS", "INSERT", "RENAMEBLOCK", "DELETEBLOCK", "MIRROR", "ARRAY", "ARRAYRECT",
+             "ARRAYPOLAR", "EXTEND", "FILLET", "LINE", "CIRCLE", "CHPROP", "MOVE", "ERASE", "ZOOM_EXTENTS", "UNDO", "REDO", "LAYER",
              "ARC", "RECT", "RECTANG", "RECTANGLE", "PLINE", "POLYLINE", "COPY", "ROTATE", "OFFSET", "TRIM",
              "C", "CLOSE", "U", "LAYLOCK", "LAYUNLOCK", "LAYON", "LAYOFF", "STARTPOINT", "ENDPOINT", "CENTER", "RADIUS"}
 

@@ -3,6 +3,7 @@
 #include <memory>
 #include <pybind11/embed.h>
 #include <pybind11/stl.h>
+#include <pythonoda/commands/drafting.h>
 
 namespace py = pybind11;
 
@@ -70,6 +71,37 @@ py::dict describe(Handle id)
         for (std::size_t i = 0; i < path->points.size(); ++i)
             vertices[i] = coordinates(path->points[i]);
         data["points"] = vertices;
+    }
+    auto position = [&](Point3d p, Vector3d normal, double rotation)
+    {
+        data["position"] = coordinates(p);
+        data["normal"] = py::make_tuple(normal.x, normal.y, normal.z);
+        data["rotation"] = rotation * 180 / pi;
+    };
+    if (auto *t = std::get_if<TextLabel>(&entity.geometry))
+    {
+        position(t->position, t->normal, t->rotation);
+        data["text"] = t->content;
+        data["height"] = t->height;
+    }
+    if (auto *b = std::get_if<BlockInstance>(&entity.geometry))
+    {
+        position(b->position, b->normal, b->rotation);
+        data["block_name"] = b->name;
+        data["scale"] = py::make_tuple(b->scale.x, b->scale.y, b->scale.z);
+    }
+    if (auto *d = std::get_if<Dimension>(&entity.geometry))
+    {
+        if (entity.planar())
+            data["measurement"] = d->measurement();
+        data["dimension_kind"] = d->kind == DimensionKind::Aligned  ? "aligned"
+                                 : d->kind == DimensionKind::Linear ? "linear"
+                                 : d->kind == DimensionKind::Radius ? "radius"
+                                                                    : "diameter";
+        data["first"] = coordinates(d->first);
+        data["second"] = coordinates(d->second);
+        data["location"] = coordinates(d->location);
+        data["rotation"] = d->rotation * 180 / pi;
     }
     data["planar"] = entity.planar();
     return data;
@@ -143,6 +175,55 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
                   path.points.push_back(point(vertex));
               return context().edit({oda::AddPolyline{std::move(path), layer}}).at(0);
           });
+    m.def("text", [](const XYZ &at, const std::wstring &content, double height, double angle, const std::wstring &layer)
+          { return context().edit({oda::AddText{{point(at), content, height, angle * (pi / 180)}, layer}}).at(0); });
+    m.def("set_text", [](Handle id, const std::wstring &content, double height, double angle)
+          { return context().edit({oda::SetText{id, content, height, angle * (pi / 180)}}); });
+    m.def("dimension",
+          [](const std::string &kind, const XYZ &a, const XYZ &b, const XYZ &location, double angle, double leader, const std::wstring &layer)
+          {
+              Dimension d;
+              d.first = point(a);
+              d.second = point(b);
+              d.location = point(location);
+              if (kind == "linear")
+              {
+                  d.kind = DimensionKind::Linear;
+                  d.rotation = angle * (pi / 180);
+              }
+              else if (kind == "radius" || kind == "diameter")
+              {
+                  d.kind = kind == "radius" ? DimensionKind::Radius : DimensionKind::Diameter;
+                  d.leader = leader;
+              }
+              else if (kind != "aligned")
+                  throw std::invalid_argument("标注类型无效");
+              return context().edit({oda::AddDimension{d, layer}}).at(0);
+          });
+    m.def("blocks",
+          []
+          {
+              py::dict blocks;
+              for (const auto &[name, b] : context().model().blocks)
+                  blocks[py::cast(name)] = py::make_tuple(b.references, b.attributes);
+              return blocks;
+          });
+    m.def("define_block", [](const std::wstring &name, const XYZ &base, const drafting::Handles &ids)
+          { context().edit({oda::DefineBlock{name, point(base), ids}}); });
+    m.def("insert", [](const std::wstring &name, const XYZ &at, double scale, double angle, const std::wstring &layer)
+          { return context().edit({oda::InsertBlock{name, point(at), scale, angle * (pi / 180), layer}}).at(0); });
+    m.def("rename_block", [](const std::wstring &name, const std::wstring &next) { context().edit({oda::RenameBlock{name, next}}); });
+    m.def("delete_block", [](const std::wstring &name) { context().edit({oda::DeleteBlock{name}}); });
+    m.def("mirror",
+          [](const drafting::Handles &ids, const XYZ &a, const XYZ &b) { return context().edit(drafting::mirror(ids, point(a), point(b))); });
+    m.def("array_rect", [](const drafting::Handles &ids, int rows, int cols, double dx, double dy)
+          { return context().edit(drafting::rectangular(ids, rows, cols, dx, dy)); });
+    m.def("array_polar", [](const drafting::Handles &ids, const XYZ &base, int count, double degrees)
+          { return context().edit(drafting::polar(ids, point(base), count, degrees)); });
+    m.def("extend", [](Handle id, const drafting::Handles &edges, const XYZ &pick)
+          { return context().edit(drafting::extend(context().model(), id, edges, point(pick))); });
+    m.def("fillet", [](Handle a, const XYZ &pickA, Handle b, const XYZ &pickB, double r)
+          { return context().edit(drafting::fillet(context().model(), a, point(pickA), b, point(pickB), r)); });
     m.def("copy",
           [](const std::vector<Handle> &ids, const XYZ &delta)
           {
@@ -299,7 +380,7 @@ private:
 };
 } // namespace
 
-extern "C" __declspec(dllexport) Engine *createCadPythonV4(const std::wstring &packageRoot)
+extern "C" __declspec(dllexport) Engine *createCadPythonV5(const std::wstring &packageRoot)
 {
     return new Interpreter(packageRoot);
 }

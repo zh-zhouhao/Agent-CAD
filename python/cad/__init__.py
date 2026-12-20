@@ -99,6 +99,23 @@ class Entity(_Reference):
             raise ValueError("该多段线不支持二维直段编辑，请读取 points3d 和 bulges")
         return tuple(point[:2] for point in info["points"])
 
+    position = property(lambda self: self._xy("position"))
+    position3d = property(lambda self: self._field("position"))
+    text = property(lambda self: self._field("text"))
+    height = property(lambda self: self._field("height"))
+    rotation = property(lambda self: self._field("rotation"))
+    block_name = property(lambda self: self._field("block_name"))
+    scale = property(lambda self: self._field("scale"))
+    measurement = property(lambda self: self._field("measurement"))
+    dimension_kind = property(lambda self: self._field("dimension_kind"))
+    first3d = property(lambda self: self._field("first"))
+    second3d = property(lambda self: self._field("second"))
+    location3d = property(lambda self: self._field("location"))
+
+    def set_text(self, text, *, height=None, rotation=None):
+        _write(lambda: _native.set_text(self.id, text, self.height if height is None else _number(height),
+                                        self.rotation if rotation is None else _number(rotation)))
+
     points3d = property(lambda self: self._field("points"))
     bulges = property(lambda self: tuple(self._field("bulges")))
     closed = property(lambda self: self._field("closed"))
@@ -180,7 +197,43 @@ class _Layers(_Reference):
         return found
 
 
+class BlockInfo(NamedTuple):
+    name: str
+    references: int
+    has_attributes: bool
+
+
+class _Blocks(_Reference):
+    def __iter__(self):
+        self._check()
+        return iter(tuple(BlockInfo(name, *info) for name, info in _native.blocks().items()))
+
+    def get(self, name):
+        return next((b for b in self if b.name.casefold() == name.casefold()), None)
+
+    def define(self, name, base, entities=None):
+        self._check()
+        _write(lambda: _native.define_block(name, _point(base), _ids(context.selection if entities is None else entities)))
+
+    def insert(self, name, position, scale=1, rotation=0, layer="0"):
+        self._check()
+        return Entity(_write(lambda: _native.insert(name, _point(position), _number(scale), _number(rotation), layer)))
+
+    def rename(self, name, new_name):
+        self._check()
+        _write(_native.rename_block, name, new_name)
+
+    def delete(self, name):
+        self._check()
+        _write(_native.delete_block, name)
+
+
 class Document(_Reference):
+    @property
+    def blocks(self):
+        self._check()
+        return _Blocks()
+
     @property
     def has_working_file(self):
         self._check()
@@ -240,6 +293,25 @@ class _Context:
 
 
 class _Draw:
+    def text(self, position, text, height=3.5, rotation=0, layer="0"):
+        return Entity(_write(lambda: _native.text(_point(position), text, _number(height), _number(rotation), layer)))
+
+    def dim_aligned(self, first, second, location, layer="0"):
+        return Entity(_write(lambda: _native.dimension("aligned", _point(first), _point(second),
+                                                        _point(location), 0, 0, layer)))
+
+    def dim_linear(self, first, second, location, angle=0, layer="0"):
+        return Entity(_write(lambda: _native.dimension("linear", _point(first), _point(second),
+                                                        _point(location), _number(angle), 0, layer)))
+
+    def dim_radius(self, center, chord, leader=0, layer="0"):
+        return Entity(_write(lambda: _native.dimension("radius", _point(center), _point(chord),
+                                                        (0, 0, 0), 0, _number(leader), layer)))
+
+    def dim_diameter(self, center, chord, leader=0, layer="0"):
+        return Entity(_write(lambda: _native.dimension("diameter", _point(center), _point(chord),
+                                                        (0, 0, 0), 0, _number(leader), layer)))
+
     def line(self, start, end, layer="0"):
         return Entity(_write(lambda: _native.line(_point(start), _point(end), layer)))
 
@@ -289,16 +361,31 @@ def _ids(entities):
     return list(dict.fromkeys(entity.id for entity in entities))
 
 
+def _count(value):
+    if type(value) is not int or not 1 <= value <= 10001:
+        raise ValueError("阵列数量必须是 1 至 10001 的整数")
+    return value
+
+
 class _Operations:
     def execute(self, name, **params):
         return _write(self._execute, name.upper(), params)
 
     def _execute(self, name, params):
-        creators = {"LINE": draw.line, "CIRCLE": draw.circle, "ARC": draw.arc,
+        if name == "DIMVERTICAL":
+            return _result([draw.dim_linear(**params, angle=90).id])
+        creators = {"TEXT": draw.text, "DIMALIGNED": draw.dim_aligned, "DIMLINEAR": draw.dim_linear,
+                    "DIMRADIUS": draw.dim_radius, "DIMDIAMETER": draw.dim_diameter, "LINE": draw.line, "CIRCLE": draw.circle, "ARC": draw.arc,
                     "PLINE": draw.polyline, "POLYLINE": draw.polyline,
                     "RECT": draw.rectangle, "RECTANG": draw.rectangle, "RECTANGLE": draw.rectangle}
         if name in creators:
             return _result([creators[name](**params).id])
+        if name == "EXTEND" and set(params) in ({"target", "pick"}, {"target", "pick", "boundaries"}):
+            edges = _ids(params.get("boundaries", context.selection))
+            return _result(_native.extend(params["target"].id, edges, _point(params["pick"])))
+        if name == "FILLET" and set(params) == {"first", "pick1", "second", "pick2", "radius"}:
+            return _result(_native.fillet(params["first"].id, _point(params["pick1"]),
+                                          params["second"].id, _point(params["pick2"]), _number(params["radius"])))
         if name == "TRIM" and set(params) in ({"target", "pick"}, {"target", "pick", "cutters"}):
             cutters = _ids(params.get("cutters", context.selection))
             if not cutters:
@@ -317,6 +404,14 @@ class _Operations:
             handles = _ids(entities)
             if name in ("COPY", "ROTATE", "OFFSET") and not handles:
                 raise ValueError("请指定待编辑对象或先在宿主中选择")
+            if name == "MIRROR" and set(params) == {"first", "second"}:
+                return _result(_native.mirror(handles, _point(params["first"]), _point(params["second"])))
+            if name in ("ARRAY", "ARRAYRECT") and set(params) == {"rows", "columns", "dx", "dy"}:
+                return _result(_native.array_rect(handles, _count(params["rows"]), _count(params["columns"]),
+                                                  _number(params["dx"]), _number(params["dy"])))
+            if name == "ARRAYPOLAR" and set(params) in ({"center", "count"}, {"center", "count", "angle"}):
+                return _result(_native.array_polar(handles, _point(params["center"]), _count(params["count"]),
+                                                   _number(params.get("angle", 360))))
             if name == "COPY" and set(params) == {"delta"}:
                 return _result(_native.copy(handles, _point(params["delta"])))
             if name == "ROTATE" and set(params) == {"base", "angle"}:

@@ -69,6 +69,53 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     check(0, nullptr);
 }
 
+TEST(PythonHost, EngineeringCommandsShareHistoryAndRetainBlockReferences)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &session = page->session;
+    auto run = [&](QString text) { return window.scripts.console(*page, text, true); };
+    auto before = session.model();
+    run(R"PY(
+doc = cad.context.active_document
+with doc.transaction("工程制图"):
+    txt = cad.draw.text((1, 4), "安装板", 2)
+    txt.set_text("安装板 A", rotation=15)
+    assert txt.text == "安装板 A" and txt.position == (1, 4)
+    assert cad.draw.dim_aligned((0, 0), (3, 4), (8, 4)).measurement == 5
+    assert cad.draw.dim_linear((0, 0), (3, 4), (8, 4)).measurement == 3
+    assert cad.draw.dim_radius((3, 3), (3, 6)).measurement == 3
+    assert cad.draw.dim_diameter((3, 3), (6, 3)).measurement == 6
+    hole = cad.draw.circle((3, 3), 3)
+    doc.blocks.define("孔", (3, 3), [hole])
+    ref = doc.blocks.insert("孔", (15, 5), 2, 45)
+    doc.blocks.rename("孔", "定位")
+    assert ref.block_name == "定位" and doc.blocks.get("定位").references == 1
+    assert cad.ops.execute("ARRAY", entities=[ref], rows=2, columns=3, dx=6, dy=10).changed_count == 5
+    assert cad.ops.execute("ARRAYPOLAR", entities=[hole], center=(0, 0), count=4).changed_count == 3
+    assert cad.ops.execute("MIRROR", entities=[hole], first=(0, 0), second=(0, 1)).entity.center[0] < 0
+    a = cad.draw.line((0, 0), (4, 0))
+    b = cad.draw.line((10, -1), (10, 8))
+    cad.ops.execute("EXTEND", target=a, boundaries=[b], pick=(4, 0))
+    assert a.end == (10, 0)
+    cad.ops.execute("FILLET", first=a, pick1=(1, 0), second=b, pick2=(10, 4), radius=2)
+    assert abs(a.end[0] - 8) < 1e-8
+)PY");
+    const auto expected = session.model();
+    EXPECT_EQ(expected.blocks.at(L"定位").references, 6);
+    EXPECT_THROW(run("cad.draw.line((0, 0), (1, 1))\ndoc.blocks.delete('定位')"), std::runtime_error);
+    EXPECT_EQ(firstDifference(expected, session.model()), "");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(before, session.model()), "");
+    page->execute("REDO");
+    EXPECT_EQ(firstDifference(expected, session.model()), "");
+}
+
 TEST(PythonHost, ConsoleSharesNamesOnlyInsideOneDrawingAndRollsBackEachSubmission)
 {
     oda::Runtime runtime;
