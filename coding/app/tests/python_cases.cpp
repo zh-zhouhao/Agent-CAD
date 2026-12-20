@@ -69,6 +69,36 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     check(0, nullptr);
 }
 
+TEST(PythonHost, DimensionedPlateExampleReopensWithNativeAnnotations)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1550, 930);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    const auto original = s.model();
+    const auto script = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT) + "/examples/dimensioned_plate.py";
+    window.scripts.execute(*page, "script", script);
+    ASSERT_EQ(s.model().entities.size(), 9u);
+    ASSERT_EQ(s.model().blocks.at(L"安装孔_D12").references, 3);
+    QTemporaryDir dir(QDir::currentPath() + "/dimensioned-XXXXXX");
+    ASSERT_TRUE(dir.isValid());
+    const auto path = dir.filePath("标注安装板.dwg");
+    s.saveCopy(path.toStdWString());
+    window.addDrawing(path);
+    QApplication::processEvents();
+    EXPECT_TRUE(window.current()->ready());
+    EXPECT_EQ(firstDifference(s.model(), window.current()->session.model()), "");
+    EXPECT_TRUE(window.grab().save("plate-reopened.png"));
+    dir.setAutoRemove(false);
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), original), "");
+}
+
 TEST(PythonHost, EngineeringCommandsShareHistoryAndRetainBlockReferences)
 {
     oda::Runtime runtime;
