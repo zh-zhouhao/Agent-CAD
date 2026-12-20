@@ -19,7 +19,8 @@ public:
     };
     std::function<void(State, const QString &)> notify;
 
-    void start(const QJsonObject &rule, const QString &task, const assistant::Connection *connection, const QString &localIntent);
+    void start(const QJsonObject &rule, const QString &task, const assistant::Connection *connection, const QString &localIntent,
+               bool chatOnly = false);
     void cancel(const QString &reason);
     void sync();
     void confirm();
@@ -46,5 +47,6 @@ private:
     std::set<Handle> selection_;
     QJsonObject rule_, pending_;
     QString task_;
+    bool chatOnly_ = false;
 };
 } // namespace pythonoda

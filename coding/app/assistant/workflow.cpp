@@ -9,6 +9,8 @@ AssistantWorkflow::AssistantWorkflow(ScriptController &scripts, std::function<Ca
 
 bool AssistantWorkflow::valid() const
 {
+    if (chatOnly_)
+        return current_() == page_;
     return page_ && current_() == page_ && page_->session.revision() == revision_ && page_->session.selection() == selection_ &&
            !page_->session.busy() && !page_->drawingTool();
 }
@@ -26,6 +28,7 @@ void AssistantWorkflow::finish(const QString &text)
     connection_ = {};
     pending_ = {};
     task_.clear();
+    chatOnly_ = false;
     page_.clear();
     selection_.clear();
     publish(State::Idle, text);
@@ -55,26 +58,34 @@ QJsonObject AssistantWorkflow::tool(const std::string &name, const QJsonObject &
     return out;
 }
 
-void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, const assistant::Connection *connection, const QString &localIntent)
+void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, const assistant::Connection *connection, const QString &localIntent,
+                              bool chatOnly)
 {
     cancel({});
     page_ = current_();
-    if (!page_ || page_->drawingTool() || page_->session.busy())
-        return finish("请先打开图纸并结束当前绘图命令");
-    revision_ = page_->session.revision();
-    selection_ = page_->session.selection();
-    rule_ = rule;
     task_ = task.trimmed();
+    if (connection && (task_.isEmpty() || task_.size() > 2000))
+        return finish("请输入 1 至 2000 个字符的任务");
     try
     {
+        if (connection)
+            connection_ = *connection;
+        // 对话模式跳过 Python、图纸快照、知识库和方案预览，不携带其他任务的内容。
+        if (chatOnly && connection)
+        {
+            chatOnly_ = true;
+            return post(assistant::Stage::Chat, {});
+        }
+        if (!page_ || page_->drawingTool() || page_->session.busy())
+            return finish("请先打开图纸并结束当前绘图命令");
+        revision_ = page_->session.revision();
+        selection_ = page_->session.selection();
+        rule_ = rule;
         publish(State::Waiting, "01  读取当前图纸");
         const auto snapshot = tool("assistant_read");
         publish(State::Waiting, snapshot.value("detail").toString());
         if (!connection)
             return preview(localIntent);
-        if (task_.isEmpty() || task_.size() > 2000)
-            return finish("请输入 1 至 2000 个字符的任务");
-        connection_ = *connection;
         post(assistant::Stage::Inspect, snapshot.value("summary").toObject());
     }
     catch (const std::exception &error)
@@ -86,8 +97,11 @@ void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, cons
 void AssistantWorkflow::post(assistant::Stage stage, const QJsonObject &summary)
 {
     using namespace assistant;
-    publish(State::Waiting, stage == Stage::Inspect ? "02  正在分析任务…" : "04  正在根据检查结果拟定方案…");
-    client_.post(connection_, request(connection_.model, task_, stage, summary),
+    const auto api = apiForEndpoint(resolveEndpoint(connection_.endpoint));
+    publish(State::Waiting, stage == Stage::Chat      ? "正在等待模型回复…"
+                            : stage == Stage::Inspect ? "02  正在分析任务…"
+                                                      : "04  正在根据检查结果拟定方案…");
+    client_.post(connection_, request(connection_.model, task_, stage, summary, api),
                  [this, stage](const QByteArray &body, const QString &error)
                  {
                      if (!error.isEmpty())
@@ -97,13 +111,15 @@ void AssistantWorkflow::post(assistant::Stage stage, const QJsonObject &summary)
                      try
                      {
                          const auto decision = parse(stage, body);
+                         if (decision.action == "answer")
+                             return finish("模型回复\n" + decision.message + "\n\n本次只读，图纸未修改。");
                          auto display = decision.message;
                          display.replace("\r", " ").replace("\n", " ");
                          publish(State::Waiting, "模型建议  ·  " + display);
-                         if (decision.action == "answer")
-                             return finish("本次只读，图纸未修改。");
                          if (stage == Stage::Inspect)
                          {
+                             if (rule_.isEmpty())
+                                 return finish("检查孔位需要知识库条目，请选择适用规则后重新发送。");
                              const auto report = tool("assistant_plan", {{"rule", rule_}, {"intent", "check"}});
                              const auto result = report.value("summary").toObject();
                              const auto detail = report.value("detail").toString();

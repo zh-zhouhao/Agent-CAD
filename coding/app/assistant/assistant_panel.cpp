@@ -53,6 +53,9 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
     box->setContentsMargins(8, 10, 8, 8);
     box->setSpacing(7);
     tabs_->addTab(job, "任务");
+    chatOnly_ = new QCheckBox("仅对话 · 不读取或修改图纸");
+    chatOnly_->setObjectName("ai.chatOnly");
+    box->addWidget(chatOnly_);
     auto *pick = new QHBoxLayout;
     source_ = new QComboBox;
     source_->setObjectName("ai.knowledge");
@@ -72,7 +75,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
     box->addWidget(rule_);
     task_ = new QPlainTextEdit;
     task_->setObjectName("ai.task");
-    task_->setPlaceholderText("例如，检查当前图的孔位，修正不符合规则的孔并重新生成孔位表");
+    task_->setPlaceholderText("输入问题或任务，例如，检查法兰孔位并重新生成孔位表");
     task_->setFixedHeight(65);
     box->addWidget(task_);
     auto *actions = new QHBoxLayout;
@@ -118,6 +121,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
         cancel_->setEnabled(state == State::Waiting || state == State::Preview);
         send_->setEnabled(state == State::Idle);
         local_->setEnabled(state == State::Idle);
+        test_->setEnabled(state == State::Idle);
         status_->setText(state == State::Idle      ? "就绪  ·  查看上方结果"
                          : state == State::Waiting ? "分析中  ·  助手只读"
                          : state == State::Preview ? "待确认  ·  请核对图纸、规则和变更明细"
@@ -125,6 +129,22 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
     };
     // 只有看得见本地变更明细时才接受确认，切换到配置页不能盲点执行。
     connect(tabs_, &QTabWidget::currentChanged, this, [this](int index) { confirm_->setEnabled(index == 0 && flow_.state() == State::Preview); });
+    connect(chatOnly_, &QCheckBox::toggled, this,
+            [this, search, open](bool chat)
+            {
+                cancel();
+                output_->clear();
+                source_->setVisible(!chat);
+                search->setVisible(!chat);
+                open->setVisible(!chat);
+                scope_->setVisible(!chat);
+                rule_->setVisible(!chat);
+                localIntent_->setVisible(!chat);
+                local_->setVisible(!chat);
+                task_->setPlaceholderText(chat ? "直接输入问题，例如，你好" : "输入问题或任务，例如，检查法兰孔位并重新生成孔位表");
+                output_->setPlaceholderText(chat ? "仅发送本次问题，不附带图纸统计、规则或历史消息。"
+                                                 : "本地预览使用左侧模式。发送给模型将按自然语言任务分析。");
+            });
     connect(send_, &QPushButton::clicked, this, [this] { start(true); });
     connect(local_, &QPushButton::clicked, this, [this] { start(false); });
     connect(confirm_, &QPushButton::clicked, this, [this] { flow_.confirm(); });
@@ -152,7 +172,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
                 const int index = assistant::retrieve(entries_, task_->toPlainText());
                 source_->setCurrentIndex(index);
                 if (index < 0)
-                    output_->setPlainText("没有唯一匹配的条目，请从列表手动选择规则。");
+                    output_->setPlainText("没有匹配的唯一规则。普通问答可直接发送，检查孔位请手选规则。");
             });
     load(QApplication::applicationDirPath() + "/knowledge/hole_rules.json");
     sync();
@@ -210,7 +230,7 @@ void AssistantPanel::describe()
 void AssistantPanel::start(bool useModel)
 {
     output_->clear();
-    if (source_->currentIndex() < 0)
+    if (!useModel && source_->currentIndex() < 0)
     {
         output_->setPlainText("请先选择知识库条目。");
         return;
@@ -218,17 +238,24 @@ void AssistantPanel::start(bool useModel)
     if (useModel && !consent_->isChecked())
     {
         tabs_->setCurrentIndex(1);
+        testResult_->setText("请先核对网关并勾选发送授权，再返回任务发送。");
         return;
     }
-    auto r = entries_.at(source_->currentIndex()).rule;
-    if (scope_->currentIndex() == 1)
-        r["scope"] = "selection";
-    assistant::Connection connection{endpoint_->text().trimmed(), model_->text().trimmed(), key_->text().toUtf8()};
-    flow_.start(r, task_->toPlainText(), useModel ? &connection : nullptr, localIntent_->currentData().toString());
+    stopTest();
+    QJsonObject rule;
+    if (!chatOnly_->isChecked() && source_->currentIndex() >= 0)
+    {
+        rule = entries_.at(source_->currentIndex()).rule;
+        if (scope_->currentIndex() == 1)
+            rule["scope"] = "selection";
+    }
+    const auto config = connection();
+    flow_.start(rule, task_->toPlainText(), useModel ? &config : nullptr, localIntent_->currentData().toString(), chatOnly_->isChecked());
 }
 
 void AssistantPanel::cancel()
 {
+    stopTest();
     flow_.cancel("任务已取消，未写入图纸。");
 }
 
@@ -253,11 +280,71 @@ void AssistantPanel::focusTask()
     task_->setFocus();
 }
 
+assistant::Connection AssistantPanel::connection() const
+{
+    return {endpoint_->text().trimmed(), model_->text().trimmed(), key_->text().trimmed().toUtf8()};
+}
+
+void AssistantPanel::stopTest()
+{
+    if (!testing_)
+        return;
+    probe_.cancel();
+    testing_ = false;
+    test_->setText("测试连接");
+    testResult_->setText("已取消测试。");
+}
+
+void AssistantPanel::testConnection()
+{
+    if (testing_)
+        return stopTest();
+    if (!consent_->isChecked())
+    {
+        testResult_->setText("请先勾选发送授权。测试仅发送固定问候，不读取图纸。");
+        return;
+    }
+    using namespace assistant;
+    const auto config = connection();
+    const auto api = apiForEndpoint(resolveEndpoint(config.endpoint));
+    testing_ = true;
+    test_->setText("取消测试");
+    testResult_->setText("正在等待网关回复…");
+    auto finish = [this](const QString &message)
+    {
+        testing_ = false;
+        test_->setText("测试连接");
+        testResult_->setText(message);
+    };
+    try
+    {
+        probe_.post(config, request(config.model, "你好，请用一句简短的中文回应。", Stage::Chat, {}, api),
+                    [finish](const QByteArray &body, const QString &error)
+                    {
+                        if (!error.isEmpty())
+                            return finish(error);
+                        try
+                        {
+                            const auto text = parse(Stage::Chat, body).message.simplified();
+                            finish("连接成功 · " + text.left(80) + (text.size() > 80 ? "…" : ""));
+                        }
+                        catch (const std::exception &e)
+                        {
+                            finish(QString::fromUtf8(e.what()));
+                        }
+                    });
+    }
+    catch (const std::exception &e)
+    {
+        finish(QString::fromUtf8(e.what()));
+    }
+}
+
 QWidget *AssistantPanel::modelTab(const QString &preferences)
 {
     auto *config = new QWidget;
     auto *layout = new QVBoxLayout(config);
-    layout->addWidget(label("自建网关  ·  Chat Completions\n请使用支持 JSON 对象响应的兼容接口。"));
+    layout->addWidget(label("填写网关域名、以 /v1 结尾的地址或完整接口。使用 Responses 时请填完整 /v1/responses 地址。"));
     auto *form = new QFormLayout;
     auto edit = [&](const QString &id, const QString &name, const QString &hint)
     {
@@ -268,11 +355,15 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
         connect(field, &QLineEdit::textChanged, this, &AssistantPanel::cancel);
         return field;
     };
-    endpoint_ = edit("endpoint", "接口地址", "https://网关地址/v1/chat/completions");
+    endpoint_ = edit("endpoint", "接口地址", "https://网关地址");
     model_ = edit("model", "模型名", "填写网关提供的模型 ID");
     key_ = edit("key", "API 密钥", "仅本次运行有效");
     key_->setEchoMode(QLineEdit::Password);
     layout->addLayout(form);
+    auto *route = label({});
+    route->setObjectName("ai.route");
+    route->setStyleSheet("color:#70c3ff");
+    layout->addWidget(route);
     auto *save = button("save", "记住地址和模型名");
     save->setEnabled(!preferences.isEmpty());
     layout->addWidget(save);
@@ -301,20 +392,47 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
                 settings.sync();
                 notice->setText(settings.status() == QSettings::NoError ? "已保存地址和模型名。密钥仅本次运行有效。" : "配置写入失败。");
             });
-    layout->addSpacing(15);
-    layout->addWidget(label("点击发送后，最多两次向该地址发送任务原文、实体类型数量和异常统计。不会自动上传 "
-                            "DWG、文件路径、文字、坐标、图元句柄或知识库原文。请勿在任务中输入敏感内容。"));
+    layout->addWidget(label("仅对话只发送本次问题。CAD 任务最多发送两次，附带对象数量和异常统计。不会自动上传 "
+                            "DWG、文件路径、文字、坐标、句柄或规则原文。请勿输入敏感内容。"));
     consent_ = new QCheckBox("允许向当前网关发送上述内容");
     consent_->setObjectName("ai.consent");
     layout->addWidget(consent_);
+    test_ = button("test", "测试连接");
+    layout->addWidget(test_);
+    auto *hint = label("测试将向网关发送一次固定问候，可能产生费用。");
+    layout->addWidget(hint);
+    testResult_ = label({});
+    testResult_->setObjectName("ai.testResult");
+    layout->addWidget(testResult_);
+    connect(test_, &QPushButton::clicked, this, &AssistantPanel::testConnection);
+    const auto showRoute = [this, route]
+    {
+        const auto url = assistant::resolveEndpoint(endpoint_->text());
+        const auto protocol = assistant::apiForEndpoint(url) == assistant::Api::Responses ? "Responses" : "Chat Completions";
+        route->setText(url.isValid() ? QString("%1  ·  POST %2").arg(protocol, url.path()) : "请填写有效的 HTTPS 地址。");
+    };
+    showRoute();
     connect(endpoint_, &QLineEdit::textChanged, this,
-            [this]
+            [this, showRoute]
             {
                 key_->clear();
                 consent_->setChecked(false);
+                testResult_->clear();
+                showRoute();
             });
-    connect(model_, &QLineEdit::textChanged, this, [this] { consent_->setChecked(false); });
-    connect(consent_, &QCheckBox::toggled, this, &AssistantPanel::cancel);
+    connect(model_, &QLineEdit::textChanged, this,
+            [this]
+            {
+                consent_->setChecked(false);
+                testResult_->clear();
+            });
+    connect(key_, &QLineEdit::textChanged, testResult_, &QLabel::clear);
+    connect(consent_, &QCheckBox::toggled, this,
+            [this]
+            {
+                cancel();
+                testResult_->clear();
+            });
     auto *back = button("back", "返回任务");
     connect(back, &QPushButton::clicked, this, &AssistantPanel::focusTask);
     layout->addWidget(back);
