@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "python_console.h"
 #include "ui/icons.h"
 #include <QAction>
 #include <QComboBox>
@@ -164,6 +165,8 @@ void Workspace::sync()
     summary_->clear();
     syncLayerActions();
     auto *page = current();
+    if (pythonConsole_)
+        pythonConsole_->bind(page);
     if (!page)
     {
         setWindowTitle("PythonOda   ·   本机评估版");

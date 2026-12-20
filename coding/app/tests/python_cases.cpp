@@ -1,11 +1,24 @@
+#include "python_console.h"
 #include "workspace.h"
+#include <DockManager.h>
+#include <DockWidget.h>
+#include <FloatingDockContainer.h>
+#include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QDragEnterEvent>
 #include <QFile>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMimeData>
+#include <QPlainTextEdit>
+#include <QPointer>
 #include <QProcess>
+#include <QPushButton>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolBar>
 #include <gtest/gtest.h>
 
 namespace pythonoda
@@ -105,6 +118,192 @@ TEST(PythonHost, ConsoleSharesNamesOnlyInsideOneDrawingAndRollsBackEachSubmissio
     EXPECT_EQ(line("len(doc.model_space)"), "0\n");
     window.scripts.forgetConsole(*page);
     EXPECT_THROW(line("doc.name"), std::runtime_error);
+}
+
+namespace
+{
+ads::CDockManager *testDocks(Workspace &window)
+{
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    auto *docks = qobject_cast<ads::CDockManager *>(window.centralWidget());
+    QObject::connect(docks, &ads::CDockManager::floatingWidgetCreated,
+                     [](ads::CFloatingDockContainer *frame) { frame->setAttribute(Qt::WA_DontShowOnScreen); });
+    return docks;
+}
+
+// 走 Qt 与粘贴共用的 insertFromMimeData 路径，测试期间不读写用户剪贴板。
+void dropText(QPlainTextEdit *edit, const QString &source)
+{
+    QMimeData data;
+    data.setText(source);
+    QDragEnterEvent enter(QPoint(7, 7), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(edit->viewport(), &enter);
+    ASSERT_TRUE(enter.isAccepted());
+    QDropEvent drop(QPointF(7, 7), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(edit->viewport(), &drop);
+    ASSERT_TRUE(drop.isAccepted());
+}
+} // namespace
+
+TEST(PythonHost, ConsoleWindowSeparatesCadHistoryAndRunsPastedBlocksOnlyOnRequest)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    auto *docks = testDocks(window);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *open = window.findChild<QAction *>("action.pythonConsole");
+    auto *menu = window.findChild<QMenu *>("pythonMenu");
+    auto *bar = window.findChild<QToolBar *>("cadTools");
+    auto *native = docks->findDockWidget("cad.console");
+    ASSERT_TRUE(open && menu && bar && native);
+    ASSERT_TRUE(menu->actions().contains(open));
+    ASSERT_TRUE(bar->widgetForAction(open));
+    EXPECT_EQ(open->shortcut(), QKeySequence("Ctrl+Shift+P"));
+    auto *cadInput = native->findChild<QLineEdit *>("command");
+    auto *history = native->findChild<QPlainTextEdit *>();
+    ASSERT_TRUE(cadInput && history);
+    cadInput->setText("MOVE 4,");
+    const auto before = history->toPlainText();
+    QTest::mouseClick(bar->widgetForAction(open), Qt::LeftButton);
+    QApplication::processEvents();
+    auto *dock = docks->findDockWidget("cad.python");
+    ASSERT_TRUE(dock && dock->isFloating() && dock->isVisible());
+    EXPECT_NE(dock->window(), native->window());
+    auto *prompt = dock->findChild<QPlainTextEdit *>("pythonPrompt");
+    auto *output = dock->findChild<QPlainTextEdit *>("pythonOutput");
+    auto *editor = dock->findChild<QPlainTextEdit *>("pythonEditor");
+    auto *run = dock->findChild<QPushButton *>("pythonRun");
+    auto *clear = dock->findChild<QPushButton *>("pythonClear");
+    auto *reset = dock->findChild<QPushButton *>("pythonReset");
+    ASSERT_TRUE(prompt && output && editor && run && clear && reset);
+    EXPECT_TRUE(output->isReadOnly());
+    auto &session = window.current()->session;
+    const auto initial = session.model();
+    auto line = [&](const QString &source)
+    {
+        prompt->setPlainText(source);
+        QTest::keyClick(prompt, Qt::Key_Return);
+    };
+    line("r = 4");
+    line("r * 2");
+    EXPECT_TRUE(output->toPlainText().endsWith("\n8"));
+    prompt->setPlainText("r + ");
+    QTest::keyClick(prompt, Qt::Key_Up);
+    EXPECT_EQ(prompt->toPlainText(), "r * 2");
+    QTest::keyClick(prompt, Qt::Key_Down);
+    EXPECT_EQ(prompt->toPlainText(), "r + ");
+    QTest::keyClick(prompt, Qt::Key_Escape);
+    EXPECT_TRUE(prompt->toPlainText().isEmpty());
+    const QString block =
+        "for x in (10, 30, 50):\n    cad.draw.circle((x, 10), r)\nprint('已绘制', len(cad.context.active_document.model_space), '个圆')";
+    dropText(prompt, QString(block).replace("\n", "\r\n"));
+    EXPECT_EQ(editor->toPlainText(), block);
+    EXPECT_TRUE(prompt->toPlainText().isEmpty());
+    EXPECT_FALSE(session.modified());
+    QTest::keyClick(editor, Qt::Key_Return, Qt::ControlModifier);
+    ASSERT_EQ(session.model().entities.size(), 3u);
+    EXPECT_TRUE(output->toPlainText().endsWith("已绘制 3 个圆"));
+    QApplication::processEvents();
+    EXPECT_TRUE(dock->window()->grab().save("python-console.png"));
+    window.current()->execute("UNDO");
+    EXPECT_EQ(firstDifference(initial, session.model()), "");
+    dropText(prompt, "print('仅选区')\nprint(42)");
+    EXPECT_TRUE(editor->toPlainText().startsWith(block));
+    EXPECT_TRUE(editor->textCursor().hasSelection());
+    EXPECT_EQ(run->text(), "运行选区");
+    QTest::mouseClick(run, Qt::LeftButton);
+    EXPECT_TRUE(output->toPlainText().endsWith("仅选区\n42"));
+    EXPECT_FALSE(session.modified());
+    editor->setPlainText("cad.draw.line((0,0), (5,5))\n1 / 0");
+    run->click();
+    EXPECT_TRUE(output->toPlainText().contains("ZeroDivisionError"));
+    EXPECT_TRUE(output->toPlainText().contains("line 2"));
+    EXPECT_EQ(firstDifference(initial, session.model()), "");
+    clear->click();
+    EXPECT_TRUE(output->toPlainText().isEmpty());
+    line("r");
+    EXPECT_TRUE(output->toPlainText().endsWith("\n4"));
+    reset->click();
+    line("r");
+    EXPECT_TRUE(output->toPlainText().contains("NameError"));
+    EXPECT_EQ(cadInput->text(), "MOVE 4,");
+    EXPECT_EQ(history->toPlainText(), before);
+    EXPECT_FALSE(session.modified());
+}
+
+TEST(PythonHost, ConsoleKeepsDraftsPerTabUntilDrawingClosesAndRestoresOnlyLayout)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const auto path = dir.filePath("ui.ini");
+    oda::Runtime runtime;
+    {
+        Workspace window(runtime);
+        auto *docks = testDocks(window);
+        window.loadPreferences(path);
+        window.show();
+        auto *open = window.findChild<QAction *>("action.pythonConsole");
+        ASSERT_TRUE(open);
+        open->trigger();
+        auto *dock = docks->findDockWidget("cad.python");
+        ASSERT_TRUE(dock);
+        auto *stack = static_cast<PythonConsole *>(dock->widget());
+        EXPECT_EQ(stack->count(), 1);
+        window.addDrawing();
+        QApplication::processEvents();
+        QPointer<QPlainTextEdit> first = stack->currentWidget()->findChild<QPlainTextEdit *>("pythonEditor");
+        auto *prompt = stack->currentWidget()->findChild<QPlainTextEdit *>("pythonPrompt");
+        ASSERT_TRUE(first && prompt);
+        prompt->setPlainText("n = 31");
+        QTest::keyClick(prompt, Qt::Key_Return);
+        prompt->setPlainText("for i in range(n):");
+        QTest::keyClick(prompt, Qt::Key_Return, Qt::ShiftModifier);
+        first->moveCursor(QTextCursor::End);
+        QTest::keyClick(first, Qt::Key_Return);
+        const QString draft = "for i in range(n):\n    ";
+        EXPECT_EQ(first->toPlainText(), draft);
+        prompt->setPlainText("n + 1");
+        dock->toggleView(false);
+        EXPECT_TRUE(dock->isClosed());
+        open->trigger();
+        EXPECT_FALSE(dock->isClosed());
+        EXPECT_EQ(first->toPlainText(), draft);
+        window.addDrawing();
+        auto *other = stack->currentWidget()->findChild<QPlainTextEdit *>("pythonEditor");
+        ASSERT_TRUE(other && other != first && other->toPlainText().isEmpty());
+        auto *tabs = window.findChild<QTabWidget *>("documents");
+        ASSERT_TRUE(tabs);
+        tabs->setCurrentIndex(0);
+        EXPECT_EQ(stack->currentWidget()->findChild<QPlainTextEdit *>("pythonEditor"), first.data());
+        EXPECT_EQ(first->toPlainText(), draft);
+        EXPECT_EQ(prompt->toPlainText(), "n + 1");
+        QTest::keyClick(prompt, Qt::Key_Return);
+        EXPECT_TRUE(stack->currentWidget()->findChild<QPlainTextEdit *>("pythonOutput")->toPlainText().endsWith("\n32"));
+        window.findChild<QAction *>("action.close")->trigger();
+        EXPECT_TRUE(first.isNull());
+        EXPECT_EQ(stack->count(), 2);
+        other->setPlainText("secret_draft = 42");
+        EXPECT_TRUE(window.close());
+    }
+    {
+        Workspace window(runtime);
+        auto *docks = testDocks(window);
+        window.loadPreferences(path);
+        window.addDrawing();
+        window.show();
+        QApplication::processEvents();
+        auto *dock = docks->findDockWidget("cad.python");
+        ASSERT_TRUE(dock && dock->isFloating() && dock->isVisible());
+        auto *editor = dock->findChild<QPlainTextEdit *>("pythonEditor");
+        ASSERT_TRUE(editor && editor->toPlainText().isEmpty());
+        window.findChild<QAction *>("resetLayout")->trigger();
+        window.findChild<QAction *>("action.pythonConsole")->trigger();
+        QApplication::processEvents();
+        EXPECT_TRUE(dock->isFloating() && dock->isVisible());
+        EXPECT_NE(dock->window(), docks->findDockWidget("cad.console")->window());
+    }
 }
 
 TEST(PythonHost, DraftingCommandsShareTheLiveDatabaseAndUndoBoundary)

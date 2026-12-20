@@ -1,13 +1,16 @@
+#include "python_console.h"
 #include "ui/icons.h"
 #include "workspace.h"
 #include <DockAreaWidget.h>
 #include <DockManager.h>
 #include <DockSplitter.h>
 #include <DockWidget.h>
+#include <FloatingDockContainer.h>
 #include <QAction>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QScreen>
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
@@ -122,6 +125,43 @@ void Workspace::focusCommand()
     input_->setFocus(Qt::ShortcutFocusReason);
 }
 
+void Workspace::createPythonDock()
+{
+    if (pythonDock_)
+        return;
+    // 首次使用时单独浮动，不改变旧版工作区或把 Python 输入塞进 CAD 命令面板。
+    pythonConsole_ = new PythonConsole(scripts);
+    pythonConsole_->bind(current());
+    pythonDock_ = new ads::CDockWidget(docks_, "Python 控制台");
+    pythonDock_->setObjectName("cad.python");
+    pythonDock_->setIcon(ui::icon(ui::Glyph::Console));
+    pythonDock_->setWidget(pythonConsole_, ads::CDockWidget::ForceNoScrollArea);
+    pythonDock_->setMinimumSizeHintMode(ads::CDockWidget::MinimumSizeHintFromContentMinimumSize);
+    auto *floating = docks_->addDockWidgetFloating(pythonDock_);
+    const auto area = screen()->availableGeometry().adjusted(12, 40, -12, -12);
+    const auto size = QSize(660, 560).boundedTo(area.size());
+    const auto origin = mapToGlobal(QPoint(width() - size.width() - 24, 95));
+    floating->resize(size);
+    floating->move(qBound(area.left(), origin.x(), area.right() + 1 - size.width()),
+                   qBound(area.top(), origin.y(), area.bottom() + 1 - size.height()));
+}
+
+void Workspace::focusPythonConsole()
+{
+    createPythonDock();
+    pythonDock_->toggleView(true);
+    pythonDock_->setAsCurrentTab();
+    pythonDock_->raise();
+    if (auto *floating = pythonDock_->floatingDockContainer())
+    {
+        if (floating->isMinimized())
+            floating->showNormal();
+        floating->raise();
+        floating->activateWindow();
+    }
+    pythonConsole_->focusInput();
+}
+
 void Workspace::addPanelMenu(QMenu *view)
 {
     view->addSeparator();
@@ -145,8 +185,12 @@ QByteArray Workspace::saveDockLayout() const
 bool Workspace::restoreDockLayout(const QByteArray &state)
 {
     // 损坏或不兼容的布局不应影响 DWG、最近文件和捕捉偏好。
-    if (state.size() <= 256 * 1024 && state.startsWith("<?xml") && docks_->restoreState(state, layoutVersion) &&
-        docks_->centralWidget()->dockAreaWidget() && !docks_->centralWidget()->isClosed())
+    const bool validHeader = state.size() <= 256 * 1024 && state.startsWith("<?xml");
+    // ADS 恢复前要求所有已保存的面板都已注册。布局里只保留位置和可见性，不存储脚本。
+    if (validHeader && state.contains("cad.python"))
+        createPythonDock();
+    if (validHeader && docks_->restoreState(state, layoutVersion) && docks_->centralWidget()->dockAreaWidget() &&
+        !docks_->centralWidget()->isClosed())
     {
         initialDockSizing_ = false;
         return true;

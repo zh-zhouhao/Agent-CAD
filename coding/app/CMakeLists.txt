@@ -7,6 +7,7 @@ add_library(cad_workspace STATIC
     ui/icons.h ui/icons.cpp ui/theme.h ui/theme.cpp
     ui/drafting_guides.h ui/drafting_guides.cpp
     snap_index.cpp snap_index.h recovery.cpp recovery.h
+    python_console.cpp python_console.h
     script_controller.cpp script_controller.h canvas.h canvas.cpp)
 target_link_libraries(cad_workspace
     PUBLIC PythonOda::Commands Qt5::Widgets

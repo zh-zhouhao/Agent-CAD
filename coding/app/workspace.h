@@ -21,6 +21,7 @@ namespace pythonoda
 {
 class DesktopDocks;
 class ActionRegistry;
+class PythonConsole;
 
 class Workspace final : public QMainWindow
 {
@@ -55,6 +56,10 @@ private:
     QWidget *createProperties();
     QWidget *createConsole();
     void focusCommand();
+    void createPythonDock();
+    void focusPythonConsole();
+    PythonConsole *pythonConsole_ = nullptr;
+    ads::CDockWidget *pythonDock_ = nullptr;
     void addPanelMenu(QMenu *view);
     QByteArray saveDockLayout() const;
     bool restoreDockLayout(const QByteArray &state);

@@ -1,3 +1,4 @@
+#include "python_console.h"
 #include "ui/icons.h"
 #include "workspace.h"
 // MSVC 在实例化 Abseil 的哈希探测模板时误报不可达分支，仅在第三方头文件内调整。
@@ -189,6 +190,8 @@ void Workspace::buildActions()
     addPanelMenu(view);
     auto *scriptsMenu = menuBar()->addMenu("Python(&P)");
     scriptsMenu->setObjectName("pythonMenu");
+    action(scriptsMenu, "pythonConsole", Glyph::Console, "Python 控制台", QKeySequence("Ctrl+Shift+P"), [this] { focusPythonConsole(); })
+        ->setIconText("控制台");
     action(scriptsMenu, "run", Glyph::Run, "运行脚本", QKeySequence("Ctrl+Shift+R"),
            [this]
            {
@@ -197,9 +200,8 @@ void Workspace::buildActions()
                const auto file = QFileDialog::getOpenFileName(this, "仅运行可信的本地脚本", {}, "Python (*.py)");
                if (file.isEmpty())
                    return;
-               current()->cancelPreview();
-               const auto output = scripts.execute(*current(), "script", file);
-               log(output.isEmpty() ? "脚本执行完成" : output);
+               focusPythonConsole();
+               pythonConsole_->runFile(file);
            });
     action(scriptsMenu, "plugins", Glyph::Plugin, "插件", {}, [this] { managePlugins(); });
     auto *help = menuBar()->addMenu("帮助(&H)");
@@ -211,6 +213,7 @@ void Workspace::buildActions()
                    "LINE 0,0 120,0    绘制直线\nCIRCLE 60,30 12    绘制圆\nLAYER 轮廓    建层并设为绘制目标\nCHPROP 轮廓    批量改层\n"
                    "RADIUS 6    统一选中圆的半径，双击属性可修改圆心、半径和线段端点。\n"
                    "LAYLOCK / LAYUNLOCK / LAYOFF / LAYON 加图层名，锁定、解锁、隐藏和显示图层。\n"
+                   "Ctrl+Shift+P 打开 Python 控制台。Enter 执行单行，Ctrl+Enter 运行多行或选区。Ctrl+Shift+R 运行脚本文件。\n"
                    "Ctrl+9 转到命令行，F7 切换栅格和 XY 方向。\n"
                    "F8 正交，F9 对象捕捉，精确坐标优先。↑ ↓ 查看历史。\n"
                    "PLINE 逐点绘制，Enter 完成，C 闭合，U 撤回一点。ARC 依次指定起点、经过点、终点。RECTANG 指定两个对角点。\n"
@@ -241,7 +244,7 @@ void Workspace::buildActions()
     group({"select", "line", "pline", "circle", "arc", "rect"});
     group({"move", "duplicate", "rotate", "offset", "trim", "erase"});
     group({"extents"});
-    group({"run", "plugins"});
+    group({"pythonConsole", "run", "plugins"});
 
     auto *space = new QWidget;
     space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);

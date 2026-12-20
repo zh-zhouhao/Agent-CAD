@@ -1,3 +1,4 @@
+#include "python_console.h"
 #include "workspace.h"
 #include <QAction>
 #include <QCloseEvent>
@@ -264,6 +265,17 @@ void Workspace::closeTab(int index)
     auto *canvas = static_cast<Canvas *>(tabs_->widget(index));
     if (!canvas || !confirmClose(*canvas))
         return;
+    // 用户确认关闭后再清理。取消关闭或仅隐藏面板时保留变量和未执行的草稿。
+    try
+    {
+        scripts.forgetConsole(*canvas);
+    }
+    catch (const std::exception &e)
+    {
+        statusBar()->showMessage("Python 会话清理失败   " + QString::fromUtf8(e.what()), 5000);
+    }
+    if (pythonConsole_)
+        pythonConsole_->forget(canvas);
     discardRecovery(*canvas);
     tabs_->removeTab(index);
     delete canvas;
