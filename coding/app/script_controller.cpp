@@ -1,5 +1,6 @@
 #include "script_controller.h"
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QThread>
 #include <algorithm>
 
@@ -7,14 +8,30 @@ namespace pythonoda
 {
 ScriptController::ScriptController() : library_(QCoreApplication::applicationDirPath() + "/cad_python.dll")
 {
-    // 固定使用本次构建的模块，避免从其他安装目录加载不匹配的引擎。
+    // 只从应用目录加载配套引擎和 SDK。启动自检与正常开图必须经过同一初始化过程。
     library_.setLoadHints(QLibrary::PreventUnloadHint);
+    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV3"));
+    if (!create)
+        throw std::runtime_error(("无法加载 cad_python.dll，请检查宿主版本及 CPython 3.13 运行库。\n" + library_.errorString()).toStdString());
+
+    const auto root = QCoreApplication::applicationDirPath() + "/python";
+    for (const auto *file : {"/cad/__init__.py", "/cad/_host.py"})
+        if (!QFileInfo(root + file).isFile())
+            throw std::runtime_error(("缺少宿主 Python 模块 " + root + file).toStdString());
+
+    try
+    {
+        engine_ = create(root.toStdWString());
+    }
+    catch (const std::exception &error)
+    {
+        throw std::runtime_error(std::string("Python 初始化失败，请检查 CPython 和 cad 包。\n") + error.what());
+    }
 }
 
 ScriptController::~ScriptController()
 {
-    if (engine_)
-        engine_->release();
+    engine_->release();
 }
 
 bool ScriptController::registered(const QString &command) const
@@ -30,13 +47,6 @@ QString ScriptController::invoke(const std::string &action, const QString &arg, 
 {
     if (QThread::currentThread() != QCoreApplication::instance()->thread())
         throw std::logic_error("脚本必须在主线程执行");
-    if (!engine_)
-    {
-        auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV2"));
-        if (!create)
-            throw std::runtime_error(library_.errorString().toStdString());
-        engine_ = create();
-    }
     auto result = engine_->run(action, arg.toStdWString(), ctx);
     if (!result.ok)
         throw std::runtime_error(result.output);

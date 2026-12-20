@@ -3,12 +3,52 @@
 #include <QDir>
 #include <QFile>
 #include <QLineEdit>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
 #include <gtest/gtest.h>
 
 namespace pythonoda
 {
+TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
+{
+    // 用临时副本模拟残缺的部署，避免移动正式构建内或用户正在使用的文件。
+    QTemporaryDir stage;
+    ASSERT_TRUE(stage.isValid());
+    const QDir bin(QCoreApplication::applicationDirPath());
+    auto copy = [&](const QString &name) { return QFile::copy(bin.filePath(name), stage.filePath(name)); };
+    auto check = [&](int code, const char *diagnostic)
+    {
+        QProcess process;
+        process.setWorkingDirectory(stage.path());
+        process.start(stage.filePath("PythonOda.exe"), {"--check-startup"});
+        ASSERT_TRUE(process.waitForFinished(15000)) << process.errorString().toStdString();
+        const auto errors = process.readAllStandardError();
+        EXPECT_EQ(process.exitStatus(), QProcess::NormalExit);
+        EXPECT_EQ(process.exitCode(), code) << errors.constData();
+        if (diagnostic)
+            EXPECT_TRUE(errors.contains(diagnostic)) << errors.constData();
+    };
+
+    ASSERT_TRUE(copy("PythonOda.exe"));
+    check(1, "cad_python.dll");
+    ASSERT_TRUE(copy("cad_python.dll"));
+    check(1, "__init__.py");
+    ASSERT_TRUE(QDir(stage.path()).mkpath("python/cad"));
+    ASSERT_TRUE(copy("python/cad/__init__.py"));
+    check(1, "_host.py");
+
+    // 即使文件齐全也必须能执行导入。故障定位应保留 Python 异常原因。
+    QFile broken(stage.filePath("python/cad/_host.py"));
+    ASSERT_TRUE(broken.open(QIODevice::WriteOnly));
+    ASSERT_GT(broken.write("raise RuntimeError('startup-import-failed')"), 0);
+    broken.close();
+    check(1, "startup-import-failed");
+    ASSERT_TRUE(broken.remove());
+    ASSERT_TRUE(copy("python/cad/_host.py"));
+    check(0, nullptr);
+}
+
 TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
 {
     oda::Runtime runtime;

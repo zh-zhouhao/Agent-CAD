@@ -42,5 +42,6 @@ protected:
     ~Engine() = default;
 };
 
-using CreateEngine = Engine *(*)();
+// 创建成功即表示内置绑定和宿主调度入口均可用。
+using CreateEngine = Engine *(*)(const std::wstring &packageRoot);
 } // namespace pythonoda::scripts

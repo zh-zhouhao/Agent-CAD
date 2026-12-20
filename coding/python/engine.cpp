@@ -1,6 +1,5 @@
 #include "bridge.h"
-#include <Windows.h>
-#include <filesystem>
+#include <memory>
 #include <pybind11/embed.h>
 #include <pybind11/stl.h>
 
@@ -138,6 +137,36 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
 class Interpreter final : public Engine
 {
 public:
+    explicit Interpreter(const std::wstring &packageRoot)
+    {
+        PyConfig config;
+        PyConfig_InitIsolatedConfig(&config);
+        config.write_bytecode = 0;
+        config.site_import = 0;
+        config.install_signal_handlers = 0;
+        const auto status = PyConfig_SetString(&config, &config.home, PYTHONODA_PY_HOME);
+        if (PyStatus_Exception(status))
+        {
+            PyConfig_Clear(&config);
+            throw std::runtime_error("Python home unavailable");
+        }
+        python_ = std::make_unique<py::scoped_interpreter>(&config, 0, nullptr, false);
+        try
+        {
+            // 只导入随宿主构建的 SDK。用户脚本和插件仍需显式选择。
+            py::module_::import("sys").attr("path").attr("insert")(0, packageRoot);
+            dispatch_ = py::module_::import("cad._host").attr("dispatch");
+            if (!PyCallable_Check(dispatch_.ptr()))
+                throw std::runtime_error("cad._host.dispatch is not callable");
+        }
+        catch (const py::error_already_set &error)
+        {
+            // 在 GIL 和解释器仍然有效时取出异常文本，避免 Python 引用跨越 DLL 生命周期。
+            throw std::runtime_error(error.what());
+        }
+        released_ = std::make_unique<py::gil_scoped_release>();
+    }
+
     Result run(const std::string &action, const std::wstring &argument, Context *host) override
     {
         Result result;
@@ -148,39 +177,11 @@ public:
         }
         try
         {
-            if (!python_)
-            {
-                PyConfig config;
-                PyConfig_InitIsolatedConfig(&config);
-                config.write_bytecode = 0;
-                config.site_import = 0;
-                config.install_signal_handlers = 0;
-                auto status = PyConfig_SetString(&config, &config.home, PYTHONODA_PY_HOME);
-                if (PyStatus_Exception(status))
-                {
-                    PyConfig_Clear(&config);
-                    throw std::runtime_error("Python home unavailable");
-                }
-                python_ = std::make_unique<py::scoped_interpreter>(&config, 0, nullptr, false);
-                released_ = std::make_unique<py::gil_scoped_release>();
-            }
             py::gil_scoped_acquire gil;
             try
             {
-                if (!loaded_)
-                {
-                    std::wstring path(32768, L'\0');
-                    const auto count = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-                    if (count == 0 || count >= path.size())
-                        throw std::runtime_error("Cannot locate host");
-                    path.resize(count);
-                    const auto root = std::filesystem::path(path).parent_path() / L"python";
-                    py::module_::import("sys").attr("path").attr("insert")(0, root.wstring());
-                    loaded_ = true;
-                }
                 active = host;
-                auto module = py::module_::import("cad._host");
-                auto response = module.attr("dispatch")(action, argument).cast<py::dict>();
+                auto response = dispatch_(action, argument).cast<py::dict>();
                 result.output = response["output"].cast<std::string>();
                 for (auto item : response["plugins"].cast<py::list>())
                 {
@@ -210,15 +211,15 @@ public:
     }
 
 private:
-    // 先归还 GIL，再析构解释器。任何 py::object 都不得在解释器之后析构。
+    // 成员逆序析构：先重新取得 GIL，再释放调度函数，最后关闭解释器。
     std::unique_ptr<py::scoped_interpreter> python_;
+    py::object dispatch_;
     std::unique_ptr<py::gil_scoped_release> released_;
-    bool loaded_ = false;
 };
 } // namespace
 
-extern "C" __declspec(dllexport) Engine *createCadPythonV2()
+extern "C" __declspec(dllexport) Engine *createCadPythonV3(const std::wstring &packageRoot)
 {
-    return new Interpreter;
+    return new Interpreter(packageRoot);
 }
 } // namespace pythonoda::scripts

@@ -24,6 +24,7 @@ set_target_properties(PythonOda PROPERTIES
 if(BUILD_TESTING)
     find_package(Qt5Test CONFIG REQUIRED)
     add_executable(workspace_tests tests/workspace_test.cpp tests/python_cases.cpp)
+    add_dependencies(workspace_tests PythonOda)
     target_compile_definitions(workspace_tests PRIVATE PYTHONODA_TEST_SCRIPT_ROOT=L"${PYTHONODA_ROOT}/python")
     target_link_libraries(workspace_tests PRIVATE cad_workspace ads::qtadvanceddocking-qt5 Qt5::Test GTest::gtest)
     set_target_properties(workspace_tests PROPERTIES FOLDER "PythonOda/Tests")

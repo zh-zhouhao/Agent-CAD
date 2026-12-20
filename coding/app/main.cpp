@@ -4,6 +4,7 @@
 #include <QMessageBox>
 #include <QScreen>
 #include <QStandardPaths>
+#include <cstdio>
 
 int main(int argc, char **argv)
 {
@@ -51,7 +52,10 @@ int main(int argc, char **argv)
     catch (const std::exception &error)
     {
         if (check)
+        {
+            std::fprintf(stderr, "%s\n", error.what());
             return 1;
+        }
         QMessageBox::critical(nullptr, "PythonOda 启动失败", QString::fromUtf8(error.what()));
         return 1;
     }
