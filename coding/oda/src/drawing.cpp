@@ -1,11 +1,13 @@
 #include "drawing_impl.h"
 
+#include <DbArc.h>
 #include <DbBlockTableRecord.h>
 #include <DbCircle.h>
 #include <DbLayerTable.h>
 #include <DbLayerTableRecord.h>
 #include <DbLine.h>
 #include <DbObjectIterator.h>
+#include <DbPolyline.h>
 #include <QDir>
 #include <QFileInfo>
 #include <pythonoda/storage/publish_copy.h>
@@ -69,6 +71,34 @@ ModelSnapshot inspect(OdDbDatabase *db)
         {
             info.geometry = Circle{point(circle->center()), circle->radius(), vector(circle->normal())};
             info.thickness = circle->thickness();
+        }
+        else if (auto arc = OdDbArc::cast(entity); !arc.isNull())
+        {
+            info.geometry = Arc{point(arc->center()), arc->radius(), positiveAngle(arc->startAngle()),
+                                positiveAngle(arc->endAngle() - arc->startAngle()), vector(arc->normal())};
+            info.thickness = arc->thickness();
+        }
+        else if (auto poly = OdDbPolyline::cast(entity); !poly.isNull())
+        {
+            Polyline path;
+            path.closed = poly->isClosed();
+            path.normal = vector(poly->normal());
+            for (unsigned i = 0; i < poly->numVerts(); ++i)
+            {
+                OdGePoint3d p;
+                poly->getPointAt(i, p);
+                path.points.push_back(point(p));
+                if (poly->hasBulges())
+                    path.bulges.push_back(poly->getBulgeAt(i));
+                if (poly->hasWidth())
+                {
+                    double start = 0, end = 0;
+                    poly->getWidthsAt(i, start, end);
+                    path.widths.insert(path.widths.end(), {start, end});
+                }
+            }
+            info.geometry = std::move(path);
+            info.thickness = poly->thickness();
         }
         if (!result.entities.emplace(static_cast<Handle>(entity->handle()), std::move(info)).second)
             throw std::runtime_error("Duplicate model space handle");

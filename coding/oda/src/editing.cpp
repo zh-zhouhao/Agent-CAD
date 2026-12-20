@@ -1,9 +1,11 @@
 #include "drawing_impl.h"
+#include <DbArc.h>
 #include <DbBlockTableRecord.h>
 #include <DbCircle.h>
 #include <DbLayerTable.h>
 #include <DbLayerTableRecord.h>
 #include <DbLine.h>
+#include <DbPolyline.h>
 #include <QSet>
 #include <type_traits>
 
@@ -64,8 +66,10 @@ OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode)
     if (id.isNull() || id.isErased())
         throw std::invalid_argument("Missing or erased entity");
     auto entity = OdDbEntity::cast(id.safeOpenObject(mode));
-    if (entity.isNull() || entity->ownerId() != db->getModelSpaceId() || (entity->isA() != OdDbLine::desc() && entity->isA() != OdDbCircle::desc()))
-        throw std::invalid_argument("Expected a direct model space line or circle");
+    if (entity.isNull() || entity->ownerId() != db->getModelSpaceId() ||
+        (entity->isA() != OdDbLine::desc() && entity->isA() != OdDbCircle::desc() && entity->isA() != OdDbArc::desc() &&
+         entity->isA() != OdDbPolyline::desc()))
+        throw std::invalid_argument("请选择模型空间内的直线、圆、圆弧或轻量多段线");
     checkWritable(entity->layerId());
     return entity;
 }
@@ -82,9 +86,32 @@ void checkPlanarEntity(OdDbEntity *entity, Vector3d delta = {})
             throw std::invalid_argument("Cannot edit a thick line");
         validatePlanar(Line{shifted(line->startPoint()), shifted(line->endPoint()), {n.x, n.y, n.z}});
     }
-    else
+    else if (auto arc = OdDbArc::cast(entity); !arc.isNull())
     {
-        auto circle = OdDbCircle::cast(entity);
+        if (arc->thickness() != 0)
+            throw std::invalid_argument("不能编辑带厚度的圆弧");
+        const auto n = arc->normal();
+        validatePlanar(
+            Arc{shifted(arc->center()), arc->radius(), arc->startAngle(), positiveAngle(arc->endAngle() - arc->startAngle()), {n.x, n.y, n.z}});
+    }
+    else if (auto poly = OdDbPolyline::cast(entity); !poly.isNull())
+    {
+        if (poly->thickness() != 0 || poly->hasWidth() || poly->hasBulges() || poly->elevation() != 0)
+            throw std::invalid_argument("只支持零高程、无厚度和宽度的直线段多段线");
+        const auto n = poly->normal();
+        Polyline path;
+        path.normal = {n.x, n.y, n.z};
+        path.closed = poly->isClosed();
+        for (unsigned i = 0; i < poly->numVerts(); ++i)
+        {
+            OdGePoint3d p;
+            poly->getPointAt(i, p);
+            path.points.push_back(shifted(p));
+        }
+        validatePlanar(path);
+    }
+    else if (auto circle = OdDbCircle::cast(entity); !circle.isNull())
+    {
         const auto n = circle->normal();
         if (circle->thickness() != 0)
             throw std::invalid_argument("Cannot edit a thick circle");
@@ -96,7 +123,7 @@ void checkGeometry(OdDbEntity *entity, const SetGeometry &edit)
 {
     // 必须先检查原有几何，防止把有高程、厚度或倾斜法向的对象悄悄降维。
     checkPlanarEntity(entity);
-    if ((entity->isA() == OdDbLine::desc()) != std::holds_alternative<Line>(edit.geometry))
+    if (entity->isA() != (std::holds_alternative<Line>(edit.geometry) ? OdDbLine::desc() : OdDbCircle::desc()))
         throw std::invalid_argument("不允许改变图元类型");
     std::visit([](const auto &shape) { validatePlanar(shape); }, edit.geometry);
 }
@@ -124,13 +151,18 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                     flagTarget(db, op);
                 else
                 {
-                    if constexpr (std::is_same_v<T, AddLine> || std::is_same_v<T, AddCircle> || std::is_same_v<T, ChangeLayer>)
+                    if constexpr (std::is_same_v<T, AddLine> || std::is_same_v<T, AddCircle> || std::is_same_v<T, AddArc> ||
+                                  std::is_same_v<T, AddPolyline> || std::is_same_v<T, ChangeLayer>)
                         if (!pending.contains(QString::fromStdWString(op.layer).toCaseFolded()))
                             targetLayer(db, op.layer);
                     if constexpr (std::is_same_v<T, AddLine>)
                         validatePlanar(op.line);
                     else if constexpr (std::is_same_v<T, AddCircle>)
                         validatePlanar(op.circle);
+                    else if constexpr (std::is_same_v<T, AddArc>)
+                        validatePlanar(op.arc);
+                    else if constexpr (std::is_same_v<T, AddPolyline>)
+                        validatePlanar(op.path);
                     else
                     {
                         if (erased.contains(op.handle))
@@ -206,6 +238,32 @@ Handle perform(OdDbDatabase *db, const AddCircle &edit)
     circle->setNormal(OdGeVector3d::kZAxis);
     circle->setRadius(edit.circle.radius);
     return append(db, circle, edit.layer);
+}
+
+Handle perform(OdDbDatabase *db, const AddArc &edit)
+{
+    const auto &a = edit.arc;
+    auto arc = OdDbArc::createObject();
+    arc->setDatabaseDefaults(db);
+    arc->setNormal(OdGeVector3d::kZAxis);
+    arc->setCenter(OdGePoint3d(a.center.x, a.center.y, 0));
+    arc->setRadius(a.radius);
+    arc->setStartAngle(positiveAngle(a.start));
+    arc->setEndAngle(positiveAngle(a.start + a.sweep));
+    return append(db, arc, edit.layer);
+}
+
+Handle perform(OdDbDatabase *db, const AddPolyline &edit)
+{
+    // 矩形和折线写入真正的 LWPOLYLINE，闭合只设标志位，末端不重复首点。
+    auto poly = OdDbPolyline::createObject();
+    poly->setDatabaseDefaults(db);
+    poly->setNormal(OdGeVector3d::kZAxis);
+    poly->setElevation(0);
+    for (const auto &p : edit.path.points)
+        poly->addVertexAt(poly->numVerts(), OdGePoint2d(p.x, p.y));
+    poly->setClosed(edit.path.closed);
+    return append(db, poly, edit.layer);
 }
 
 Handle perform(OdDbDatabase *db, const ChangeLayer &edit)

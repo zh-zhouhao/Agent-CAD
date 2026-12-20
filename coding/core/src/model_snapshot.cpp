@@ -1,5 +1,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <algorithm>
 #include <cmath>
 #include <pythonoda/core/model_snapshot.h>
 
@@ -31,6 +32,20 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
         const auto &other = std::get<Circle>(b.geometry);
         return sameCoordinates(circle->center, other.center) && near(circle->radius, other.radius) && sameCoordinates(circle->normal, other.normal);
     }
+    if (const auto *arc = std::get_if<Arc>(&a.geometry))
+    {
+        const auto &other = std::get<Arc>(b.geometry);
+        return sameCoordinates(arc->center, other.center) && near(arc->radius, other.radius) && sameCoordinates(arc->normal, other.normal) &&
+               near(std::remainder(arc->start - other.start, 2 * pi), 0) && near(arc->sweep, other.sweep);
+    }
+    if (const auto *path = std::get_if<Polyline>(&a.geometry))
+    {
+        const auto &other = std::get<Polyline>(b.geometry);
+        return path->closed == other.closed && sameCoordinates(path->normal, other.normal) &&
+               std::equal(path->points.begin(), path->points.end(), other.points.begin(), other.points.end(), sameCoordinates<Point3d>) &&
+               std::equal(path->bulges.begin(), path->bulges.end(), other.bulges.begin(), other.bulges.end(), near) &&
+               std::equal(path->widths.begin(), path->widths.end(), other.widths.begin(), other.widths.end(), near);
+    }
     // 未解析的实体只比对类型、句柄和所属图层，不能据此判定块、文字和代理对象完全保真。
     return true;
 }
@@ -50,6 +65,11 @@ bool EntityInfo::planar() const
         return line->start.z == 0 && line->end.z == 0 && upright(line->normal);
     if (auto *circle = std::get_if<Circle>(&geometry))
         return circle->center.z == 0 && upright(circle->normal);
+    if (auto *arc = std::get_if<Arc>(&geometry))
+        return arc->center.z == 0 && upright(arc->normal);
+    if (auto *path = std::get_if<Polyline>(&geometry))
+        return upright(path->normal) && path->bulges.empty() && path->widths.empty() &&
+               std::all_of(path->points.begin(), path->points.end(), [](auto p) { return p.z == 0; });
     return false;
 }
 

@@ -25,7 +25,7 @@ struct EntityInfo
 {
     std::wstring type;
     std::wstring layer;
-    std::variant<std::monostate, Line, Circle> geometry;
+    std::variant<std::monostate, Line, Circle, Arc, Polyline> geometry;
     double thickness = 0;
     bool visible = true;
     bool planar() const;

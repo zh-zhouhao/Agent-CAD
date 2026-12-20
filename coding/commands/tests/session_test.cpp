@@ -226,4 +226,36 @@ TEST(CommandSession, EditsPropertiesInPlaceWithAtomicRadiusUpdates)
     s.execute("REDO");
     EXPECT_DOUBLE_EQ(std::get<Circle>(s.model().entities.at(a).geometry).radius, 9);
 }
+
+TEST(CommandSession, RoundTripsArcAndLightweightPolylines)
+{
+    QTemporaryDir dir;
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("PLINE 0,0 20,10 30,0");
+    s.execute("RECTANG 40,10 5,25");
+    s.execute("ARC 0,0 5,5 10,0");
+    const auto original = s.model();
+    ASSERT_EQ(original.entities.size(), 3u);
+    auto it = original.entities.begin();
+    EXPECT_FALSE(std::get<Polyline>(it++->second.geometry).closed);
+    const auto &rect = std::get<Polyline>(it++->second.geometry);
+    EXPECT_TRUE(rect.closed);
+    EXPECT_EQ(rect.points.size(), 4u);
+    const auto &arc = std::get<Arc>(it->second.geometry);
+    EXPECT_NEAR(arcPoint(arc, 0.5).y, 5, 1e-8);
+    EXPECT_NEAR(arc.sweep, pi, 1e-8);
+    s.select({it->first, original.entities.begin()->first}, false, false);
+    s.execute("MOVE 3,4");
+    s.execute("UNDO");
+    EXPECT_EQ(firstDifference(original, s.model()), "");
+    EXPECT_THROW(s.execute("ARC 0,0 1,1 2,2"), std::invalid_argument);
+    EXPECT_THROW(s.execute("PLINE 0,0 0,0"), std::invalid_argument);
+    EXPECT_THROW(s.execute("RECTANG 0,0 0,6"), std::invalid_argument);
+    s.execute("ARC 0,-5 5,0 0,5");
+    s.execute("PLINE 0,0 10,0 10,10 C");
+    const auto file = dir.filePath("圆弧和折线.dwg").toStdWString();
+    s.saveCopy(file);
+    EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
+}
 } // namespace pythonoda

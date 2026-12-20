@@ -38,6 +38,18 @@ struct AddCircle
     std::wstring layer;
 };
 
+struct AddArc
+{
+    Arc arc;
+    std::wstring layer;
+};
+
+struct AddPolyline
+{
+    Polyline path;
+    std::wstring layer;
+};
+
 struct ChangeLayer
 {
     Handle handle;
@@ -70,7 +82,7 @@ struct EraseEntity
     Handle handle;
 };
 
-using Edit = std::variant<CreateLayer, AddLine, AddCircle, ChangeLayer, MoveEntity, EraseEntity, SetLayerFlag, SetGeometry>;
+using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, EraseEntity, SetLayerFlag, SetGeometry>;
 
 class Drawing final
 {

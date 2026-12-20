@@ -186,6 +186,19 @@ void Session::execute(const QString &command)
         apply({oda::AddLine{{input::point(parts[1]), input::point(parts[2])}, layer_}});
     else if (op == "CIRCLE" && parts.size() == 3)
         apply({oda::AddCircle{{input::point(parts[1]), input::number(parts[2])}, layer_}});
+    else if ((op == "PLINE" || op == "POLYLINE") && parts.size() >= 3)
+    {
+        Polyline path;
+        const auto last = parts.last().toUpper();
+        path.closed = last == "C" || last == "CLOSE";
+        for (int i = 1; i < parts.size() - int(path.closed); ++i)
+            path.points.push_back(input::point(parts[i]));
+        apply({oda::AddPolyline{std::move(path), layer_}});
+    }
+    else if ((op == "RECTANG" || op == "RECTANGLE" || op == "RECT") && parts.size() == 3)
+        apply({oda::AddPolyline{rectangle(input::point(parts[1]), input::point(parts[2])), layer_}});
+    else if (op == "ARC" && parts.size() == 4)
+        apply({oda::AddArc{threePointArc(input::point(parts[1]), input::point(parts[2]), input::point(parts[3])), layer_}});
     else if (op == "LAYER" && parts.size() >= 2)
     {
         const auto name = input.mid(op.size()).trimmed().toStdWString();
