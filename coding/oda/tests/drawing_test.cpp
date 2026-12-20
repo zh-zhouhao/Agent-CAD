@@ -89,10 +89,10 @@ TEST(OdaDrawing, SdkFailureAfterFirstWriteDoesNotUndoPreviousCommand)
     doc->apply(drawingBatch);
     const auto committed = doc->snapshot();
     // 让 SDK 在第二次实际写入时拒绝包含非法符号的层名，覆盖事务已开始之后的回滚路径。
-    EXPECT_THROW(doc->apply({CreateLayer{L"待撤回"},CreateLayer{L"无效:层*"}}),std::runtime_error);
-    EXPECT_EQ(firstDifference(committed,doc->snapshot()),"");
+    EXPECT_THROW(doc->apply({CreateLayer{L"待撤回"}, CreateLayer{L"无效:层*"}}), std::runtime_error);
+    EXPECT_EQ(firstDifference(committed, doc->snapshot()), "");
     ASSERT_TRUE(doc->undo());
-    EXPECT_EQ(firstDifference(before,doc->snapshot()),"");
+    EXPECT_EQ(firstDifference(before, doc->snapshot()), "");
 }
 
 TEST(OdaDrawing, KeepsDocumentsIndependentAndRejectsWorkerAccess)

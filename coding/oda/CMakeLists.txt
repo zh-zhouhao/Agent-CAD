@@ -25,17 +25,19 @@ if(BUILD_TESTING)
         ENVIRONMENT_MODIFICATION "${oda_paths}" LABELS "oda")
 endif()
 
+find_package(Qt5Gui CONFIG REQUIRED)
 add_library(oda_adapter STATIC
+    include/pythonoda/oda/viewport.h src/viewport.cpp
     include/pythonoda/oda/runtime.h
     src/runtime.cpp src/runtime_state.h
     include/pythonoda/oda/drawing.h src/drawing.cpp src/drawing_impl.h src/editing.cpp)
 add_library(PythonOda::Oda ALIAS oda_adapter)
 target_include_directories(oda_adapter PUBLIC include)
-target_link_libraries(oda_adapter PUBLIC PythonOda::Core PRIVATE ODA::Drawings PythonOda::Storage)
+target_link_libraries(oda_adapter PUBLIC PythonOda::Core Qt5::Gui PRIVATE ODA::Drawings PythonOda::Storage)
 set_target_properties(oda_adapter PROPERTIES FOLDER "PythonOda/SDK")
 
 if(BUILD_TESTING)
-    add_executable(oda_integration_tests tests/runtime_test.cpp tests/drawing_test.cpp)
+    add_executable(oda_integration_tests tests/runtime_test.cpp tests/drawing_test.cpp tests/viewport_test.cpp)
     target_link_libraries(oda_integration_tests PRIVATE PythonOda::Oda PythonOda::Storage GTest::gtest_main)
     set_target_properties(oda_integration_tests PROPERTIES FOLDER "PythonOda/Tests")
     add_test(NAME OdaSdk.Integration COMMAND oda_integration_tests)

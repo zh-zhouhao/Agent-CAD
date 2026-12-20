@@ -50,8 +50,9 @@ public:
     void saveCopy(const std::filesystem::path &path) const;
 
 private:
+    friend class Viewport;
     struct Impl;
     explicit Drawing(std::unique_ptr<Impl> impl);
-    std::unique_ptr<Impl> impl_;
+    std::shared_ptr<Impl> impl_;
 };
 } // namespace pythonoda::oda
