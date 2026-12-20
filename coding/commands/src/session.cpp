@@ -6,26 +6,6 @@
 
 namespace pythonoda
 {
-namespace input
-{
-double number(const QString &text)
-{
-    bool ok = false;
-    const auto value = text.toDouble(&ok);
-    if (!ok || !std::isfinite(value))
-        throw std::invalid_argument("请输入有限数值");
-    return value;
-}
-
-Point3d point(const QString &text)
-{
-    const auto values = text.split(',');
-    if (values.size() != 2)
-        throw std::invalid_argument("坐标格式为 x,y");
-    return {number(values[0]), number(values[1])};
-}
-} // namespace input
-
 Session::Session(std::unique_ptr<oda::Drawing> drawing, bool recovered) : drawing_(std::move(drawing))
 {
     if (recovered)
@@ -268,7 +248,12 @@ void Session::execute(const QString &command)
     if (parts.isEmpty())
         return;
     const auto op = parts.front().toUpper();
-    if (op == "LINE" && parts.size() == 3)
+    if (auto solid = input::modeling(parts, selection_, layer_))
+    {
+        const auto ids = apply({*solid});
+        select(ids, false, false);
+    }
+    else if (op == "LINE" && parts.size() == 3)
         apply({oda::AddLine{{input::point(parts[1]), input::point(parts[2])}, layer_}});
     else if (op == "CIRCLE" && parts.size() == 3)
         apply({oda::AddCircle{{input::point(parts[1]), input::number(parts[2])}, layer_}});
@@ -389,14 +374,14 @@ void Session::execute(const QString &command)
         }
         else if (op == "MOVE" || op == "COPY")
         {
-            const auto delta = input::point(parts[1]);
-            if (delta.x == 0 && delta.y == 0)
+            const auto delta = input::spatialPoint(parts[1]);
+            if (delta.x == 0 && delta.y == 0 && delta.z == 0)
                 return;
             for (auto id : selection_)
                 if (op == "COPY")
-                    batch.push_back(oda::CopyEntity{id, {delta.x, delta.y, 0}});
+                    batch.push_back(oda::CopyEntity{id, {delta.x, delta.y, delta.z}});
                 else
-                    batch.push_back(oda::MoveEntity{id, {delta.x, delta.y, 0}});
+                    batch.push_back(oda::MoveEntity{id, {delta.x, delta.y, delta.z}});
         }
         else
         {

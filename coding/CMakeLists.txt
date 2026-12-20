@@ -38,6 +38,16 @@ if(PYTHONODA_WITH_ODA OR PYTHONODA_CAD_DEBUG)
 endif()
 
 if(BUILD_TESTING)
+    # 命令解析与跨进程数据往返不加载 ODA，未激活 SDK 的开发机也能回归。
+    find_package(Qt5Gui CONFIG REQUIRED)
+    add_executable(spatial_command_tests tests/spatial_command_test.cpp commands/src/input.cpp)
+    target_include_directories(spatial_command_tests PRIVATE commands/include oda/include oda/process)
+    target_link_libraries(spatial_command_tests PRIVATE Agent-ODA::Core Qt5::Gui GTest::gtest_main)
+    set_target_properties(spatial_command_tests PROPERTIES FOLDER "Agent-ODA/Tests")
+    add_test(NAME Spatial.CommandsAndProtocol COMMAND spatial_command_tests)
+    set_tests_properties(Spatial.CommandsAndProtocol PROPERTIES LABELS "core"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
+
     add_executable(loaded_module_tests tests/loaded_module_test.cpp)
     target_link_libraries(loaded_module_tests PRIVATE GTest::gtest_main)
     set_target_properties(loaded_module_tests PROPERTIES FOLDER "Agent-ODA/Tests")

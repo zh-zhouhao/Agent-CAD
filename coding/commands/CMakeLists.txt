@@ -3,7 +3,7 @@ add_library(cad_drafting STATIC include/pythonoda/commands/drafting.h src/drafti
 target_include_directories(cad_drafting PUBLIC include ../oda/include)
 target_link_libraries(cad_drafting PUBLIC Agent-ODA::Core)
 set_target_properties(cad_drafting PROPERTIES FOLDER "Agent-ODA/Commands")
-add_library(cad_commands STATIC include/pythonoda/commands/session.h src/session.cpp)
+add_library(cad_commands STATIC include/pythonoda/commands/session.h src/session.cpp include/pythonoda/commands/input.h src/input.cpp)
 add_library(Agent-ODA::Commands ALIAS cad_commands)
 target_include_directories(cad_commands PUBLIC include)
 target_link_libraries(cad_commands PUBLIC Agent-ODA::Oda cad_drafting)

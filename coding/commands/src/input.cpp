@@ -1,0 +1,98 @@
+#include <cmath>
+#include <pythonoda/commands/input.h>
+#include <stdexcept>
+
+namespace pythonoda::input
+{
+double number(const QString &text)
+{
+    bool ok = false;
+    const auto value = text.toDouble(&ok);
+    if (!ok || !std::isfinite(value))
+        throw std::invalid_argument("请输入有限数值");
+    return value;
+}
+
+Point3d point(const QString &text)
+{
+    const auto values = text.split(',');
+    if (values.size() != 2)
+        throw std::invalid_argument("坐标格式为 x,y");
+    return {number(values[0]), number(values[1])};
+}
+
+Point3d spatialPoint(const QString &text)
+{
+    const auto values = text.split(',');
+    if (values.size() == 2)
+        return point(text);
+    if (values.size() != 3)
+        throw std::invalid_argument("空间坐标格式为 x,y,z");
+    return {number(values[0]), number(values[1]), number(values[2])};
+}
+
+std::optional<ViewAngles> viewPreset(const QString &name)
+{
+    if (name == "VTOP")
+        return ViewAngles{};
+    if (name == "VFRONT")
+        return ViewAngles{0, 0};
+    if (name == "VRIGHT")
+        return ViewAngles{pi / 2, 0};
+    if (name == "VBACK")
+        return ViewAngles{pi, 0};
+    if (name == "VLEFT")
+        return ViewAngles{-pi / 2, 0};
+    if (name == "VBOTTOM")
+        return ViewAngles{0, -pi / 2};
+    if (name == "VISO")
+        return ViewAngles::isometric();
+    return {};
+}
+
+std::optional<oda::Edit> modeling(const QStringList &parts, const std::set<Handle> &selection, const std::wstring &layer)
+{
+    const auto op = parts.value(0).toUpper();
+    auto create = [&](Primitive shape)
+    {
+        bounds(shape);
+        return oda::AddSolid{shape, layer};
+    };
+    if (op == "BOX" && parts.size() == 5)
+        return create(Box{spatialPoint(parts[1]), number(parts[2]), number(parts[3]), number(parts[4])});
+    if (op == "CYLINDER" && parts.size() == 4)
+        return create(Cylinder{spatialPoint(parts[1]), number(parts[2]), number(parts[3])});
+    if (op == "SPHERE" && parts.size() == 3)
+        return create(Sphere{spatialPoint(parts[1]), number(parts[2])});
+    if (op == "EXTRUDE")
+    {
+        if (selection.size() != 1 || parts.size() != 2)
+            throw std::invalid_argument("先选一个圆或闭合多段线，再输入 EXTRUDE 高度");
+        const auto h = number(parts[1]);
+        validateExtrusion(h);
+        return oda::ExtrudeProfile{*selection.begin(), h, layer};
+    }
+    if (op == "UNION" || op == "SUBTRACT" || op == "INTERSECT")
+    {
+        // 选集按句柄排序，不含拾取顺序。差集必须由调用者明确指定主体。
+        auto handle = [&](int index)
+        {
+            bool ok = false;
+            Handle value = parts.value(index).toULongLong(&ok, 16);
+            if (!ok || !value || parts[index].startsWith('-'))
+                throw std::invalid_argument("请依次指定主体、工具体的十六进制句柄");
+            return value;
+        };
+        if (parts.size() != 3)
+            throw std::invalid_argument("请依次输入主体和工具体句柄，例如 SUBTRACT A1 B2");
+        const auto target = handle(1), tool = handle(2);
+        if (target == tool)
+            throw std::invalid_argument("主体和工具体必须不同");
+        using Kind = oda::BooleanKind;
+        return oda::CombineSolids{target, tool, op == "UNION" ? Kind::Unite : op == "INTERSECT" ? Kind::Intersect : Kind::Subtract};
+    }
+    if (op == "BOX" || op == "CYLINDER" || op == "SPHERE")
+        throw std::invalid_argument("用法 BOX x,y,z 长 宽 高，CYLINDER x,y,z 半径 高，SPHERE x,y,z 半径");
+    return {};
+}
+} // namespace pythonoda::input

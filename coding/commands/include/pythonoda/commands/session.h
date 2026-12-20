@@ -1,18 +1,12 @@
 #pragma once
 
-#include <QString>
+#include <pythonoda/commands/input.h>
 #include <optional>
 #include <pythonoda/oda/drawing.h>
 #include <set>
 
 namespace pythonoda
 {
-namespace input
-{
-double number(const QString &text);
-Point3d point(const QString &text);
-} // namespace input
-
 // 录制只保存成功写入的语义操作。原图句柄仅用于同一录制内部关联，导出时必须改写成局部变量。
 struct RecordedEdit
 {
