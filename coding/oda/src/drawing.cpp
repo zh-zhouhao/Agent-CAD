@@ -133,6 +133,8 @@ ModelSnapshot Drawing::snapshot() const
 void Drawing::saveCopy(const std::filesystem::path &path) const
 {
     impl_->check();
+    if (impl_->grouping)
+        throw std::logic_error("Cannot export a command in progress");
     const auto expected = snapshot();
     detail::invokeSdk(
         [&]

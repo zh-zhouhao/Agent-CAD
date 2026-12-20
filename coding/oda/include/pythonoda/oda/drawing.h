@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <pythonoda/core/model_snapshot.h>
 #include <pythonoda/oda/runtime.h>
@@ -56,6 +57,8 @@ public:
     [[nodiscard]] ModelSnapshot snapshot() const;
     // 每个批次最多形成一条撤销记录。任何一个操作失败都要回滚前面已完成的写入。
     std::vector<Handle> apply(const std::vector<Edit> &changes);
+    // 复合命令延迟到第一次写入才启动事务，返回是否有编辑。
+    bool atomic(const std::function<void()> &body);
     bool undo();
     bool redo();
     void saveCopy(const std::filesystem::path &path) const;

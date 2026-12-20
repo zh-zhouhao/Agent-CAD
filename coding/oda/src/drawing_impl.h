@@ -12,6 +12,9 @@ struct Drawing::Impl
     std::unique_ptr<storage::DrawingSource> source;
     OdDbDatabasePtr db;
     OdDb::DwgVersion version = OdDb::vAC32;
+    bool grouping = false;
+    bool pending = false;
+    bool rejected = false;
     bool recoveryRequired = false;
 
     void check() const

@@ -40,7 +40,8 @@ public:
     void chooseLayer(const std::wstring &name);
     void select(const std::vector<Handle> &handles, bool extend, bool remove);
     void execute(const QString &command);
-    void apply(const std::vector<oda::Edit> &batch);
+    void runCommand(const std::function<void()> &body);
+    std::vector<Handle> apply(const std::vector<oda::Edit> &batch);
     void saveCopy(const std::filesystem::path &path) const;
 
 private:
@@ -49,6 +50,7 @@ private:
     ModelSnapshot model_;
     std::set<Handle> selection_;
     std::wstring layer_;
+    bool running_ = false;
     std::size_t revision_ = 0;
 };
 } // namespace pythonoda

@@ -196,53 +196,101 @@ Handle perform(OdDbDatabase *db, const EraseEntity &edit)
 }
 } // namespace
 
-std::vector<Handle> Drawing::apply(const std::vector<Edit> &changes)
+bool Drawing::atomic(const std::function<void()> &body)
 {
     impl_->check();
-    return detail::invokeSdk(
-        [&]
+    if (impl_->grouping)
+        throw std::logic_error("Only one command may own the transaction");
+    auto &state = *impl_;
+    state.grouping = true;
+    state.pending = false;
+    state.rejected = false;
+    try
+    {
+        body();
+        if (state.rejected)
+            throw std::runtime_error("An earlier write in this command failed");
+        if (state.pending)
+            detail::invokeSdk([&] { state.db->endTransaction(); });
+        state.grouping = false;
+        return state.pending;
+    }
+    catch (...)
+    {
+        state.grouping = false;
+        if (state.pending)
         {
-            std::vector<Handle> result;
-            if (changes.empty())
-                return result;
-            result.reserve(changes.size());
-            auto &db = impl_->db;
-            validateBatch(db, changes);
-            db->startUndoRecord();
-            db->startTransaction();
             try
             {
-                for (const auto &change : changes)
-                    result.push_back(std::visit([&](const auto &op) { return perform(db, op); }, change));
-                db->endTransaction();
+                detail::invokeSdk(
+                    [&]
+                    {
+                        state.db->abortTransaction();
+                        // 27.10 会保留中止事务的空记录，将它从历史中移除。
+                        if (state.db->hasUndo())
+                        {
+                            state.db->undo();
+                            state.db->clearRedo();
+                        }
+                    });
             }
             catch (...)
             {
-                // 回滚失败时不再把此文档当作可安全保存的活动数据库。
-                try
-                {
-                    db->abortTransaction();
-                    // 27.10 会保留中止事务的空撤销记录。将它移出历史，下一次撤销才能命中上一笔有效编辑。
-                    if (db->hasUndo())
-                    {
-                        db->undo();
-                        db->clearRedo();
-                    }
-                }
-                catch (...)
-                {
-                    impl_->recoveryRequired = true;
-                    throw;
-                }
+                state.recoveryRequired = true;
                 throw;
             }
-            return result;
-        });
+        }
+        throw;
+    }
+}
+
+std::vector<Handle> Drawing::apply(const std::vector<Edit> &changes)
+{
+    impl_->check();
+    std::vector<Handle> result;
+    if (changes.empty())
+        return result;
+    auto write = [&]
+    {
+        if (impl_->rejected)
+            throw std::logic_error("Command already rejected");
+        try
+        {
+            detail::invokeSdk(
+                [&]
+                {
+                    result.reserve(changes.size());
+                    auto &db = impl_->db;
+                    validateBatch(db, changes);
+                    // 同一条宿主命令内多次调用 API，只有第一次有效写入会开启撤销组。
+                    if (!impl_->pending)
+                    {
+                        db->startUndoRecord();
+                        db->startTransaction();
+                        impl_->pending = true;
+                    }
+                    for (const auto &change : changes)
+                        result.push_back(std::visit([&](const auto &op) { return perform(db, op); }, change));
+                });
+        }
+        catch (...)
+        {
+            impl_->rejected = true;
+            throw;
+        }
+    };
+    if (impl_->grouping)
+        write();
+    else
+        atomic(write);
+    return result;
 }
 
 bool Drawing::undo()
 {
     impl_->check();
+    if (impl_->grouping)
+        throw std::logic_error("Cannot change history during a command");
     return detail::invokeSdk(
         [&]
         {
@@ -256,6 +304,8 @@ bool Drawing::undo()
 bool Drawing::redo()
 {
     impl_->check();
+    if (impl_->grouping)
+        throw std::logic_error("Cannot change history during a command");
     return detail::invokeSdk(
         [&]
         {

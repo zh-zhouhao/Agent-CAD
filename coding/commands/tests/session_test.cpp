@@ -63,4 +63,50 @@ TEST(CommandSession, MovesAndErasesSelectionInSingleUndoSteps)
     s.execute("LINE 0,0 2,2");
     EXPECT_THROW(s.execute("REDO"), std::logic_error);
 }
+
+TEST(CommandSession, NestedWritesAreVisibleAndARejectedCommandCannotCommit)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    const auto before = s.model();
+    auto first = [&]
+    {
+        s.execute("LAYER Layout");
+        s.execute("LINE 0,0 2,0");
+        EXPECT_EQ(s.model().entities.size(), 1u);
+    };
+    EXPECT_THROW(s.runCommand(
+                     [&]
+                     {
+                         first();
+                         throw std::runtime_error("after write");
+                     }),
+                 std::runtime_error);
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    EXPECT_FALSE(s.modified());
+    EXPECT_THROW(s.runCommand(
+                     [&]
+                     {
+                         first();
+                         try
+                         {
+                             s.execute("CIRCLE 0,0 -1");
+                         }
+                         catch (const std::invalid_argument &)
+                         {
+                         }
+                     }),
+                 std::runtime_error);
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    s.runCommand(
+        [&]
+        {
+            first();
+            s.execute("CIRCLE 2,2 1");
+        });
+    EXPECT_EQ(s.model().entities.size(), 2u);
+    s.execute("UNDO");
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    EXPECT_FALSE(s.modified());
+}
 } // namespace pythonoda

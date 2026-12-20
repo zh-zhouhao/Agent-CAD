@@ -64,13 +64,38 @@ void Session::select(const std::vector<Handle> &handles, bool extend, bool remov
     }
 }
 
-void Session::apply(const std::vector<oda::Edit> &batch)
+std::vector<Handle> Session::apply(const std::vector<oda::Edit> &batch)
 {
     if (batch.empty())
-        return;
-    drawing_->apply(batch);
-    ++revision_;
+        return {};
+    auto handles = drawing_->apply(batch);
+    if (!running_)
+        ++revision_;
     refresh();
+    return handles;
+}
+
+void Session::runCommand(const std::function<void()> &body)
+{
+    if (running_)
+        throw std::logic_error("Nested command dispatch is not allowed");
+    const auto savedSelection = selection_;
+    const auto savedLayer = layer_;
+    running_ = true;
+    try
+    {
+        if (drawing_->atomic(body))
+            ++revision_;
+        running_ = false;
+    }
+    catch (...)
+    {
+        running_ = false;
+        selection_ = savedSelection;
+        layer_ = savedLayer;
+        refresh();
+        throw;
+    }
 }
 
 void Session::saveCopy(const std::filesystem::path &path) const
