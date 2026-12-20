@@ -254,6 +254,78 @@ TEST_F(CadAssistant, GeneratesANewTableAndRollsBackIfTheTableFailsAfterRepair)
     EXPECT_EQ(firstDifference(before, page->session.model()), "");
 }
 
+TEST_F(CadAssistant, CirclePlanChecksLayerStateParametersAndRollsBackFailedVerification)
+{
+    auto &session = page->session;
+    const auto empty = session.model();
+    QJsonObject args{{"x", 1}, {"y", -2}, {"radius", 3.5}, {"layer", "Parts"}};
+    QJsonObject request{{"intent", "draw_circle"}};
+    auto invoke = [&](const char *action)
+    {
+        request["args"] = args;
+        return QJsonDocument::fromJson(window.scripts.execute(*page, action, QString::fromUtf8(QJsonDocument(request).toJson())).toUtf8()).object();
+    };
+    for (const auto &name : {"bad/name", "other|Parts", "a\nb"})
+    {
+        args["layer"] = name;
+        EXPECT_THROW(invoke("assistant_plan"), std::runtime_error);
+    }
+    args["layer"] = "Parts";
+    for (double r : {0., 1e-11, 1e300})
+    {
+        args["radius"] = r;
+        EXPECT_THROW(invoke("assistant_plan"), std::runtime_error);
+    }
+    args["radius"] = 3.5;
+    const auto plan = invoke("assistant_plan");
+    ASSERT_TRUE(plan["detail"].toString().contains("新建图层"));
+    EXPECT_THROW(invoke("assistant_apply"), std::runtime_error);
+    request["stamp"] = plan["stamp"];
+    args["radius"] = 4;
+    EXPECT_THROW(invoke("assistant_apply"), std::runtime_error);
+    EXPECT_FALSE(session.canUndo());
+    // 模拟 SDK 返回了错误尺寸。复核失败后，刚创建的图层和几何都应回滚。
+    try
+    {
+        run(R"PY(
+from cad import _assistant
+req = dict(intent="draw_circle", args=dict(x=1, y=-2, radius=3.5, layer="Parts"))
+req["stamp"] = _assistant.dispatch("assistant_plan", req)["stamp"]
+original_draw = cad.draw.circle
+try:
+    cad.draw.circle = lambda center, radius, layer: original_draw(center, radius+1, layer)
+    _assistant.dispatch("assistant_apply", req)
+finally:
+    del cad.draw.circle
+)PY");
+        FAIL() << "expected verification failure";
+    }
+    catch (const std::runtime_error &error)
+    {
+        EXPECT_TRUE(QByteArray(error.what()).contains("绘圆复核失败")) << error.what();
+    }
+    EXPECT_EQ(firstDifference(empty, session.model()), "");
+    EXPECT_FALSE(session.canUndo());
+    args["radius"] = 3.5;
+    run("doc = cad.context.active_document\ndoc.layers.ensure('Parts')");
+    const auto existing = session.model();
+    EXPECT_THROW(invoke("assistant_apply"), std::runtime_error);
+    for (const auto *change : {"locked=True", "visible=False"})
+    {
+        run(QString("doc.layers.get('Parts').%1").arg(change));
+        EXPECT_THROW(invoke("assistant_plan"), std::runtime_error);
+        page->execute("UNDO");
+    }
+    args["layer"] = "parts";
+    const auto reuse = invoke("assistant_plan");
+    ASSERT_TRUE(reuse["detail"].toString().contains("使用已有图层“Parts”"));
+    request["stamp"] = reuse["stamp"];
+    EXPECT_TRUE(invoke("assistant_apply")["detail"].toString().contains("已在图层"));
+    run("assert len(tuple(doc.layers)) == 2 and doc.model_space[0].layer == 'Parts'");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(existing, session.model()), "");
+}
+
 TEST_F(CadAssistant, KnowledgeMatchesRulesAndFailsClosedOnInvalidEntries)
 {
     auto entries = assistant::readKnowledge(QApplication::applicationDirPath() + "/knowledge/hole_rules.json");
