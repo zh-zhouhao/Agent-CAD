@@ -1,12 +1,12 @@
 # PythonOda
 
-基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt 5 Widgets 和 Qt Advanced Docking System 构建可停靠工作区。核心与桌面层采用 Abseil，按需加载 CPython 和 pybind11。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
+基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt 5 Widgets 和 Qt Advanced Docking System 构建可停靠工作区。核心与桌面层采用 Abseil。所有 CAD 宿主均嵌入 CPython，通过 pybind11 调用同一套文档和命令服务。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
 
 **工作区操作**　拖动图层、属性或命令行的标题可改变停靠位置。关闭后可在“视图”菜单找回，Ctrl+9 直接唤起命令行。F7 控制栅格和 XY 方向，F9 单独控制对象捕捉。详见 [工程工作区操作与界面架构](docs/03_工程工作区操作与界面架构.md)。
 
 ## 在已配置的开发机上运行
 
-1. 双击 [start_python_cad.bat](build_tools/start_python_cad.bat)。仅使用原生 CAD 可双击 [start_cad.bat](build_tools/start_cad.bat)。启动脚本检查登记的运行库并为当前进程准备依赖路径。直接从资源管理器双击构建目录里的 exe 可能找不到 DLL。
+1. 双击 [start_cad.bat](build_tools/start_cad.bat)，也可以把 DWG 拖到这个入口。启动脚本检查登记的运行库并为当前进程准备依赖路径。直接从资源管理器双击构建目录里的 exe 可能找不到 DLL。
 2. 在工具栏点“插件”，再点“加载清单”，选择 [四孔板清单](python/plugins/plate/plugin.json)，关闭插件管理器。
 3. 在底部命令栏输入 `PLATE` 并回车。预期为 160 × 90 的轮廓、4 个半径为 5 的孔，以及每个孔的十字中心线。点选圆周查看圆心、半径、法向与图层。
 4. 点“保存副本”，指定新的 DWG 文件。再点“打开”检查副本。保存副本保持当前工作路径和修改标记。切回原标签，输入 `UNDO` 一次撤销整板，`REDO` 恢复。
@@ -31,23 +31,25 @@
 
 ## 从源码构建
 
-在仓库根目录使用 PowerShell 7、VS2022 的 C++ 桌面工作负载、Windows SDK、CMake 3.25 及以上版本和 Git。脚本预设另需 x64 CPython 3.13 的解释器、开发头文件与导入库。使用试用包请按本机评估条件运行 Release，避免附加调试器。
+在仓库根目录使用 PowerShell 7、VS2022 的 C++ 桌面工作负载、Windows SDK、CMake 3.25 及以上版本和 Git。构建宿主还需要 x64 CPython 3.13 的解释器、标准库、开发头文件与导入库。pybind11 头文件由 vcpkg 自定义端口统一提供。使用试用包请按本机评估条件运行 Release，避免附加调试器。
 
 ```powershell
 git submodule update --init --recursive
 # 本机开发包已经登记。新设备应先按 package_tools/zhpkg/README.md 在许可范围内登记。
-$preset = 'vs2022-x64-oda-python-release'
-.\build_tools\cmake_configure.bat $preset
-.\build_tools\cmake_build.bat $preset
-.\build_tools\cmake_test.bat $preset
-.\build_tools\Start-Oda.ps1 -WithPython
+.\build_tools\cmake_configure.bat
+.\build_tools\cmake_build.bat
+.\build_tools\cmake_test.bat
+.\build_tools\Start-Oda.ps1
 ```
 
 | 预设 | 用途 |
 | --- | --- |
-| `vs2022-x64-debug`、`vs2022-x64-release`、`vs2022-x64-relwithdebinfo` | 不加载 ODA，构建核心值类型、文件保护、包检查、`dwg_audit` 和基础测试 |
-| `vs2022-x64-oda-release` | Qt/C++ 宿主与真实 ODA 集成测试，不加载脚本模块 |
-| `vs2022-x64-oda-python-release` | 原生能力、可选解释器 DLL、公开 `cad` 包和脚本插件测试 |
+| `vs2022-x64-debug`、`vs2022-x64-release`、`vs2022-x64-relwithdebinfo` | 仅构建基础库、测试和工具，不生成 CAD 宿主 |
+| `vs2022-x64-oda-release` | 三个批处理的默认预设。构建 Qt/ODA 宿主、`cad_python.dll` 和 `python/cad`，运行桌面、脚本、插件与真实 DWG 集成测试 |
+
+从旧工程切换时，重新执行上面三条构建和测试命令，并在 VS 中打开 `vs2022-x64-oda-release` 下的解决方案。启动器从 `python-home.txt` 读取配置时选定的 CPython 目录。宿主在打开图纸前初始化解释器并导入 `cad._host`。组件缺失、版本不匹配或导入失败时停止启动并报告原因。第三方脚本和插件仍需用户明确选择。
+
+要在隐藏窗口检查启动，可执行 `.\build_tools\Start-Oda.ps1 -Arguments @('--check-startup')`。自检返回 0 表示工作区就绪，1 表示初始化失败，2 表示指定图纸打开失败，3 表示视口未就绪。
 
 生成的解决方案位于 `build/x64-windows-md-zh/out/<预设>/PythonOda.sln`。同一目录下的 `Testing/Temporary/LastTest.log` 包含内部 GoogleTest 用例。`app/` 保存界面截图和本次测试生成的独立 DWG。`build/acceptance/2026-12-20-ui/` 是本机留存的工作区截图、样图与测试记录，清理构建目录前可自行保留生成物。
 

@@ -4,7 +4,7 @@
 
 仓库只管理适配代码和登记工具。由有权限的申请人使用官方激活器取得 C++ 包。不要将激活包、用户配置、含临时下载地址的日志、导入库或运行库加入 Git。SDK 始终留在原安装目录。
 
-在仓库根目录用 PowerShell 7 运行下列命令。本机已完成登记，只有换包或修改包配置后才需更新。
+构建 CAD 宿主需要 x64 CPython 3.13 和对应开发文件。在仓库根目录用 PowerShell 7 运行下列命令。本机已完成登记，只有换包或修改包配置后才需更新。
 
 ```powershell
 $sdk = '.\3rd\oda-trial\activator\ODAToolkit'
@@ -44,6 +44,6 @@ $params = @{
 1. `Packaging.OdaRegistration` 使用隔离测试目录和 GoogleTest PE 文件，验证登记、配置隔离、模块缺失和内容变化。
 2. `OdaSdk.LinkAndLoad` 用真实导出符号强制链接，比较加载的数据库 DLL 和登记文件的身份。
 3. `OdaSdk.Integration` 验证真实初始化、数据库、几何、事务、三版 DWG、图形设备及文档级命令。
-4. `Desktop.Workspace` 通过 Qt 控件测试，脚本预设还加载 CPython 并从 CAD 命令行执行插件。`Desktop.Startup` 运行实际可执行文件的隐藏窗口自检。
+4. `Desktop.Workspace` 通过 Qt 控件测试，验证 Python 组件缺失和导入失败时停止启动，并从 CAD 命令行执行插件。`Desktop.Startup` 运行实际可执行文件的隐藏窗口自检。
 
 当 SDK、编译器、驱动或许可状态变化时，需重新完成以上检查。

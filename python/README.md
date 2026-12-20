@@ -1,6 +1,6 @@
 # 宿主内 Python 开发
 
-使用 [脚本版启动器](../build_tools/start_python_cad.bat)。`cad` 由宿主加载，依赖嵌入式模块 `_cad_native`。开发编辑器可将本目录加入分析路径，类型提示见 [__init__.pyi](cad/__init__.pyi)。本机验证环境是 CPython 3.13.1 x64 和 pybind11 3.0.0。
+使用 [CAD 启动器](../build_tools/start_cad.bat)。宿主在开图前初始化 CPython，导入依赖内置模块 `_cad_native` 的 `cad` 包并验证 `cad._host.dispatch`。进入工作区后按 Ctrl+Shift+R 运行脚本。开发编辑器可将本目录加入分析路径，类型提示见 [__init__.pyi](cad/__init__.pyi)。本机验证环境是 CPython 3.13.1 x64 和 pybind11 3.0.0。
 
 ## 第一次运行
 
@@ -63,7 +63,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 - 圆心和端点接收二维坐标或 Z 为零的三维坐标。不能用写属性绕过锁层、厚度、高程和法向检查。写入后可立即读回，句柄保持不变。
 - `cad.ops.execute("RADIUS", entities=circles, radius=6)` 按句柄去重，批量提交一次。省略 `entities` 使用入口选集，显式传空列表时零修改。列表包含非圆会拒绝整批，示例脚本提前筛出圆。数值以图纸单位计。
 - `cad.ops.execute("LAYOFF", layer="定位孔")` 隐藏图层，`LAYON` 显示，`LAYLOCK` 锁定，`LAYUNLOCK` 解锁。隐藏与冻结都会令 `visible` 为假，首版无法解冻。图层代理与实体代理一样，命令结束即失效。
-- 此次扩展同步更新了宿主与解释器之间的内部接口。请将宿主、`cad_python.dll`、`python/cad` 一并构建，旧版插件清单 `api_version` 仍为 1。
+- 构建 `PythonOda` 目标会自动生成同版本的 `cad_python.dll` 并复制 `python/cad`。内部引擎入口已更新为 `createCadPythonV3`，插件清单 `api_version` 仍为 1。
 
 ## 命令和权限边界
 
