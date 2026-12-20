@@ -8,6 +8,7 @@ OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode, boo
 void checkPlanarEntity(OdDbEntity *entity, Vector3d delta = {});
 Handle append(OdDbDatabase *db, OdDbEntity *entity, const std::wstring &layer);
 
+void checkBlockReference(const OdDbEntity *entity);
 bool annotation(const OdDbEntity *entity);
 void inspectAnnotation(const OdDbEntity *entity, EntityInfo &info);
 void inspectBlocks(OdDbDatabase *db, ModelSnapshot &model);

@@ -76,7 +76,10 @@ OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode, boo
          entity->isA() != OdDbPolyline::desc() && !annotation(entity)))
         throw std::invalid_argument("请选择支持编辑的模型空间对象");
     if (!boundary)
+    {
+        checkBlockReference(entity);
         checkWritable(entity->layerId());
+    }
     else
     {
         OdDbLayerTableRecordPtr layer = entity->layerId().safeOpenObject();

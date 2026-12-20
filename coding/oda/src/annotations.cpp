@@ -4,6 +4,7 @@
 #include <DbBlockTable.h>
 #include <DbBlockTableRecord.h>
 #include <DbDiametricDimension.h>
+#include <DbDynBlockReference.h>
 #include <DbLayerTable.h>
 #include <DbLayerTableRecord.h>
 #include <DbRadialDimension.h>
@@ -67,7 +68,8 @@ OdDbObjectId textStyle(OdDbDatabase *db)
 
 bool localBlock(const OdDbBlockTableRecord *b)
 {
-    return !b->isLayout() && !b->isAnonymous() && !b->isFromExternalReference() && !b->isFromOverlayReference() && !b->isDependent();
+    return !b->isLayout() && !b->isAnonymous() && !b->isFromExternalReference() && !b->isFromOverlayReference() && !b->isDependent() &&
+           !OdDbDynBlockTableRecord::isDynamicBlock(b);
 }
 
 OdDbObjectId block(OdDbDatabase *db, const std::wstring &name)
@@ -107,6 +109,17 @@ bool annotation(const OdDbEntity *e)
     auto t = e->isA();
     return t == OdDbText::desc() || t == OdDbAlignedDimension::desc() || t == OdDbRotatedDimension::desc() || t == OdDbRadialDimension::desc() ||
            t == OdDbDiametricDimension::desc() || t == OdDbBlockReference::desc();
+}
+
+void checkBlockReference(const OdDbEntity *e)
+{
+    if (e->isA() != OdDbBlockReference::desc())
+        return;
+    auto ref = OdDbBlockReference::cast(e);
+    OdDbBlockTableRecordPtr record = ref->blockTableRecord().safeOpenObject();
+    // 只读视图保留复杂参照。简单复制不会重建属性序列、外部链接和动态块实例状态。
+    if (!localBlock(record) || record->hasAttributeDefinitions() || !ref->attributeIterator()->done())
+        throw std::invalid_argument("仅能编辑不含属性的本地静态块参照");
 }
 
 void inspectAnnotation(const OdDbEntity *e, EntityInfo &info)
@@ -176,6 +189,8 @@ void inspectBlocks(OdDbDatabase *db, ModelSnapshot &model)
 
 void validateAnnotation(OdDbDatabase *, const AddText &op)
 {
+    if (op.text.normal.x != 0 || op.text.normal.y != 0 || op.text.normal.z != 1)
+        throw std::invalid_argument("单行文字需要正 Z 法向");
     planar(op.text.position);
     checkText(op.text.content, op.text.height, op.text.rotation);
 }
@@ -192,6 +207,8 @@ void validateAnnotation(OdDbDatabase *db, const SetText &op)
 void validateAnnotation(OdDbDatabase *, const AddDimension &op)
 {
     const auto &v = op.dimension;
+    if (v.normal.x != 0 || v.normal.y != 0 || v.normal.z != 1)
+        throw std::invalid_argument("尺寸标注需要正 Z 法向");
     planar(v.first);
     planar(v.second);
     planar(v.location);

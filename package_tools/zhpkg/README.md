@@ -16,7 +16,7 @@ $sdk = '.\3rd\oda-trial\activator\ODAToolkit'
 .\build_tools\Start-Oda.ps1 -Target oda_sdk_probe
 ```
 
-本机 `27.10` 安装树使用 `vc16_amd64dll`。脚本按唯一的 `TD_DbCore_<版本>_16.dll` 选择版本。该库导出 `OdDbDatabase::desc`。`TD_Db`、`TD_DbIO`、`TD_DbEntities`、`WinBitmap` 等模块也必须齐备。尺寸重算和文字渲染需 `RecomputeDimBlock` 和 `TD_FtFontEngine`。偏移、修剪和预览另需 `OdCurveFunctions` 和 `ExEntityIntersection`。使用旧登记的开发机请在核对来源及版本后重新运行登记命令并附加 `-Replace`。`OdTrial.dll` 从官方运行目录或 `ODAToolkit` 的上级激活器目录发现，核对 x64 PE 和 Open Design Alliance 签名。
+本机 `27.10` 安装树使用 `vc16_amd64dll`。脚本按唯一的 `TD_DbCore_<版本>_16.dll` 选择版本。该库导出 `OdDbDatabase::desc`。`TD_Db`、`TD_DbIO`、`TD_DbEntities`、`WinBitmap` 等模块也必须齐备。块类型检查需 `TD_DynBlocks`。尺寸重算和文字渲染需 `RecomputeDimBlock` 和 `TD_FtFontEngine`。偏移、修剪和预览另需 `OdCurveFunctions` 和 `ExEntityIntersection`。使用旧登记的开发机请在核对来源及版本后重新运行登记命令并附加 `-Replace`。`OdTrial.dll` 从官方运行目录或 `ODAToolkit` 的上级激活器目录发现，核对 x64 PE 和 Open Design Alliance 签名。
 
 登记生成 `3rd/zhpkg/x64-windows-md-zh/oda-drawings/share/OdaDrawings/Release.json` 与同目录的 `OdaDrawingsConfig.cmake`。清单包含入口头、链接库和选定运行模块的路径及 SHA-256。CMake 配置时重算这些摘要，运行脚本重新检查运行模块。校验只覆盖清单内容。不能据此推断全部 SDK 文件完整、许可有效期或可分发权。
 

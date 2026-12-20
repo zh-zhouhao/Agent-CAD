@@ -26,6 +26,7 @@ $modules = @(
     "$bin/TD_Zlib.dll"
     "$bin/TD_DbIO_$($version)_16.tx"
     "$bin/TD_DbEntities_$($version)_16.tx"
+    "$bin/TD_DynBlocks_$($version)_16.tx"
     "$bin/RecomputeDimBlock_$($version)_16.tx"
     "$bin/TD_FtFontEngine_$($version)_16.tx"
     "$bin/OdCurveFunctions_$($version)_16.tx"
@@ -33,7 +34,7 @@ $modules = @(
     "$bin/WinBitmap_$($version)_16.txv"
 )
 
-$names = 'ExamplesCommon','DrawingsExamplesCommon','Key','Alloc','Db','Root','DbRoot','DbCore','Ge','Gi','Gs','DbEntities'
+$names = 'ExamplesCommon','DrawingsExamplesCommon','Key','Alloc','Db','Root','DbRoot','DbCore','Ge','Gi','Gs','DbEntities','DynBlocks'
 $opts = @{
     SdkRoot = $SdkRoot
     ZhpkgRoot = $ZhpkgRoot

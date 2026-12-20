@@ -32,6 +32,37 @@ TEST(CommandSession, MirrorsArcsAndArraysWithOneUndo)
     EXPECT_NEAR(std::get<Dimension>(s.model().entities.rbegin()->second.geometry).measurement(), 6, 1e-9);
 }
 
+TEST(CommandSession, MirrorMixedGeometryAndRejectLockedBatch)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("RECT 1,1 4,4");
+    auto id = s.model().entities.begin()->first;
+    s.select({id}, false, false);
+    s.execute("BLOCK 样件 1,1");
+    s.execute("INSERT 样件 5,5 2 30");
+    auto ref = s.model().entities.rbegin()->first;
+    s.select({id, ref}, false, false);
+    s.execute("MIRROR 0,0 1,0");
+    const auto &copy = std::get<BlockInstance>(s.model().entities.rbegin()->second.geometry);
+    EXPECT_NEAR(copy.position.y, -5, 1e-9);
+    EXPECT_LT(copy.scale.x * copy.scale.y, 0);
+    const auto &path = std::get<Polyline>(std::next(s.model().entities.rbegin())->second.geometry);
+    EXPECT_TRUE(path.closed);
+    EXPECT_NEAR(path.points.at(2).y, -4, 1e-9);
+    QTemporaryDir dir;
+    s.saveCopy(dir.filePath("镜像.dwg").toStdWString());
+    s.execute("LAYER 锁定");
+    s.execute("CIRCLE 3,4 1");
+    auto locked = s.model().entities.rbegin()->first;
+    s.execute("LAYLOCK 锁定");
+    s.select({id, locked}, false, false);
+    const auto before = s.model();
+    EXPECT_THROW(s.execute("ARRAY 1 5 10 0"), std::invalid_argument);
+    EXPECT_THROW(s.execute("MIRROR 1,1 2,2"), std::invalid_argument);
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+}
+
 TEST(CommandSession, ExtendAndFilletRespectPickedEndsUndoAndDwg)
 {
     oda::Runtime runtime;
