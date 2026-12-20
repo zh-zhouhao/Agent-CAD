@@ -28,3 +28,5 @@ if(BUILD_TESTING)
 endif()
 
 add_subdirectory(storage)
+
+add_subdirectory("${PYTHONODA_ROOT}/tools/dwg_audit" tools/dwg_audit)
