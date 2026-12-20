@@ -1,6 +1,7 @@
 #include "workspace.h"
 #include <QApplication>
 #include <QMessageBox>
+#include <QStandardPaths>
 #include <QStyleFactory>
 
 int main(int argc, char **argv)
@@ -17,6 +18,8 @@ int main(int argc, char **argv)
         pythonoda::Workspace window(runtime);
         if (check)
             window.setAttribute(Qt::WA_DontShowOnScreen);
+        else
+            window.loadPreferences(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/workspace.ini");
         const auto args = app.arguments().mid(check ? 2 : 1);
         for (const auto &file : args)
         {

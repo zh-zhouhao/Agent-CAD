@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QProcess>
 #include <QPushButton>
 #include <QTabWidget>
@@ -258,6 +259,49 @@ TEST(Workspace, SnapsExactCoordinatesCombinesKeyboardWithMouseAndCancelsPreview)
     window.addDrawing();
     QApplication::processEvents();
     EXPECT_FALSE(page->drawingTool());
+}
+
+TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
+{
+    QTemporaryDir dir;
+    const auto file = dir.filePath("图 & 1.dwg");
+    const auto prefs = dir.filePath("workspace.ini");
+    oda::Runtime runtime;
+    oda::Drawing::create(runtime)->saveCopy(file.toStdWString());
+    auto snap = [](Workspace &window) -> QAction *
+    {
+        for (auto *a : window.findChildren<QAction *>())
+            if (a->shortcut() == QKeySequence(Qt::Key_F9))
+                return a;
+        return nullptr;
+    };
+    {
+        Workspace window(runtime, dir.path());
+        window.loadPreferences(prefs);
+        window.addDrawing(file);
+        auto *first = window.current();
+        window.addDrawing();
+        window.addDrawing(file);
+        EXPECT_EQ(window.current(), first);
+        EXPECT_EQ(window.findChild<QTabWidget *>()->count(), 2);
+        ASSERT_TRUE(snap(window));
+        snap(window)->setChecked(false);
+        ASSERT_TRUE(window.close());
+    }
+    Workspace next(runtime, dir.path());
+    next.loadPreferences(prefs);
+    ASSERT_TRUE(snap(next));
+    EXPECT_FALSE(snap(next)->isChecked());
+    auto *recent = next.findChild<QMenu *>("recentFiles");
+    ASSERT_TRUE(recent);
+    recent->aboutToShow();
+    ASSERT_EQ(recent->actions().size(), 3);
+    recent->actions().first()->trigger();
+    ASSERT_TRUE(next.current());
+    EXPECT_EQ(next.current()->path(), file);
+    recent->actions().last()->trigger();
+    recent->aboutToShow();
+    EXPECT_FALSE(recent->actions().first()->isEnabled());
 }
 } // namespace pythonoda
 

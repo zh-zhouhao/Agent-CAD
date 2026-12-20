@@ -76,9 +76,12 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
     auto *brand = new QLabel("PythonOda");
     brand->setObjectName("brand");
     bar->addWidget(brand);
+    auto *files = menuBar()->addMenu("文件(&F)");
+    auto *group = files;
     auto action = [&](QString label, const QKeySequence &key, auto handler)
     {
         auto *a = bar->addAction(label);
+        group->addAction(a);
         a->setShortcut(key);
         connect(a, &QAction::triggered, this,
                 [this, handler]
@@ -95,7 +98,10 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
     };
     action("新建", QKeySequence::New, [this] { addDrawing(); });
     action("打开", QKeySequence::Open, [this] { open(); });
-    auto *files = menuBar()->addMenu("文件(&F)");
+    recentMenu_ = files->addMenu("最近打开");
+    recentMenu_->setObjectName("recentFiles");
+    connect(recentMenu_, &QMenu::aboutToShow, this, &Workspace::populateRecent);
+    files->addSeparator();
     auto saveAction = [&](const QString &text, SaveMode mode, const QKeySequence &keys)
     {
         auto *a = files->addAction(text);
@@ -109,7 +115,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
         return a;
     };
     bar->addAction(saveAction("保存", SaveMode::Save, QKeySequence::Save));
-    saveAction("另存为…", SaveMode::SaveAs, QKeySequence::SaveAs);
+    saveAction("另存为…", SaveMode::SaveAs, QKeySequence("Ctrl+Shift+S"));
     bar->addAction(saveAction("保存副本", SaveMode::Copy, {}));
     files->addSeparator();
     connect(files->addAction("立即创建恢复副本"), &QAction::triggered, this, &Workspace::checkpoint);
@@ -121,11 +127,22 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                 else
                     offerRecovery();
             });
+    files->addSeparator();
+    auto *close = files->addAction("关闭当前图纸");
+    close->setShortcut(QKeySequence::Close);
+    connect(close, &QAction::triggered, this,
+            [this]
+            {
+                if (current())
+                    closeTab(tabs_->currentIndex());
+            });
     auto *timer = new QTimer(this);
     timer->setInterval(5 * 60 * 1000);
     connect(timer, &QTimer::timeout, this, &Workspace::checkpoint);
     timer->start();
     bar->addSeparator();
+    auto *editMenu = menuBar()->addMenu("编辑(&E)");
+    group = editMenu;
     action("撤销", QKeySequence::Undo, [this] { command("UNDO"); });
     action("重做", QKeySequence::Redo, [this] { command("REDO"); });
     bar->addSeparator();
@@ -135,6 +152,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                if (current())
                    current()->activate(Canvas::Tool::Select);
            });
+    group = menuBar()->addMenu("绘图(&D)");
     action("直线", {},
            [this]
            {
@@ -147,6 +165,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                if (current())
                    current()->activate(Canvas::Tool::Circle);
            });
+    group = editMenu;
     action("移动", {},
            [this]
            {
@@ -160,6 +179,8 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
            });
     action("删除", {}, [this] { command("ERASE"); });
     snap_ = bar->addAction("捕捉");
+    group = menuBar()->addMenu("视图(&V)");
+    group->addAction(snap_);
     snap_->setCheckable(true);
     snap_->setChecked(true);
     snap_->setShortcut(Qt::Key_F9);
@@ -172,9 +193,20 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                 log(enabled ? "已开启端点和圆心捕捉" : "已关闭对象捕捉");
             });
     action("全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
+    connect(group->addAction("重置工作区布局"), &QAction::triggered, this,
+            [this]
+            {
+                showNormal();
+                resize(1280, 820);
+                static_cast<QSplitter *>(centralWidget())->setSizes({975, 305});
+                snap_->setChecked(true);
+                layerFilter_->clear();
+                savePreferences();
+            });
     bar->addSeparator();
     if (scripts.available())
     {
+        group = menuBar()->addMenu("Python(&P)");
         action("运行脚本", {},
                [this]
                {
@@ -190,12 +222,15 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
         action("插件", {}, [this] { managePlugins(); });
         bar->addSeparator();
     }
+    group = menuBar()->addMenu("帮助(&H)");
     action("帮助", Qt::Key_F1,
            [this]
            {
                QMessageBox::information(
                    this, "命令与操作",
                    "LINE 0,0 120,0    绘制直线\nCIRCLE 60,30 12    绘制圆\nLAYER 轮廓    建层并设为绘制目标\nCHPROP 轮廓    批量改层\n"
+                   "RADIUS 6    统一选中圆的半径，双击属性可修改圆心、半径和线段端点。\n"
+                   "LAYLOCK / LAYUNLOCK / LAYOFF / LAYON 加图层名，锁定、解锁、隐藏和显示图层。\n"
                    "F9 端点与圆心捕捉，输入 LINE 或 CIRCLE 可逐点输入，↑ ↓ 查看历史。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
@@ -242,7 +277,16 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                     input_->setFocus();
                 }
             });
-    connect(tabs_, &QTabWidget::currentChanged, this, [this] { sync(); });
+    connect(tabs_, &QTabWidget::currentChanged, this,
+            [this]
+            {
+                // 不能把上一张图尚未确认的属性修改提交给下一张图的选集。
+                input_->clear();
+                historyIndex_ = commands_.size();
+                layerFilter_->clear();
+                coords_->setText("X  —     Y  —");
+                sync();
+            });
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &Workspace::closeTab);
     split->addWidget(drawingPane);
 
@@ -359,6 +403,21 @@ void Workspace::log(const QString &text)
 
 void Workspace::addDrawing(const QString &path)
 {
+    if (!path.isEmpty())
+    {
+        const auto absolute = QFileInfo(path).absoluteFilePath();
+        for (int i = 0; i < tabs_->count(); ++i)
+        {
+            auto *openPage = static_cast<Canvas *>(tabs_->widget(i));
+            if (absolute.compare(openPage->path(), Qt::CaseInsensitive) == 0)
+            {
+                tabs_->setCurrentIndex(i);
+                remember(openPage->path());
+                log("已切换至打开的工作图   " + openPage->title);
+                return;
+            }
+        }
+    }
     // 先获得完整文档和视图，再切换标签。打开失败时保留前一张图。
     auto db = path.isEmpty() ? oda::Drawing::create(runtime_) : oda::Drawing::open(runtime_, path.toStdWString());
     auto canvas = std::make_unique<Canvas>(std::move(db), path.isEmpty() ? QString("未命名 %1").arg(++untitled_) : QFileInfo(path).fileName());
@@ -381,6 +440,7 @@ void Workspace::attach(std::unique_ptr<Canvas> canvas)
     canvas.release();
     tabs_->setTabToolTip(index, page->path());
     tabs_->setCurrentIndex(index);
+    remember(page->path());
     log("已打开   " + page->title);
     sync();
 }
@@ -536,95 +596,6 @@ void Workspace::command(const QString &line)
     }
 }
 
-void Workspace::discardRecovery(Canvas &canvas)
-{
-    if (!canvas.recovery)
-        return;
-    if (canvas.recovery->discard())
-        canvas.recovery.reset();
-    else
-        log("部分恢复文件未能清理    " + canvas.title);
-}
-
-void Workspace::checkpoint()
-{
-    for (int i = 0; i < tabs_->count(); ++i)
-    {
-        auto &canvas = *static_cast<Canvas *>(tabs_->widget(i));
-        if (canvas.session.busy())
-            continue;
-        if (!canvas.session.modified())
-        {
-            discardRecovery(canvas);
-            continue;
-        }
-        try
-        {
-            if (!canvas.recovery)
-                canvas.recovery = RecoverySlot::acquire(recoveryRoot_);
-            if (!canvas.recovery)
-                throw std::runtime_error("恢复目录正被使用");
-            if (canvas.recovery->checkpoint(canvas.session, canvas.title))
-                log(QTime::currentTime().toString("HH:mm:ss") + "    恢复副本已校验    " + canvas.title);
-        }
-        catch (const std::exception &e)
-        {
-            log("恢复副本失败    " + canvas.title + "    " + QString::fromUtf8(e.what()));
-            statusBar()->showMessage("恢复副本失败，请尽快手动保存图纸", 15000);
-        }
-    }
-}
-
-void Workspace::restore(const QString &key)
-{
-    auto slot = RecoverySlot::acquire(recoveryRoot_, key);
-    if (!slot)
-        throw std::runtime_error("图纸正在另一工作区中恢复");
-    const auto record = slot->entry();
-    for (const auto &path : record.generations)
-    {
-        std::unique_ptr<oda::Drawing> db;
-        try
-        {
-            db = oda::Drawing::recover(runtime_, path.toStdWString());
-        }
-        catch (const std::exception &e)
-        {
-            log("无法读取恢复版本 " + QFileInfo(path).fileName() + "    " + QString::fromUtf8(e.what()));
-            continue;
-        }
-        auto canvas = std::make_unique<Canvas>(std::move(db), record.name + " (已恢复)", true);
-        canvas->recovery = std::move(slot);
-        attach(std::move(canvas));
-        log("已恢复至 " + QFileInfo(path).lastModified().toString("yyyy-MM-dd HH:mm:ss") + "，请核对后另存为新工作图");
-        return;
-    }
-    throw std::runtime_error("未找到可读的恢复版本，已保留原有恢复文件");
-}
-
-void Workspace::offerRecovery()
-{
-    for (const auto &record : RecoverySlot::pending(recoveryRoot_))
-    {
-        const auto time = QFileInfo(record.generations.first()).lastModified().toString("yyyy-MM-dd HH:mm:ss");
-        QMessageBox prompt(
-            QMessageBox::Question, "发现未正常关闭的图纸",
-            QString("%1\n%2\n最近恢复时间   %3\n\n是否作为未保存的新图打开？选择“否”会保留恢复文件。").arg(record.name, record.source, time),
-            QMessageBox::Yes | QMessageBox::No, this);
-        prompt.setTextFormat(Qt::PlainText);
-        if (prompt.exec() != QMessageBox::Yes)
-            continue;
-        try
-        {
-            restore(record.key);
-        }
-        catch (const std::exception &e)
-        {
-            QMessageBox::warning(this, "恢复失败", QString::fromUtf8(e.what()));
-        }
-    }
-}
-
 void Workspace::managePlugins()
 {
     QDialog dialog(this);
@@ -703,94 +674,4 @@ void Workspace::managePlugins()
     dialog.exec();
 }
 
-void Workspace::open()
-{
-    const auto file = QFileDialog::getOpenFileName(this, "打开 DWG", {}, "DWG 图纸 (*.dwg)");
-    if (!file.isEmpty())
-        addDrawing(file);
-}
-
-bool Workspace::save(Canvas &canvas, SaveMode mode)
-{
-    auto &session = canvas.session;
-    if (session.busy())
-        return false;
-    try
-    {
-        if (mode == SaveMode::Save && session.drawing().hasWorkingFile())
-        {
-            const auto backup = session.save();
-            log(backup.empty() ? "工作图没有未保存的修改" : "已保存   " + canvas.title + "    上一版本   " + displayName(backup.native()));
-        }
-        else
-        {
-            const bool copy = mode == SaveMode::Copy;
-            auto file = QFileDialog::getSaveFileName(this, copy ? "保存独立副本" : "另存为新的工作图", QFileInfo(canvas.path()).path(),
-                                                     "DWG 图纸 (*.dwg)", nullptr, QFileDialog::DontConfirmOverwrite);
-            if (file.isEmpty())
-                return false;
-            if (QFileInfo(file).suffix().isEmpty())
-                file += ".dwg";
-            if (copy)
-            {
-                session.saveCopy(file.toStdWString());
-                log("副本已校验   " + file + "    当前路径和修改标记保持不变");
-                return true;
-            }
-            session.saveAs(file.toStdWString());
-            canvas.title = QFileInfo(canvas.path()).fileName();
-            log("已切换到工作图   " + canvas.path());
-        }
-        discardRecovery(canvas);
-        const int index = tabs_->indexOf(&canvas);
-        tabs_->setTabText(index, canvas.title);
-        tabs_->setTabToolTip(index, canvas.path());
-        sync();
-        return true;
-    }
-    catch (const std::exception &e)
-    {
-        const auto detail = QString::fromUtf8(e.what());
-        log("保存失败   " + detail);
-        QMessageBox::warning(this, "保存失败，保留当前图纸", detail);
-        return false;
-    }
-}
-
-bool Workspace::confirmClose(Canvas &canvas)
-{
-    if (canvas.session.busy())
-        return false;
-    if (!canvas.session.modified())
-        return true;
-    const auto result = QMessageBox::question(this, "关闭图纸",
-                                              canvas.title + (canvas.session.drawing().hasWorkingFile() ? " 有未保存的修改，是否保存并备份上一版本？"
-                                                                                                        : " 有未保存的修改，是否另存为新工作图？"),
-                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
-    return result == QMessageBox::Discard || (result == QMessageBox::Save && save(canvas));
-}
-
-void Workspace::closeTab(int index)
-{
-    auto *canvas = static_cast<Canvas *>(tabs_->widget(index));
-    if (!canvas || !confirmClose(*canvas))
-        return;
-    discardRecovery(*canvas);
-    tabs_->removeTab(index);
-    delete canvas;
-}
-
-void Workspace::closeEvent(QCloseEvent *event)
-{
-    for (int i = 0; i < tabs_->count(); ++i)
-        if (!confirmClose(*static_cast<Canvas *>(tabs_->widget(i))))
-        {
-            event->ignore();
-            return;
-        }
-    // 所有标签确认完再清理。若用户在后一张图取消退出，前面各图的恢复副本仍然保留。
-    for (int i = 0; i < tabs_->count(); ++i)
-        discardRecovery(*static_cast<Canvas *>(tabs_->widget(i)));
-    event->accept();
-}
 } // namespace pythonoda

@@ -17,6 +17,7 @@ class Workspace final : public QMainWindow
 {
 public:
     explicit Workspace(oda::Runtime &runtime, QString recoveryRoot = {});
+    void loadPreferences(const QString &file);
     void offerRecovery();
     void restore(const QString &key);
     void checkpoint();
@@ -45,6 +46,12 @@ private:
     void discardRecovery(Canvas &canvas);
     QDir recoveryRoot_;
     void open();
+    void remember(const QString &path);
+    void populateRecent();
+    void savePreferences();
+    QString preferences_;
+    QStringList recent_;
+    QMenu *recentMenu_;
     void managePlugins();
     oda::Runtime &runtime_;
     QTabWidget *tabs_;
