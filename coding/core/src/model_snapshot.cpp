@@ -1,3 +1,5 @@
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 #include <cmath>
 #include <pythonoda/core/model_snapshot.h>
 
@@ -34,6 +36,11 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
 }
 } // namespace
 
+std::string formatHandle(Handle handle)
+{
+    return absl::AsciiStrToUpper(absl::StrCat(absl::Hex(handle)));
+}
+
 bool EntityInfo::planar() const
 {
     if (thickness != 0)
@@ -62,7 +69,7 @@ std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &
     if (expected.currentLayer != actual.currentLayer)
         return "Current layer changed";
     if (expected.layers.size() != actual.layers.size())
-        return "Layer count changed";
+        return absl::StrCat("Layer count changed from ", expected.layers.size(), " to ", actual.layers.size());
     for (const auto &[name, layer] : expected.layers)
     {
         const auto found = actual.layers.find(name);
@@ -73,17 +80,17 @@ std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &
             return "Layer flags changed";
     }
     if (expected.entities.size() != actual.entities.size())
-        return "Model space entity count changed";
+        return absl::StrCat("Model space entity count changed from ", expected.entities.size(), " to ", actual.entities.size());
     for (const auto &[handle, entity] : expected.entities)
     {
         const auto found = actual.entities.find(handle);
         if (found == actual.entities.end())
-            return "Missing entity " + std::to_string(handle);
+            return absl::StrCat("Missing entity 0x", formatHandle(handle));
         const auto &other = found->second;
         if (entity.type != other.type || entity.layer != other.layer || entity.visible != other.visible)
-            return "Type, layer or visibility changed for entity " + std::to_string(handle);
+            return absl::StrCat("Type, layer or visibility changed for entity 0x", formatHandle(handle));
         if (!sameGeometry(entity, other))
-            return "Geometry changed for entity " + std::to_string(handle);
+            return absl::StrCat("Geometry changed for entity 0x", formatHandle(handle));
     }
     return {};
 }

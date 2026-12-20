@@ -215,7 +215,7 @@ void Workspace::sync()
     auto editPoint = [&](const QString &op, Point3d p)
     { return writable ? op + " " + QString::number(p.x, 'g', 17) + "," + QString::number(p.y, 'g', 17) : QString(); };
     entry("类型", displayName(item.type));
-    entry("句柄", QString::number(id, 16).toUpper());
+    entry("句柄", QString::fromStdString(formatHandle(id)));
     entry("图层", displayName(item.layer));
     if (const auto *line = std::get_if<Line>(&item.geometry))
     {

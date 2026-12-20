@@ -1,7 +1,6 @@
 find_package(Qt5Widgets CONFIG REQUIRED)
 # overlay 固定 Qt5 版 ADS，避免在同一宿主混入 Qt6。
 find_package(qtadvanceddocking-qt5 CONFIG REQUIRED)
-find_package(absl CONFIG REQUIRED)
 set(VCPKG_APPLOCAL_DEPS OFF)
 add_library(cad_workspace STATIC
     workspace.h workspace.cpp workspace_actions.cpp workspace_files.cpp workspace_docks.cpp workspace_panels.cpp

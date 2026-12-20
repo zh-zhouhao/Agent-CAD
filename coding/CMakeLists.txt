@@ -14,6 +14,7 @@ include(cmake/init_config.cmake)
 include(CTest)
 
 find_package(Qt5Core CONFIG REQUIRED)
+find_package(absl CONFIG REQUIRED)
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)

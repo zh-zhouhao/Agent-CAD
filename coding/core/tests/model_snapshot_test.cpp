@@ -3,6 +3,19 @@
 
 namespace pythonoda
 {
+TEST(ModelSnapshot, UsesTheSameFullWidthHandlesInPropertiesAndDiagnostics)
+{
+    EXPECT_EQ(formatHandle(0), "0");
+    EXPECT_EQ(formatHandle(0x6c), "6C");
+    constexpr Handle id = 0xfedcba9876543210ULL;
+    EXPECT_EQ(formatHandle(id), "FEDCBA9876543210");
+    ModelSnapshot expected;
+    expected.entities[id] = {L"Line", L"0", Line{{0, 0, 0}, {1, 0, 0}}};
+    auto actual = expected;
+    std::get<Line>(actual.entities.at(id).geometry).end.x = 2;
+    EXPECT_EQ(firstDifference(expected, actual), "Geometry changed for entity 0xFEDCBA9876543210");
+}
+
 TEST(ModelSnapshot, ReportsChangesToSpatialAndLayerData)
 {
     ModelSnapshot original;

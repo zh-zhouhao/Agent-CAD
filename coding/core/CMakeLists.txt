@@ -3,6 +3,7 @@ add_library(cad_core STATIC
     include/pythonoda/core/model_snapshot.h src/model_snapshot.cpp)
 add_library(PythonOda::Core ALIAS cad_core)
 target_include_directories(cad_core PUBLIC include)
+target_link_libraries(cad_core PRIVATE absl::strings)
 set_target_properties(cad_core PROPERTIES FOLDER "PythonOda/Core")
 
 if(BUILD_TESTING)

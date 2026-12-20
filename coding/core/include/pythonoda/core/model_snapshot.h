@@ -11,6 +11,9 @@ namespace pythonoda
 // Handle 只在一张图内标识对象。跨会话写入前还须检查文档身份，不能把它当成全局 ID。
 using Handle = std::uint64_t;
 
+// 属性面板、校验诊断统一使用大写十六进制句柄，保留完整的 64 位标识。
+[[nodiscard]] std::string formatHandle(Handle handle);
+
 struct LayerInfo
 {
     bool locked = false;
