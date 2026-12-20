@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -20,6 +21,7 @@
 #include <QTest>
 #include <gtest/gtest.h>
 #include <pythonoda/assistant/agent_protocol.h>
+#include <pythonoda/assistant/chat_client.h>
 #include <pythonoda/assistant/knowledge.h>
 
 namespace pythonoda
@@ -278,6 +280,7 @@ public:
     QList<QByteArray> bodies;
     QList<QByteArray> headers;
     QStringList actions;
+    QList<QByteArray> replies;
 
     TestGateway()
     {
@@ -301,6 +304,17 @@ public:
                                     return;
                                 headers.append(head);
                                 bodies.append(buffer.mid(end + 4, length));
+                                auto respond = [peer](const QByteArray &body)
+                                {
+                                    peer->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
+                                                QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                                    peer->disconnectFromHost();
+                                };
+                                // 网站首页也可能返回 HTTP 200。旧版把首页 HTML 交给 choices 解析器。
+                                if (head.startsWith("POST / HTTP/"))
+                                    return respond("<!DOCTYPE html><html>gateway</html>");
+                                if (!replies.isEmpty())
+                                    return respond(replies.takeFirst());
                                 if (actions.isEmpty())
                                     return;
                                 const auto action = actions.takeFirst();
@@ -308,13 +322,46 @@ public:
                                 const QJsonObject message{{"content", QString::fromUtf8(QJsonDocument(instruction).toJson(QJsonDocument::Compact))}};
                                 const QJsonObject choice{{"message", message}, {"finish_reason", "stop"}};
                                 const auto body = QJsonDocument(QJsonObject{{"choices", QJsonArray{choice}}}).toJson(QJsonDocument::Compact);
-                                peer->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
-                                            QByteArray::number(body.size()) + "\r\n\r\n" + body);
-                                peer->disconnectFromHost();
+                                respond(body);
                             });
                 });
     }
 };
+
+TEST_F(CadAssistant, BareGatewayGreetsOnEmptyDrawingAndDoesNotRequireKnowledge)
+{
+    TestGateway gateway;
+    ASSERT_TRUE(gateway.listen(QHostAddress::LocalHost, 0));
+    const QByteArray greeting =
+        R"({"choices":[{"message":{"role":"assistant","content":"你好，我是制图助手。","tool_calls":null},"finish_reason":"stop"}]})";
+    gateway.replies << greeting << greeting;
+    const auto base = QString("http://127.0.0.1:%1").arg(gateway.serverPort());
+    field("endpoint")->setText(base);
+    field("model")->setText("demo");
+    auto *task = panel->findChild<QPlainTextEdit *>("ai.task");
+    task->setPlainText("你好");
+    panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
+    const auto revision = page->session.revision();
+    button("send")->click();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
+    EXPECT_TRUE(output->toPlainText().contains("你好，我是制图助手。")) << output->toPlainText().toStdString();
+    ASSERT_EQ(gateway.bodies.size(), 1);
+    EXPECT_TRUE(gateway.headers.first().startsWith("POST /v1/chat/completions HTTP/1.1"));
+    EXPECT_FALSE(confirm->isEnabled());
+    button("retrieve")->click();
+    EXPECT_EQ(panel->findChild<QComboBox *>("ai.knowledge")->currentIndex(), -1);
+    field("endpoint")->setText(base + "/v1/");
+    panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
+    button("send")->click();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
+    ASSERT_EQ(gateway.bodies.size(), 2) << output->toPlainText().toStdString();
+    EXPECT_TRUE(gateway.headers.last().startsWith("POST /v1/chat/completions HTTP/1.1"));
+    EXPECT_TRUE(output->toPlainText().contains("你好，我是制图助手。"));
+    EXPECT_FALSE(confirm->isEnabled());
+    EXPECT_EQ(revision, page->session.revision());
+    QApplication::processEvents();
+    EXPECT_TRUE(panel->window()->grab().save("assistant-greeting.png"));
+}
 
 TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
 {
@@ -400,6 +447,111 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     button("send")->click();
     EXPECT_TRUE(output->toPlainText().contains("HTTPS"));
     EXPECT_EQ(firstDifference(before, page->session.model()), "");
+}
+
+TEST_F(CadAssistant, ConnectionTestAndChatOnlyCannotSubmitActionsOrIncludeDrawingFacts)
+{
+    TestGateway gateway;
+    ASSERT_TRUE(gateway.listen(QHostAddress::LocalHost, 0));
+    gateway.replies
+        << R"({"status":"completed","output":[{"type":"reasoning","summary":[]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"你好，连接正常。"}]}]})"
+        << R"({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"action\":\"check_holes\",\"message\":\"only text\"}"}]}]})";
+    auto *task = panel->findChild<QPlainTextEdit *>("ai.task");
+    auto *result = panel->findChild<QLabel *>("ai.testResult");
+    auto *tabs = panel->findChild<QTabWidget *>("ai.tabs");
+    auto *route = panel->findChild<QLabel *>("ai.route");
+    auto *chat = panel->findChild<QCheckBox *>("ai.chatOnly");
+    auto *consent = panel->findChild<QCheckBox *>("ai.consent");
+    ASSERT_TRUE(task && tabs && result && route && chat && consent && button("test"));
+    sample();
+    const auto revision = page->session.revision();
+    task->setPlainText("本地任务原文");
+    tabs->setCurrentIndex(1);
+    field("endpoint")->setText(QString("http://127.0.0.1:%1/v1/responses").arg(gateway.serverPort()));
+    field("model")->setText("local-model");
+    EXPECT_TRUE(route->text().contains("Responses"));
+    button("test")->click();
+    EXPECT_TRUE(result->text().contains("授权"));
+    EXPECT_TRUE(gateway.bodies.isEmpty());
+    consent->setChecked(true);
+    button("test")->click();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return result->text().contains("连接成功"); }, 5000)) << result->text().toStdString();
+    EXPECT_TRUE(result->text().contains("你好，连接正常。"));
+    EXPECT_EQ(task->toPlainText(), "本地任务原文");
+    ASSERT_EQ(gateway.bodies.size(), 1);
+    EXPECT_TRUE(gateway.headers.first().startsWith("POST /v1/responses HTTP/1.1"));
+    EXPECT_FALSE(gateway.bodies.first().contains("本地任务原文"));
+    QApplication::processEvents();
+    EXPECT_TRUE(panel->window()->grab().save("assistant-test-connection.png"));
+    button("back")->click();
+    chat->setChecked(true);
+    EXPECT_TRUE(button("local")->isHidden());
+    button("send")->click();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
+    ASSERT_EQ(gateway.bodies.size(), 2);
+    EXPECT_TRUE(output->toPlainText().contains("only text"));
+    EXPECT_FALSE(output->toPlainText().contains("读取当前图纸"));
+    EXPECT_FALSE(confirm->isEnabled());
+    EXPECT_EQ(page->session.revision(), revision);
+    for (const auto &body : gateway.bodies)
+    {
+        const auto json = QJsonDocument::fromJson(body).object();
+        EXPECT_TRUE(json["input"].isString());
+        EXPECT_FALSE(json["store"].toBool(true));
+        EXPECT_FALSE(json.contains("messages") || body.contains("observation") || body.contains("CIRCLE") || body.contains("螺栓孔"));
+    }
+    tabs->setCurrentIndex(1);
+    button("test")->click();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return gateway.bodies.size() == 3; }, 5000));
+    button("test")->click();
+    EXPECT_TRUE(result->text().contains("取消"));
+    EXPECT_EQ(page->session.revision(), revision);
+}
+
+TEST_F(CadAssistant, NormalizesOnlyApiRootsAndRejectsUntrustedResponses)
+{
+    using namespace assistant;
+    EXPECT_EQ(resolveEndpoint("https://example.invalid").path(), "/v1/chat/completions");
+    EXPECT_EQ(resolveEndpoint("https://example.invalid/a/v1/").path(), "/a/v1/chat/completions");
+    EXPECT_EQ(resolveEndpoint("https://example.invalid/custom/gateway").path(), "/custom/gateway");
+    EXPECT_EQ(apiForEndpoint(resolveEndpoint("https://example.invalid/v1/responses/")), Api::Responses);
+    EXPECT_FALSE(resolveEndpoint("https://example.invalid/?key=missing").isValid());
+    EXPECT_FALSE(resolveEndpoint("http://example.invalid").isValid());
+    EXPECT_FALSE(resolveEndpoint("https://user:pass@example.invalid").isValid());
+    EXPECT_EQ(parse(Stage::Inspect, R"({"choices":[{"message":{"content":[{"type":"text","text":"你好"}],"tool_calls":[]},"finish_reason":"stop"}]})")
+                  .message,
+              "你好");
+    const QByteArray missingFinish = R"({"choices":[{"message":{"content":"{\"action\":\"check_holes\",\"message\":\"x\"}"}}]})";
+    const QByteArray completed =
+        R"({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"action\":\"check_holes\",\"message\":\"x\"}"}]}]})";
+    const QByteArray onlyText = R"({"output_text":"{\"action\":\"repair\",\"message\":\"x\"}"})";
+    EXPECT_EQ(parse(Stage::Inspect, missingFinish).action, "answer");
+    EXPECT_EQ(parse(Stage::Inspect, completed).action, "check_holes");
+    EXPECT_EQ(parse(Stage::Review, onlyText).action, "answer");
+    EXPECT_THROW(parse(Stage::Inspect, R"({"status":"incomplete","output_text":"x"})"), std::runtime_error);
+    EXPECT_THROW(parse(Stage::Inspect, R"({"status":"completed","output":[{"type":"function_call"}]})"), std::runtime_error);
+    EXPECT_THROW(parse(Stage::Inspect, R"({"choices":[{"message":{"content":"x","tool_calls":[{}]},"finish_reason":"stop"}]})"), std::runtime_error);
+    EXPECT_THROW(parse(Stage::Inspect, R"({"choices":[{"message":{"content":"x"},"finish_reason":"length"}]})"), std::runtime_error);
+    const auto diagnose = [](const QByteArray &bytes, const char *expected)
+    {
+        try
+        {
+            parse(Stage::Inspect, bytes);
+            FAIL() << "unexpected success";
+        }
+        catch (const std::runtime_error &error)
+        {
+            EXPECT_TRUE(QByteArray(error.what()).contains(expected)) << error.what();
+            EXPECT_FALSE(QByteArray(error.what()).contains("sensitive"));
+        }
+    };
+    diagnose("<HTML>sensitive</HTML>", "网页");
+    diagnose("  ", "空内容");
+    diagnose("data: sensitive", "流式");
+    diagnose(R"({"error":{"message":"sensitive"}})", "错误");
+    diagnose(R"({"choices":[]})", "choices");
+    diagnose(R"({"unknown":"sensitive"})", "路径");
+    diagnose("sensitive", "JSON");
 }
 
 TEST_F(CadAssistant, ProtocolRejectsProposalsBeforeTheLocalCheckAndUnexpectedArguments)
