@@ -32,6 +32,8 @@ QJsonObject request(const QString &model, const QString &task, Stage stage, cons
                       "只有孔位规范检查、修孔或生成孔位表用 check_holes（无 args）。"
                       "以下动作必须增加一个 args 对象，所有坐标、尺寸及比例用 JSON 数字。"
                       "describe 查询：topic 为 drawing、layers、selection、object 或 circle。"
+                      "只问某项时可加 field。drawing 支持圆数，单个对象支持半径、直径、圆心、面积、周长、长度、图层。"
+                      "图纸数据须由本机工具回答，不凭统计推测尺寸。不支持的操作给出可行的手工步骤，不编造已执行的结果。"
                       "draw_circle 新画二维圆：x,y 和 radius 或 diameter，二选一，另可给 layer 字符串，默认 0 层。"
                       "draw_line 画直线、draw_rectangle 画矩形：x1,y1,x2,y2 两端点或对角点，可选 layer。"
                       "resize_circle 改已有圆：radius 新半径、diameter 新直径、factor 倍数、delta 半径增量四选一。"
@@ -108,6 +110,14 @@ QJsonObject toolArguments(const QString &action, QJsonObject args)
         const auto topic = fields.take("topic").toString();
         if (topic != "drawing" && topic != "layers" && topic != "selection" && topic != "object" && topic != "circle")
             throw std::runtime_error("请说明要查看图纸、图层、选集还是对象。");
+        if (fields.contains("field"))
+        {
+            const auto field = fields.take("field").toString();
+            const bool measurement =
+                field == "半径" || field == "直径" || field == "圆心" || field == "面积" || field == "周长" || field == "长度" || field == "图层";
+            if (!(topic == "drawing" && field == "圆数") && !((topic == "object" || topic == "circle" || topic == "selection") && measurement))
+                throw std::runtime_error("该查询范围不支持指定的测量项。");
+        }
     }
     auto number = [&](const char *key)
     {

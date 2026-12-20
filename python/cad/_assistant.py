@@ -156,11 +156,13 @@ def dispatch(action, data):
     doc = cad.context.active_document
     if action == "assistant_read":
         # 本地短句只返回受约束的意图，不附带真实对象信息，也不进入网络历史。
-        route = intents.route(data.get("task", ""))
+        route = intents.route(data.get("task", ""), data.get("draft"))
         if route:
             intent, args = route
             if any(type(v) is float and not isfinite(v) for v in args.values()):
                 raise ValueError("数字超出范围，请检查输入。")
+            if intent in ("reply", "clarify"):
+                return dict(detail=args.pop("detail"), draft=args)
             return dict(detail="", intent=intent, args=args)
         return _inspect(doc)
     if data.get("intent") in geometry.ACTIONS:

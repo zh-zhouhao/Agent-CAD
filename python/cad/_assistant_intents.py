@@ -8,13 +8,48 @@ _OBJECT = r"(?:这个圆|该圆|这个对象|它|刚才的圆|刚画的圆|此�
 _PREFIX = rf"(?:把|将)?(?:{_OBJECT}的?)?再?"
 
 
-def route(text):
+def _circle(s, draft):
+    # 只续接同图纸、同版本的纯参数回答。新任务不沿用前一条未完成指令的尺寸。
+    start = re.fullmatch(r"(?:画|绘制)(?:一个|个)?(?:(半径|直径)(?:为|是)?(" + _NUMBER + r")的)?圆(.*)", s)
+    args = {}
+    if start:
+        if start[1]:
+            args["radius"] = float(start[2]) / (2 if start[1] == "直径" else 1)
+        s = start[3].lstrip(",")
+    elif draft and draft.get("kind") == "circle":
+        if s in ("取消", "算了", "不画了"):
+            return "reply", {"detail": "已取消画圆。"}
+        args = {k: draft[k] for k in ("x", "y", "radius") if k in draft}
+    else:
+        return None
+    match = re.fullmatch(r"(?:(?:圆心(?:在|是|为)?)?(原点|" + _POINT + r"))?"
+                         r"(?:,?(半径|直径)(?:为|是)?(" + _NUMBER + r"))?", s)
+    if not match or (match[4] and "radius" in args and start):
+        return None
+    if match[1]:
+        args["x"], args["y"] = (0, 0) if match[1] == "原点" else (float(match[2]), float(match[3]))
+    if match[4]:
+        args["radius"] = float(match[5]) / (2 if match[4] == "直径" else 1)
+    if "radius" in args and args["radius"] <= 0:
+        raise ValueError("半径或直径必须大于零，请重新给出绘圆参数。")
+    if "x" in args and "radius" in args:
+        return "draw_circle", dict(args, layer="0")
+    prompt = ("半径是多少？可以回复“半径 15”或“直径 30”。" if "x" in args else
+              "圆心在哪里？可以回复“原点”或“(50, 30)”。" if "radius" in args else
+              "请告诉我圆心和半径，例如“圆心 (50, 30)，半径 15”。也可以分开说。")
+    return "clarify", dict(args, kind="circle", detail=prompt)
+
+
+def route(text, draft=None):
     # 只匹配整句。带否定、条件或复合要求时不能抽出其中的一个动词直接操作。
     if re.search(r"\d\s+\d", text):
         return None
     compact = re.sub(r"\s+", "", text.translate(str.maketrans("（），？", "(),?"))).rstrip("。！!")
     s = re.sub(r"^(?:麻烦|请)?(?:帮我|给我)?", "", compact)
     q = s.rstrip("?")
+    if q in ("你能做什么", "你可以做什么", "你能干什么", "你会什么", "使用帮助", "帮助"):
+        return "reply", {"detail": "可以问“图纸概况”、说“画个圆”，或点选对象后说“向右移动 10”。\n"
+                         "也可以改圆的尺寸、画直线或矩形、复制、改层、检查孔位和制表。改图前会先请你确认。"}
     if re.fullmatch(r"(?:当前|这张)?(?:图纸?|模型空间)(?:里|中|上)?(?:一共|总共)?有(?:多少|几)个圆", q):
         return "describe", {"topic": "drawing", "field": "圆数"}
     if q in ("图纸概况", "当前图纸", "图纸统计", "图里有什么", "当前图纸有哪些对象"):
@@ -71,8 +106,4 @@ def route(text):
     if match:
         return ("draw_line" if match[1] == "直线" else "draw_rectangle"), dict(
             zip(("x1", "y1", "x2", "y2"), map(float, match.groups()[1:])))
-    match = re.fullmatch(r"(?:画|绘制)(?:一个)?圆,?圆心" + _POINT + rf",?(半径|直径)({_NUMBER})", s)
-    if match:
-        return "draw_circle", dict(x=float(match[1]), y=float(match[2]),
-                                   radius=float(match[4]) / (2 if match[3] == "直径" else 1), layer="0")
-    return None
+    return _circle(s, draft)
