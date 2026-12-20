@@ -1,4 +1,5 @@
 #include "python_console.h"
+#include "recording_window.h"
 #include "ui/icons.h"
 #include "workspace.h"
 // MSVC 在实例化 Abseil 的哈希探测模板时误报不可达分支，仅在第三方头文件内调整。
@@ -203,6 +204,14 @@ void Workspace::buildActions()
                focusPythonConsole();
                pythonConsole_->runFile(file);
            });
+    action(scriptsMenu, "recorder", Glyph::Record, "绘图录制器", QKeySequence("Ctrl+Shift+M"),
+           [this]
+           {
+               if (!recorder_)
+                   recorder_ = new RecordingWindow(*this);
+               recorder_->present();
+           })
+        ->setIconText("录制");
     action(scriptsMenu, "plugins", Glyph::Plugin, "插件", {}, [this] { managePlugins(); });
     auto *help = menuBar()->addMenu("帮助(&H)");
     action(help, "help", Glyph::Help, "帮助", Qt::Key_F1,
@@ -214,6 +223,7 @@ void Workspace::buildActions()
                    "RADIUS 6    统一选中圆的半径，双击属性可修改圆心、半径和线段端点。\n"
                    "LAYLOCK / LAYUNLOCK / LAYOFF / LAYON 加图层名，锁定、解锁、隐藏和显示图层。\n"
                    "Ctrl+Shift+P 打开 Python 控制台。Enter 执行单行，Ctrl+Enter 运行多行或选区。Ctrl+Shift+R 运行脚本文件。\n"
+                   "Ctrl+Shift+M 打开绘图录制器，开始后点击状态栏的停止录制，预览或导出 Python 脚本。\n"
                    "Ctrl+9 转到命令行，F7 切换栅格和 XY 方向。\n"
                    "F8 正交，F9 对象捕捉，精确坐标优先。↑ ↓ 查看历史。\n"
                    "PLINE 逐点绘制，Enter 完成，C 闭合，U 撤回一点。ARC 依次指定起点、经过点、终点。RECTANG 指定两个对角点。\n"
@@ -244,7 +254,7 @@ void Workspace::buildActions()
     group({"select", "line", "pline", "circle", "arc", "rect"});
     group({"move", "duplicate", "rotate", "offset", "trim", "erase"});
     group({"extents"});
-    group({"pythonConsole", "run", "plugins"});
+    group({"pythonConsole", "run", "recorder", "plugins"});
 
     auto *space = new QWidget;
     space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);

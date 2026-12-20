@@ -34,25 +34,22 @@ py::dict describe(Handle id)
 {
     const auto &entity = context().model().entities.at(id);
     py::dict data;
-    data["type"] = entity.type;
+    data["type"] = entity.scriptType();
     data["layer"] = entity.layer;
     if (const auto *line = std::get_if<Line>(&entity.geometry))
     {
-        data["type"] = "LINE";
         data["start"] = coordinates(line->start);
         data["end"] = coordinates(line->end);
         data["normal"] = py::make_tuple(line->normal.x, line->normal.y, line->normal.z);
     }
     if (const auto *circle = std::get_if<Circle>(&entity.geometry))
     {
-        data["type"] = "CIRCLE";
         data["center"] = coordinates(circle->center);
         data["radius"] = circle->radius;
         data["normal"] = py::make_tuple(circle->normal.x, circle->normal.y, circle->normal.z);
     }
     if (const auto *arc = std::get_if<Arc>(&entity.geometry))
     {
-        data["type"] = "ARC";
         data["center"] = coordinates(arc->center);
         data["radius"] = arc->radius;
         data["start_angle"] = arc->start * 180 / pi;
@@ -66,7 +63,6 @@ py::dict describe(Handle id)
     }
     if (const auto *path = std::get_if<Polyline>(&entity.geometry))
     {
-        data["type"] = "POLYLINE";
         data["normal"] = py::make_tuple(path->normal.x, path->normal.y, path->normal.z);
         data["closed"] = path->closed;
         data["bulges"] = path->bulges;

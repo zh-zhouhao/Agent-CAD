@@ -28,6 +28,7 @@ enum class Glyph
     Zoom,
     Grid,
     Snap,
+    Record,
     Run,
     Plugin,
     Help,

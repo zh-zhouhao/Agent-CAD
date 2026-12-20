@@ -89,6 +89,8 @@ public:
     }
 
     void startRecording();
+    // 先验证能否完整生成脚本。失败时允许用户撤销不支持的操作后再次尝试。
+    Recording recordedCommands() const;
     Recording stopRecording();
 
     bool recording() const

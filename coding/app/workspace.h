@@ -22,6 +22,7 @@ namespace pythonoda
 class DesktopDocks;
 class ActionRegistry;
 class PythonConsole;
+class RecordingWindow;
 
 class Workspace final : public QMainWindow
 {
@@ -58,6 +59,7 @@ private:
     void focusCommand();
     void createPythonDock();
     void focusPythonConsole();
+    RecordingWindow *recorder_ = nullptr;
     PythonConsole *pythonConsole_ = nullptr;
     ads::CDockWidget *pythonDock_ = nullptr;
     void addPanelMenu(QMenu *view);

@@ -187,6 +187,11 @@ bool PythonEditor::eventFilter(QObject *object, QEvent *event)
 
 void PythonEditor::keyPressEvent(QKeyEvent *event)
 {
+    if (isReadOnly())
+    {
+        QPlainTextEdit::keyPressEvent(event);
+        return;
+    }
     if (enter(event) && event->modifiers().testFlag(Qt::ControlModifier))
     {
         submit();

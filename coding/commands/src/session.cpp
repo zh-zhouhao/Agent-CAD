@@ -73,6 +73,13 @@ void Session::startRecording()
     capture_.emplace();
 }
 
+Recording Session::recordedCommands() const
+{
+    if (running_ || !capture_)
+        throw std::logic_error("请在命令结束后读取当前录制");
+    return {capture_->history.begin(), capture_->history.begin() + capture_->count};
+}
+
 Recording Session::stopRecording()
 {
     if (running_ || !capture_)
@@ -101,16 +108,7 @@ void Session::captureBatch(const std::vector<oda::Edit> &batch, const std::vecto
                         return;
                     const auto &entity = found->second;
                     const auto &geometry = entity.geometry;
-                    if (std::holds_alternative<Line>(geometry))
-                        entry.sourceType = L"LINE";
-                    else if (std::holds_alternative<Circle>(geometry))
-                        entry.sourceType = L"CIRCLE";
-                    else if (std::holds_alternative<Polyline>(geometry))
-                        entry.sourceType = L"POLYLINE";
-                    else if (std::holds_alternative<Arc>(geometry))
-                        entry.sourceType = L"ARC";
-                    else
-                        entry.sourceType = entity.type;
+                    entry.sourceType = entity.scriptType();
                     if constexpr (std::is_same_v<T, oda::SetGeometry>)
                     {
                         auto same = [](Point3d a, Point3d b) { return a.x == b.x && a.y == b.y && a.z == b.z; };

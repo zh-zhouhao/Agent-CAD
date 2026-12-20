@@ -1,4 +1,5 @@
 #include "python_console.h"
+#include "recording_window.h"
 #include "workspace.h"
 #include <QAction>
 #include <QCloseEvent>
@@ -265,6 +266,8 @@ void Workspace::closeTab(int index)
     auto *canvas = static_cast<Canvas *>(tabs_->widget(index));
     if (!canvas || !confirmClose(*canvas))
         return;
+    if (recorder_ && !recorder_->releaseDrawing(canvas))
+        return;
     // 用户确认关闭后再清理。取消关闭或仅隐藏面板时保留变量和未执行的草稿。
     try
     {
@@ -289,6 +292,11 @@ void Workspace::closeEvent(QCloseEvent *event)
             event->ignore();
             return;
         }
+    if (recorder_ && !recorder_->confirmExit())
+    {
+        event->ignore();
+        return;
+    }
     // 所有标签确认完再清理。若用户在后一张图取消退出，前面各图的恢复副本仍然保留。
     for (int i = 0; i < tabs_->count(); ++i)
         discardRecovery(*static_cast<Canvas *>(tabs_->widget(i)));

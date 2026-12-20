@@ -1,10 +1,19 @@
 #include "drawing_template.h"
 #include "workspace.h"
+#include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <gtest/gtest.h>
 
 namespace pythonoda
@@ -36,6 +45,24 @@ protected:
     }
 
     Workspace window{*runtime};
+
+    QPushButton *button(const char *id)
+    {
+        return window.findChild<QPushButton *>(id);
+    }
+
+    QWidget *start()
+    {
+        auto *action = window.findChild<QAction *>("action.recorder");
+        EXPECT_EQ(action->shortcut(), QKeySequence("Ctrl+Shift+M"));
+        action->trigger();
+        auto *rec = window.findChild<QWidget *>("drawingRecorder");
+        EXPECT_TRUE(rec && rec->isWindow() && rec->isVisible());
+        button("recStart")->click();
+        EXPECT_FALSE(rec->isVisible());
+        EXPECT_TRUE(button("rec.indicator")->isVisible());
+        return rec;
+    }
 
     void SetUp() override
     {
@@ -195,5 +222,150 @@ TEST_F(DrawingRecorder, LocalReferencesFollowCopiesAndAmbiguousSelectionNeedsExp
     pair.play(*window.current(), {1, 0});
     EXPECT_EQ(std::get<Line>(other.model().entities.at(first).geometry).start.y, 4);
     EXPECT_EQ(std::get<Line>(other.model().entities.at(second).geometry).start.x, 6);
+}
+
+TEST_F(DrawingRecorder, RecordsThroughDesktopAndValidatesParametersBeforeEnablingPublication)
+{
+    auto *page = window.current();
+    auto *rec = start();
+    page->execute("LAYER 外框");
+    page->execute("RECTANG 0,0 120,80");
+    page->execute("ZOOM_EXTENTS");
+    page->execute("LAYER 安装孔");
+    for (const auto *center : {"12,12", "108,12", "12,68", "108,68"})
+        page->execute(QString("CIRCLE %1 5").arg(center));
+    ASSERT_EQ(page->session.recordedCount(), 7u);
+    QApplication::processEvents();
+    ASSERT_TRUE(window.grab().save("drawing-recording.png"));
+
+    window.addDrawing();
+    window.current()->execute("LINE 0,0 5,6");
+    EXPECT_FALSE(window.current()->session.recording());
+    EXPECT_TRUE(button("rec.indicator")->text().contains("暂停"));
+    button("rec.indicator")->click();
+    ASSERT_FALSE(page->session.recording());
+    ASSERT_TRUE(rec->isVisible());
+    auto *preview = rec->findChild<QPlainTextEdit *>("rec.preview");
+    ASSERT_TRUE(preview && preview->isReadOnly());
+    auto code = preview->toPlainText();
+    EXPECT_FALSE(code.contains("cad.draw.line"));
+    EXPECT_EQ(code.count("cad.draw.circle"), 4);
+    QTest::keyClick(preview, Qt::Key_Return, Qt::ControlModifier);
+    EXPECT_EQ(preview->toPlainText(), code);
+    auto field = [&](const char *id) { return rec->findChild<QLineEdit *>(QString("rec.") + id); };
+    ASSERT_TRUE(field("diameter") && field("length") && field("insert_x"));
+    field("diameter")->setText("0");
+    EXPECT_TRUE(preview->toPlainText().isEmpty());
+    EXPECT_FALSE(button("recPlay")->isEnabled());
+    EXPECT_FALSE(button("rec.save")->isEnabled());
+    button("rec.reset")->click();
+    EXPECT_EQ(preview->toPlainText(), code);
+    field("diameter")->setText("12");
+    field("length")->setText("180");
+    field("insert_x")->setText("40");
+    field("command")->setText("PLATE4");
+    EXPECT_TRUE(preview->toPlainText().contains("length=180"));
+    EXPECT_FALSE(button("rec.publish")->isEnabled());
+    button("rec.fresh")->click();
+    auto &session = window.current()->session;
+    ASSERT_EQ(session.model().entities.size(), 5u);
+    EXPECT_EQ(std::get<Circle>(session.model().entities.rbegin()->second.geometry).radius, 6);
+    EXPECT_EQ(std::get<Polyline>(session.model().entities.begin()->second.geometry).points[2].x, 220);
+    EXPECT_TRUE(button("rec.publish")->isEnabled());
+    QApplication::processEvents();
+    ASSERT_TRUE(rec->grab().save("drawing-recorder.png"));
+    rec->close();
+    window.findChild<QAction *>("action.recorder")->trigger();
+    EXPECT_TRUE(button("rec.publish")->isEnabled());
+    field("insert_y")->setText("45");
+    EXPECT_FALSE(button("rec.publish")->isEnabled());
+    window.current()->execute("UNDO");
+    EXPECT_TRUE(session.model().entities.empty());
+    EXPECT_EQ(field("insert_y")->text(), "45");
+}
+
+TEST_F(DrawingRecorder, MouseInputAndUnsupportedStepsCanBeCorrectedBeforeStopping)
+{
+    auto *page = window.current();
+    page->execute("LINE 0,0 100,0");
+    page->execute("ZOOM_EXTENTS");
+    auto *rec = start();
+    page->execute("LAYER 轮廓");
+    page->execute("LINE");
+    for (const int x : {0, 100})
+        QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, (page->view.project({double(x), 0}) / page->devicePixelRatioF()).toPoint());
+    ASSERT_EQ(page->session.recordedCount(), 2u);
+    page->execute("LAYLOCK 轮廓");
+    button("rec.indicator")->click();
+    ASSERT_TRUE(page->session.recording());
+    EXPECT_TRUE(rec->findChild<QLabel *>("rec.notice")->text().contains("暂不支持"));
+    page->execute("UNDO");
+    button("recStop")->click();
+    ASSERT_FALSE(page->session.recording());
+    button("rec.fresh")->click();
+    const auto &model = window.current()->session.model();
+    ASSERT_EQ(model.entities.size(), 1u);
+    EXPECT_EQ(model.entities.begin()->second.layer, L"轮廓");
+    EXPECT_EQ(std::get<Line>(model.entities.begin()->second.geometry).end.x, 100);
+}
+
+TEST_F(DrawingRecorder, RebindsRolesOnSelectionChangeAndKeepsScriptWhenSourceCloses)
+{
+    auto *page = window.current();
+    page->execute("CIRCLE 0,0 3");
+    page->execute("CIRCLE 10,0 3");
+    auto *rec = start();
+    auto &s = page->session;
+    s.select({s.model().entities.begin()->first}, false, false);
+    page->execute("MOVE 1,0");
+    s.select({s.model().entities.rbegin()->first}, false, false);
+    page->execute("MOVE 0,2");
+    QTimer answer;
+    auto choice = QMessageBox::Cancel;
+    QObject::connect(&answer, &QTimer::timeout, &window,
+                     [&]
+                     {
+                         if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                         {
+                             box->setAttribute(Qt::WA_DontShowOnScreen);
+                             box->button(choice)->click();
+                         }
+                     });
+    answer.start(15);
+    auto *close = window.findChild<QAction *>("action.close");
+    close->trigger();
+    EXPECT_TRUE(window.current() == page && s.recording());
+    choice = QMessageBox::Discard;
+    close->trigger();
+    answer.stop();
+    ASSERT_FALSE(window.current());
+    ASSERT_TRUE(rec->isVisible());
+    EXPECT_FALSE(button("rec.fresh")->isEnabled());
+    window.addDrawing();
+    page = window.current();
+    page->execute("CIRCLE 2,0 4");
+    page->execute("CIRCLE 20,0 2");
+    auto &dest = page->session;
+    auto first = dest.model().entities.begin()->first, second = dest.model().entities.rbegin()->first;
+    auto choose = [&](int role, int index) { rec->findChild<QComboBox *>(QString("rec.target_%1").arg(role))->setCurrentIndex(index); };
+    dest.select({first, second}, false, false);
+    page->changed();
+    choose(1, 2);
+    choose(2, 2);
+    EXPECT_FALSE(button("recPlay")->isEnabled());
+    choose(2, 1);
+    QApplication::processEvents();
+    ASSERT_TRUE(rec->grab().save("drawing-targets.png"));
+    EXPECT_TRUE(button("recPlay")->isEnabled());
+    dest.select({first}, false, false);
+    page->changed();
+    EXPECT_FALSE(button("recPlay")->isEnabled());
+    dest.select({first, second}, false, false);
+    page->changed();
+    choose(1, 2);
+    choose(2, 1);
+    button("recPlay")->click();
+    EXPECT_EQ(std::get<Circle>(dest.model().entities.at(first).geometry).center.y, 2);
+    EXPECT_EQ(std::get<Circle>(dest.model().entities.at(second).geometry).center.x, 21);
 }
 } // namespace pythonoda

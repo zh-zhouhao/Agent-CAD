@@ -29,6 +29,8 @@ struct EntityInfo
     double thickness = 0;
     bool visible = true;
     bool planar() const;
+    // 统一录制器、选集匹配和 Python 代理的类型名。原始 SDK 类名保留给属性面板与保真校验。
+    [[nodiscard]] std::wstring scriptType() const;
 };
 
 // 用于诊断、属性展示和副本校验。数据库始终由 SDK 持有，禁止用这个有限快照重建整图。

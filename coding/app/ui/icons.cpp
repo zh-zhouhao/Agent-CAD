@@ -198,6 +198,12 @@ void drawGlyph(QPainter &p, Glyph glyph, bool active)
         line(4, 9, 9, 9);
         line(15, 9, 20, 9);
         break;
+    case Glyph::Record:
+        p.drawEllipse(QPoint(12, 12), 9, 9);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor("#ff767e"));
+        p.drawEllipse(QPoint(12, 12), 5, 5);
+        break;
     case Glyph::Run:
         path({{11, 3}, {4, 3}, {4, 21}, {11, 21}});
         line(8, 8, 11, 8);

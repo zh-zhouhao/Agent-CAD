@@ -1,5 +1,6 @@
 #include "workspace.h"
 #include "python_console.h"
+#include "recording_window.h"
 #include "ui/icons.h"
 #include <QAction>
 #include <QComboBox>
@@ -167,6 +168,8 @@ void Workspace::sync()
     auto *page = current();
     if (pythonConsole_)
         pythonConsole_->bind(page);
+    if (recorder_)
+        recorder_->sync();
     if (!page)
     {
         setWindowTitle("PythonOda   ·   本机评估版");

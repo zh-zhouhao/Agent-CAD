@@ -7,7 +7,7 @@ add_library(cad_workspace STATIC
     ui/icons.h ui/icons.cpp ui/theme.h ui/theme.cpp
     ui/drafting_guides.h ui/drafting_guides.cpp
     snap_index.cpp snap_index.h recovery.cpp recovery.h
-    drawing_template.cpp drawing_template.h
+    drawing_template.cpp drawing_template.h recording_window.cpp recording_window.h
     python_console.cpp python_console.h ui/python_editor.cpp ui/python_editor.h
     script_controller.cpp script_controller.h canvas.h canvas.cpp)
 target_link_libraries(cad_workspace

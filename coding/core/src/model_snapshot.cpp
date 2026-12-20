@@ -56,6 +56,19 @@ std::string formatHandle(Handle handle)
     return absl::AsciiStrToUpper(absl::StrCat(absl::Hex(handle)));
 }
 
+std::wstring EntityInfo::scriptType() const
+{
+    if (std::holds_alternative<Line>(geometry))
+        return L"LINE";
+    if (std::holds_alternative<Circle>(geometry))
+        return L"CIRCLE";
+    if (std::holds_alternative<Polyline>(geometry))
+        return L"POLYLINE";
+    if (std::holds_alternative<Arc>(geometry))
+        return L"ARC";
+    return type;
+}
+
 bool EntityInfo::planar() const
 {
     if (thickness != 0)
