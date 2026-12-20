@@ -1,4 +1,8 @@
 #include "workspace.h"
+#include <DockAreaWidget.h>
+#include <DockManager.h>
+#include <DockWidget.h>
+#include <FloatingDockContainer.h>
 #include <QAction>
 #include <QApplication>
 #include <QLineEdit>
@@ -7,6 +11,7 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
+#include <QSettings>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -17,6 +22,84 @@
 
 namespace pythonoda
 {
+TEST(Workspace, RestoresDockTabsAndRecoversFromInvalidLayout)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const auto prefs = dir.filePath("ui.ini");
+    oda::Runtime runtime;
+    {
+        Workspace window(runtime, dir.path());
+        window.setAttribute(Qt::WA_DontShowOnScreen);
+        window.loadPreferences(prefs);
+        window.addDrawing();
+        window.show();
+        QApplication::processEvents();
+        auto *manager = qobject_cast<ads::CDockManager *>(window.centralWidget());
+        ASSERT_TRUE(manager);
+        ASSERT_EQ(manager->dockWidgetsMap().size(), 4);
+        ASSERT_TRUE(manager->centralWidget());
+        EXPECT_FALSE(manager->centralWidget()->features().testFlag(ads::CDockWidget::DockWidgetClosable));
+        auto *layers = manager->findDockWidget("cad.layers");
+        auto *properties = manager->findDockWidget("cad.properties");
+        auto *console = manager->findDockWidget("cad.console");
+        ASSERT_TRUE(layers && properties && console);
+        QObject::connect(manager, &ads::CDockManager::floatingWidgetCreated,
+                         [](ads::CFloatingDockContainer *container) { container->setAttribute(Qt::WA_DontShowOnScreen); });
+        properties->setFloating();
+        QApplication::processEvents();
+        EXPECT_TRUE(properties->isFloating());
+        manager->addDockWidgetTabToArea(properties, layers->dockAreaWidget());
+        EXPECT_FALSE(properties->isFloating());
+        EXPECT_EQ(layers->dockAreaWidget(), properties->dockAreaWidget());
+        console->toggleViewAction()->trigger();
+        ASSERT_TRUE(console->isClosed());
+        QTest::keyClicks(window.current(), "l");
+        EXPECT_FALSE(console->isClosed());
+        EXPECT_EQ(window.findChild<QLineEdit *>("command")->text(), "l");
+        console->toggleView(false);
+        EXPECT_TRUE(window.close());
+    }
+    {
+        Workspace window(runtime, dir.path());
+        window.setAttribute(Qt::WA_DontShowOnScreen);
+        window.loadPreferences(prefs);
+        window.addDrawing();
+        window.show();
+        QApplication::processEvents();
+        auto *manager = qobject_cast<ads::CDockManager *>(window.centralWidget());
+        ASSERT_TRUE(manager);
+        auto *layers = manager->findDockWidget("cad.layers");
+        auto *properties = manager->findDockWidget("cad.properties");
+        auto *console = manager->findDockWidget("cad.console");
+        ASSERT_TRUE(layers && properties && console);
+        EXPECT_EQ(layers->dockAreaWidget(), properties->dockAreaWidget());
+        EXPECT_TRUE(console->isClosed());
+        auto *reset = window.findChild<QAction *>("resetLayout");
+        ASSERT_TRUE(reset);
+        window.current()->execute("LINE 0,0 10,10");
+        reset->trigger();
+        QApplication::processEvents();
+        EXPECT_FALSE(console->isClosed());
+        EXPECT_NE(layers->dockAreaWidget(), properties->dockAreaWidget());
+        EXPECT_TRUE(window.current()->session.modified());
+        EXPECT_EQ(window.current()->session.model().entities.size(), 1u);
+        EXPECT_TRUE(window.current()->ready());
+    }
+    QSettings(prefs, QSettings::IniFormat).setValue("dockLayout", QByteArray("<?xml invalid"));
+    Workspace recovered(runtime, dir.path());
+    recovered.setAttribute(Qt::WA_DontShowOnScreen);
+    recovered.loadPreferences(prefs);
+    recovered.addDrawing();
+    recovered.show();
+    QApplication::processEvents();
+    auto *manager = qobject_cast<ads::CDockManager *>(recovered.centralWidget());
+    ASSERT_TRUE(manager);
+    for (auto *panel : manager->dockWidgetsMap())
+        EXPECT_FALSE(panel->isClosed());
+    EXPECT_TRUE(recovered.current()->ready());
+}
+
 TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
 {
     oda::Runtime runtime;
@@ -76,7 +159,7 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     ASSERT_TRUE(window.current()->ready());
     EXPECT_EQ(firstDifference(page->session.model(), window.current()->session.model()), "");
     EXPECT_TRUE(window.current()->session.selection().empty());
-    auto *tabs = window.findChild<QTabWidget *>();
+    auto *tabs = window.findChild<QTabWidget *>("documents");
     ASSERT_NE(tabs, nullptr);
     tabs->setCurrentIndex(0);
     EXPECT_EQ(window.current(), page);
@@ -97,7 +180,7 @@ TEST(Workspace, SavesActiveWorkingFileAndRefreshesDirtyMark)
     const auto file = dir.filePath("工作图.dwg");
     page.session.saveAs(file.toStdWString());
     page.execute("LINE 0,0 12,12");
-    auto *tabs = window.findChild<QTabWidget *>();
+    auto *tabs = window.findChild<QTabWidget *>("documents");
     ASSERT_TRUE(tabs->tabText(0).endsWith('*'));
     for (auto *action : window.findChildren<QAction *>())
         if (action->shortcut() == QKeySequence(QKeySequence::Save))
@@ -184,7 +267,7 @@ TEST(Workspace, FiltersAndTogglesSelectedLayer)
     window.addDrawing();
     auto *canvas = window.current();
     auto *filter = window.findChild<QLineEdit *>("layerFilter");
-    auto *layers = window.findChild<QListWidget *>();
+    auto *layers = window.findChild<QListWidget *>("layers");
     auto *lock = window.findChild<QPushButton *>("lockLayer");
     auto *hide = window.findChild<QPushButton *>("hideLayer");
     ASSERT_TRUE(filter && layers && lock && hide);
@@ -285,7 +368,7 @@ TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
         window.addDrawing();
         window.addDrawing(file);
         EXPECT_EQ(window.current(), first);
-        EXPECT_EQ(window.findChild<QTabWidget *>()->count(), 2);
+        EXPECT_EQ(window.findChild<QTabWidget *>("documents")->count(), 2);
         ASSERT_TRUE(snap(window));
         snap(window)->setChecked(false);
         ASSERT_TRUE(window.close());

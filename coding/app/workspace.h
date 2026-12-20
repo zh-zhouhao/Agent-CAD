@@ -11,8 +11,15 @@ class QPushButton;
 class QTabWidget;
 class QTableWidget;
 
+namespace ads
+{
+class CDockWidget;
+}
+
 namespace pythonoda
 {
+class DesktopDocks;
+
 class Workspace final : public QMainWindow
 {
 public:
@@ -30,6 +37,21 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    void buildActions();
+    void buildPanels();
+    QWidget *createLayers();
+    QWidget *createProperties();
+    QWidget *createConsole();
+    void focusCommand();
+    void addPanelMenu(QMenu *view);
+    QByteArray saveDockLayout() const;
+    bool restoreDockLayout(const QByteArray &state);
+    void resetDockLayout();
+    DesktopDocks *docks_;
+    ads::CDockWidget *consoleDock_;
+    ads::CDockWidget *layersDock_;
+    ads::CDockWidget *propertiesDock_;
+    QByteArray defaultLayout_;
     void log(const QString &text);
     void sync();
     void command(const QString &line);

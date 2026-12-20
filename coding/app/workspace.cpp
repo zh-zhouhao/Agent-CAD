@@ -18,7 +18,6 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
-#include <QSplitter>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -49,28 +48,14 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
         QDir(recoveryRoot.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/recovery" : recoveryRoot);
     setWindowTitle("PythonOda   ·   DWG 工作区   /   本机评估版");
     resize(1280, 820);
-    setStyleSheet(R"(
-        QMainWindow, QWidget#side { background:#f5f7fa; color:#17293c; }
-        QToolBar { background:#ffffff; border-bottom:1px solid #dce2e9; spacing:5px; padding:7px; }
-        QToolButton { padding:7px 10px; color:#263a51; border-radius:4px; }
-        QToolButton:hover { background:#e3edf5; }
-        QToolButton:checked { background:#d4efee; color:#075962; }
-        QToolButton:pressed { background:#c9e6ef; }
-        QLabel#brand { font-size:17px; color:#006d79; font-weight:700; padding:0 14px 0 8px; }
-        QTabWidget::pane { border:0; }
-        QTabBar::tab { padding:8px 14px; background:#dce3eb; color:#425269; }
-        QTabBar::tab:selected { border-top:3px solid #008888; background:#e6f4f5; color:#0c404c; }
-        QLineEdit, QListWidget, QTableWidget { background:white; border:1px solid #d9e1e9; padding:5px; color:#25384c; }
-        QListWidget::item { padding:6px; }
-        QListWidget::item:selected { background:#d4efee; color:#075962; }
-        QPushButton { padding:7px; border-radius:4px; border:1px solid #c7d4de; background:white; color:#184054; }
-        QPushButton:hover { background:#def1f1; }
-        QPlainTextEdit { background:#202d3d; color:#b9ccda; border:0; padding:5px; }
-        QLineEdit#command { border:0; border-left:4px solid #19a5a1; padding:10px; }
-        QStatusBar { background:#103443; color:#e0f4f7; }
-        QStatusBar QLabel {color:#e0f4f7; padding:3px 12px;}
-        QSplitter::handle { background:#dce3eb; }
-    )");
+    buildPanels();
+    buildActions();
+    sync();
+    log("中键平移  ·  滚轮缩放  ·  Esc 取消  ·  F1 命令帮助");
+}
+
+void Workspace::buildActions()
+{
     auto *bar = addToolBar("绘图");
     bar->setMovable(false);
     auto *brand = new QLabel("PythonOda");
@@ -172,7 +157,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                if (current())
                {
                    input_->setText("MOVE ");
-                   input_->setFocus();
+                   focusCommand();
                    input_->setCursorPosition(5);
                    log("输入平移量，例如 MOVE 10,-5");
                }
@@ -193,16 +178,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                 log(enabled ? "已开启端点和圆心捕捉" : "已关闭对象捕捉");
             });
     action("全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
-    connect(group->addAction("重置工作区布局"), &QAction::triggered, this,
-            [this]
-            {
-                showNormal();
-                resize(1280, 820);
-                static_cast<QSplitter *>(centralWidget())->setSizes({975, 305});
-                snap_->setChecked(true);
-                layerFilter_->clear();
-                savePreferences();
-            });
+    addPanelMenu(group);
     bar->addSeparator();
     if (scripts.available())
     {
@@ -238,157 +214,6 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                    "Design Alliance software pursuant to a license agreement with "
                    "Open Design Alliance.\nOpen Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.");
            });
-
-    auto *split = new QSplitter;
-    setCentralWidget(split);
-    auto *drawingPane = new QWidget;
-    auto *left = new QVBoxLayout(drawingPane);
-    left->setContentsMargins(0, 0, 0, 0);
-    left->setSpacing(1);
-    tabs_ = new QTabWidget;
-    tabs_->setDocumentMode(true);
-    tabs_->setTabsClosable(true);
-    tabs_->setMovable(true);
-    left->addWidget(tabs_, 1);
-    history_ = new QPlainTextEdit;
-    history_->setReadOnly(true);
-    history_->setMaximumBlockCount(300);
-    history_->setFixedHeight(79);
-    left->addWidget(history_);
-    input_ = new QLineEdit;
-    input_->setObjectName("command");
-    input_->installEventFilter(this);
-    input_->setPlaceholderText("输入命令    LINE 0,0 120,0      CIRCLE 60,30 12      F1 查看帮助");
-    left->addWidget(input_);
-    connect(input_, &QLineEdit::returnPressed, this,
-            [this]
-            {
-                const auto line = input_->text().trimmed();
-                if (!line.isEmpty())
-                {
-                    if (commands_.isEmpty() || commands_.last() != line)
-                        commands_.append(line);
-                    if (commands_.size() > 100)
-                        commands_.removeFirst();
-                    historyIndex_ = commands_.size();
-                    draft_.clear();
-                    input_->clear();
-                    command(line);
-                    input_->setFocus();
-                }
-            });
-    connect(tabs_, &QTabWidget::currentChanged, this,
-            [this]
-            {
-                // 不能把上一张图尚未确认的属性修改提交给下一张图的选集。
-                input_->clear();
-                historyIndex_ = commands_.size();
-                layerFilter_->clear();
-                coords_->setText("X  —     Y  —");
-                sync();
-            });
-    connect(tabs_, &QTabWidget::tabCloseRequested, this, &Workspace::closeTab);
-    split->addWidget(drawingPane);
-
-    auto *side = new QWidget;
-    side->setObjectName("side");
-    side->setMinimumWidth(230);
-    auto *right = new QVBoxLayout(side);
-    right->setContentsMargins(14, 16, 14, 14);
-    right->setSpacing(10);
-    right->addWidget(new QLabel("<b>绘制图层</b>"));
-    layerFilter_ = new QLineEdit;
-    layerFilter_->setObjectName("layerFilter");
-    layerFilter_->setPlaceholderText("查找图层");
-    layerFilter_->setClearButtonEnabled(true);
-    right->addWidget(layerFilter_);
-    connect(layerFilter_, &QLineEdit::textChanged, this, &Workspace::filterLayers);
-    layers_ = new QListWidget;
-    right->addWidget(layers_, 2);
-    auto *buttons = new QHBoxLayout;
-    auto *add = new QPushButton("新建图层");
-    auto *assign = new QPushButton("选集改到此层");
-    buttons->addWidget(add);
-    buttons->addWidget(assign);
-    right->addLayout(buttons);
-    auto *flags = new QHBoxLayout;
-    lockLayer_ = new QPushButton("锁定");
-    lockLayer_->setObjectName("lockLayer");
-    hideLayer_ = new QPushButton("隐藏");
-    hideLayer_->setObjectName("hideLayer");
-    flags->addWidget(lockLayer_);
-    flags->addWidget(hideLayer_);
-    right->addLayout(flags);
-    auto toggle = [this](bool lock)
-    {
-        if (!current())
-            return;
-        const auto &session = current()->session;
-        const auto &state = session.model().layers.at(session.layer());
-        const auto op = lock ? (state.locked ? "LAYUNLOCK " : "LAYLOCK ") : (state.off ? "LAYON " : "LAYOFF ");
-        command(op + displayName(session.layer()));
-    };
-    connect(lockLayer_, &QPushButton::clicked, this, [toggle] { toggle(true); });
-    connect(hideLayer_, &QPushButton::clicked, this, [toggle] { toggle(false); });
-    connect(add, &QPushButton::clicked, this,
-            [this]
-            {
-                if (!current())
-                    return;
-                const auto name = QInputDialog::getText(this, "新建图层", "图层名称").trimmed();
-                if (!name.isEmpty())
-                    command("LAYER " + name);
-            });
-    connect(assign, &QPushButton::clicked, this,
-            [this]
-            {
-                if (current())
-                    command("CHPROP " + displayName(current()->session.layer()));
-            });
-    connect(layers_, &QListWidget::currentItemChanged, this,
-            [this](QListWidgetItem *item)
-            {
-                if (current() && item)
-                {
-                    current()->session.chooseLayer(item->data(Qt::UserRole).toString().toStdWString());
-                    syncLayerActions();
-                }
-            });
-    right->addSpacing(8);
-    selection_ = new QLabel;
-    right->addWidget(selection_);
-    properties_ = new QTableWidget(0, 2);
-    properties_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    properties_->setSelectionMode(QAbstractItemView::NoSelection);
-    properties_->verticalHeader()->hide();
-    properties_->horizontalHeader()->hide();
-    properties_->setColumnWidth(0, 74);
-    properties_->horizontalHeader()->setStretchLastSection(true);
-    properties_->setShowGrid(false);
-    properties_->setAlternatingRowColors(true);
-    properties_->setObjectName("properties");
-    connect(properties_, &QTableWidget::cellDoubleClicked, this,
-            [this](int row, int)
-            {
-                const auto text = properties_->item(row, 1)->data(Qt::UserRole).toString();
-                if (text.isEmpty())
-                    return;
-                input_->setText(text);
-                input_->setFocus();
-                const auto start = text.indexOf(' ') + 1;
-                input_->setSelection(start, text.size() - start);
-            });
-    right->addWidget(properties_, 3);
-    right->addWidget(new QLabel("双击绿色属性，在命令栏修改并回车"));
-    split->addWidget(side);
-    split->setStretchFactor(0, 1);
-    split->setChildrenCollapsible(false);
-    split->setSizes({975, 305});
-    coords_ = new QLabel("X  —     Y  —");
-    summary_ = new QLabel;
-    statusBar()->addWidget(coords_);
-    statusBar()->addPermanentWidget(summary_);
-    log("模型空间    中键平移 · 滚轮缩放 · Esc 取消 · F1 帮助");
 }
 
 Canvas *Workspace::current() const
@@ -429,7 +254,7 @@ void Workspace::attach(std::unique_ptr<Canvas> canvas)
     canvas->setSnapping(snap_->isChecked());
     canvas->typeCommand = [this](const QString &text)
     {
-        input_->setFocus();
+        focusCommand();
         input_->insert(text);
     };
     canvas->note = [this](const auto &message) { log(message); };
@@ -510,7 +335,7 @@ void Workspace::sync()
         if (!edit.isEmpty())
         {
             cell->setData(Qt::UserRole, edit);
-            cell->setForeground(QColor("#00786b"));
+            cell->setForeground(QColor("#5fdec0"));
             cell->setToolTip("双击编辑，按 Esc 取消");
         }
     };

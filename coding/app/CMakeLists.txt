@@ -4,7 +4,7 @@ find_package(qtadvanceddocking-qt5 CONFIG REQUIRED)
 find_package(absl CONFIG REQUIRED)
 set(VCPKG_APPLOCAL_DEPS OFF)
 add_library(cad_workspace STATIC
-    workspace.h workspace.cpp workspace_files.cpp
+    workspace.h workspace.cpp workspace_files.cpp workspace_docks.cpp workspace_panels.cpp
     snap_index.cpp snap_index.h recovery.cpp recovery.h
     script_controller.cpp script_controller.h canvas.h canvas.cpp)
 target_link_libraries(cad_workspace
@@ -21,7 +21,7 @@ set_target_properties(PythonOda PROPERTIES
 if(BUILD_TESTING)
     find_package(Qt5Test CONFIG REQUIRED)
     add_executable(workspace_tests tests/workspace_test.cpp)
-    target_link_libraries(workspace_tests PRIVATE cad_workspace Qt5::Test GTest::gtest)
+    target_link_libraries(workspace_tests PRIVATE cad_workspace ads::qtadvanceddocking-qt5 Qt5::Test GTest::gtest)
     set_target_properties(workspace_tests PROPERTIES FOLDER "PythonOda/Tests")
     if(PYTHONODA_WITH_PYTHON)
         list(APPEND oda_dirs "${python_home}")

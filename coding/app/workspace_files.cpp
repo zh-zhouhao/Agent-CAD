@@ -7,7 +7,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QSettings>
-#include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
 
@@ -20,7 +19,7 @@ void Workspace::loadPreferences(const QString &file)
     config.setIniCodec("UTF-8");
     const auto recent = config.value("recent").toStringList();
     const auto geometry = config.value("geometry").toByteArray();
-    const auto splitter = config.value("splitter").toByteArray();
+    const auto layoutState = config.value("dockLayout").toByteArray();
     const auto snap = config.value("snap", true).toString();
     if (config.status() != QSettings::NoError)
     {
@@ -33,9 +32,8 @@ void Workspace::loadPreferences(const QString &file)
             recent_.append(path);
     if (!geometry.isEmpty() && !restoreGeometry(geometry))
         resize(1280, 820);
-    auto *split = static_cast<QSplitter *>(centralWidget());
-    if (!splitter.isEmpty() && !split->restoreState(splitter))
-        split->setSizes({975, 305});
+    if (!layoutState.isEmpty() && !restoreDockLayout(layoutState))
+        log("面板布局已失效，已恢复默认布局");
     snap_->setChecked(snap != "false");
 }
 
@@ -46,7 +44,7 @@ void Workspace::savePreferences()
     QSettings config(preferences_, QSettings::IniFormat);
     config.setIniCodec("UTF-8");
     config.setValue("geometry", saveGeometry());
-    config.setValue("splitter", static_cast<QSplitter *>(centralWidget())->saveState());
+    config.setValue("dockLayout", saveDockLayout());
     config.setValue("snap", snap_->isChecked());
     config.setValue("recent", recent_);
     config.sync();

@@ -1,0 +1,155 @@
+#include "workspace.h"
+#include <QAction>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+namespace pythonoda
+{
+QWidget *Workspace::createConsole()
+{
+    auto *panel = new QWidget;
+    panel->setMinimumSize(210, 62);
+    auto *left = new QVBoxLayout(panel);
+    left->setContentsMargins(0, 0, 0, 0);
+    left->setSpacing(0);
+    history_ = new QPlainTextEdit;
+    history_->setReadOnly(true);
+    history_->setMaximumBlockCount(300);
+    history_->setMinimumHeight(28);
+    left->addWidget(history_);
+    input_ = new QLineEdit;
+    input_->setObjectName("command");
+    input_->installEventFilter(this);
+    input_->setPlaceholderText("输入命令    LINE 0,0 120,0      CIRCLE 60,30 12      F1 查看帮助");
+    left->addWidget(input_);
+    connect(input_, &QLineEdit::returnPressed, this,
+            [this]
+            {
+                const auto line = input_->text().trimmed();
+                if (!line.isEmpty())
+                {
+                    if (commands_.isEmpty() || commands_.last() != line)
+                        commands_.append(line);
+                    if (commands_.size() > 100)
+                        commands_.removeFirst();
+                    historyIndex_ = commands_.size();
+                    draft_.clear();
+                    input_->clear();
+                    command(line);
+                    focusCommand();
+                }
+            });
+    return panel;
+}
+
+QWidget *Workspace::createLayers()
+{
+    auto *side = new QWidget;
+    side->setObjectName("side");
+    side->setMinimumSize(230, 175);
+    auto *right = new QVBoxLayout(side);
+    right->setContentsMargins(9, 9, 9, 9);
+    right->setSpacing(6);
+    layerFilter_ = new QLineEdit;
+    layerFilter_->setObjectName("layerFilter");
+    layerFilter_->setPlaceholderText("查找图层");
+    layerFilter_->setClearButtonEnabled(true);
+    right->addWidget(layerFilter_);
+    connect(layerFilter_, &QLineEdit::textChanged, this, &Workspace::filterLayers);
+    layers_ = new QListWidget;
+    layers_->setObjectName("layers");
+    right->addWidget(layers_, 2);
+    auto *buttons = new QHBoxLayout;
+    auto *add = new QPushButton("新建图层");
+    auto *assign = new QPushButton("选集改到此层");
+    buttons->addWidget(add);
+    buttons->addWidget(assign);
+    right->addLayout(buttons);
+    auto *flags = new QHBoxLayout;
+    lockLayer_ = new QPushButton("锁定");
+    lockLayer_->setObjectName("lockLayer");
+    hideLayer_ = new QPushButton("隐藏");
+    hideLayer_->setObjectName("hideLayer");
+    flags->addWidget(lockLayer_);
+    flags->addWidget(hideLayer_);
+    right->addLayout(flags);
+    auto toggle = [this](bool lock)
+    {
+        if (!current())
+            return;
+        const auto &session = current()->session;
+        const auto &state = session.model().layers.at(session.layer());
+        const auto op = lock ? (state.locked ? "LAYUNLOCK " : "LAYLOCK ") : (state.off ? "LAYON " : "LAYOFF ");
+        command(op + QString::fromStdWString(session.layer()));
+    };
+    connect(lockLayer_, &QPushButton::clicked, this, [toggle] { toggle(true); });
+    connect(hideLayer_, &QPushButton::clicked, this, [toggle] { toggle(false); });
+    connect(add, &QPushButton::clicked, this,
+            [this]
+            {
+                if (!current())
+                    return;
+                const auto name = QInputDialog::getText(this, "新建图层", "图层名称").trimmed();
+                if (!name.isEmpty())
+                    command("LAYER " + name);
+            });
+    connect(assign, &QPushButton::clicked, this,
+            [this]
+            {
+                if (current())
+                    command("CHPROP " + QString::fromStdWString(current()->session.layer()));
+            });
+    connect(layers_, &QListWidget::currentItemChanged, this,
+            [this](QListWidgetItem *item)
+            {
+                if (current() && item)
+                {
+                    current()->session.chooseLayer(item->data(Qt::UserRole).toString().toStdWString());
+                    syncLayerActions();
+                }
+            });
+    return side;
+}
+
+QWidget *Workspace::createProperties()
+{
+    auto *panel = new QWidget;
+    panel->setMinimumSize(230, 130);
+    auto *right = new QVBoxLayout(panel);
+    right->setContentsMargins(9, 6, 9, 9);
+    right->setSpacing(6);
+    selection_ = new QLabel;
+    right->addWidget(selection_);
+    properties_ = new QTableWidget(0, 2);
+    properties_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    properties_->setSelectionMode(QAbstractItemView::NoSelection);
+    properties_->verticalHeader()->hide();
+    properties_->horizontalHeader()->hide();
+    properties_->setColumnWidth(0, 74);
+    properties_->horizontalHeader()->setStretchLastSection(true);
+    properties_->setShowGrid(false);
+    properties_->setAlternatingRowColors(true);
+    properties_->setObjectName("properties");
+    connect(properties_, &QTableWidget::cellDoubleClicked, this,
+            [this](int row, int)
+            {
+                const auto text = properties_->item(row, 1)->data(Qt::UserRole).toString();
+                if (text.isEmpty())
+                    return;
+                input_->setText(text);
+                focusCommand();
+                const auto start = text.indexOf(' ') + 1;
+                input_->setSelection(start, text.size() - start);
+            });
+    right->addWidget(properties_, 3);
+    right->addWidget(new QLabel("双击绿色属性，在命令栏修改并回车"));
+    return panel;
+}
+} // namespace pythonoda
