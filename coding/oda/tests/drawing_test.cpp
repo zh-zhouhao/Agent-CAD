@@ -28,6 +28,8 @@ TEST(OdaDrawing, SolidModelingRoundtripAndRollback)
     EXPECT_NEAR(solid(ids[2]).extents->minimum.z, 2, 1e-6);
     EXPECT_NEAR(solid(ids[3]).extents->maximum.z, 3, 1e-6);
     EXPECT_THROW(doc->apply({CombineSolids{ids[1], ids[1], BooleanKind::Subtract}}), std::invalid_argument);
+    EXPECT_THROW(doc->apply({CombineSolids{ids[1], ids[3], BooleanKind::Subtract}}), std::invalid_argument);
+    EXPECT_TRUE(firstDifference(initial, doc->snapshot()).empty());
     EXPECT_EQ(doc->apply({CombineSolids{ids[1], ids[2], BooleanKind::Subtract}}).front(), ids[1]);
     EXPECT_EQ(doc->snapshot().entities.count(ids[2]), 0u);
     if (auto volume = solid(ids[1]).volume)

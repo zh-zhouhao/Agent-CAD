@@ -151,6 +151,16 @@ Handle perform(OdDbDatabase *db, const CombineSolids &op)
 {
     auto target = body(db, op.target, OdDb::kForWrite);
     auto tool = body(db, op.tool, OdDb::kForWrite);
+    // 一些建模器把不相交的差集视为成功的空操作。先查真实的体积干涉，
+    // 防止切孔未生效却消耗了刀具。并集允许多块分离的实体。
+    if (op.kind != BooleanKind::Unite)
+    {
+        OdDb3dSolidPtr common;
+        bool intersects = false;
+        requireResult(target->checkInterference(tool, false, intersects, common));
+        if (!intersects)
+            throw std::invalid_argument("主体与工具体没有重叠体积，已保留两个实体");
+    }
     // 内核可能消耗第二个操作数。交给内核的是副本，成功后才在同一事务里移除工具体。
     auto operand = OdDb3dSolid::cast(tool->clone());
     if (operand.isNull())
