@@ -1,6 +1,8 @@
 # PythonOda
 
-基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt Widgets 构建工作区，按需加载 CPython 和 pybind11。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
+基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt 5 Widgets 和 Qt Advanced Docking System 构建可停靠工作区。核心与桌面层采用 Abseil，按需加载 CPython 和 pybind11。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
+
+**工作区操作**　拖动图层、属性或命令行的标题可改变停靠位置。关闭后可在“视图”菜单找回，Ctrl+9 直接唤起命令行。F7 控制栅格和 XY 方向，F9 单独控制对象捕捉。详见 [工程工作区操作与界面架构](docs/03_工程工作区操作与界面架构.md)。
 
 ## 在已配置的开发机上运行
 
@@ -25,7 +27,7 @@
 | 恢复 | 每 5 分钟为发生变化的未保存图纸建立恢复副本，每张保留两版。文件菜单支持手动创建和检查恢复图 |
 | 精确绘制 | F9 开关端点与圆心捕捉。输入 `LINE` 或 `CIRCLE`，可混合点击、输入坐标和输入半径。命令栏 ↑ ↓ 翻阅历史 |
 | 图层与属性 | 图层列表支持查找、锁定、解锁、隐藏和显示。选中单个对象后双击绿色属性值，在命令栏编辑并回车。选中多个圆可输入 `RADIUS 6` |
-| 工作区 | 最多记录 10 个最近打开的 DWG，同一路径切回已有标签。退出时记住布局与捕捉开关。视图菜单可重置布局 |
+| 工作区 | 最多记录 10 个最近打开的 DWG，同一路径切回已有标签。退出时记住布局、栅格和捕捉开关。视图菜单可重置布局 |
 
 ## 从源码构建
 
@@ -47,7 +49,7 @@ $preset = 'vs2022-x64-oda-python-release'
 | `vs2022-x64-oda-release` | Qt/C++ 宿主与真实 ODA 集成测试，不加载脚本模块 |
 | `vs2022-x64-oda-python-release` | 原生能力、可选解释器 DLL、公开 `cad` 包和脚本插件测试 |
 
-生成的解决方案位于 `build/x64-windows-md-zh/out/<预设>/PythonOda.sln`。同一目录下的 `Testing/Temporary/LastTest.log` 包含内部 GoogleTest 用例。`app/` 保存界面截图和本次测试生成的独立 DWG。`build/acceptance/2026-12-20/` 是本机留存的一组证据，清理构建目录前可自行保留生成物。
+生成的解决方案位于 `build/x64-windows-md-zh/out/<预设>/PythonOda.sln`。同一目录下的 `Testing/Temporary/LastTest.log` 包含内部 GoogleTest 用例。`app/` 保存界面截图和本次测试生成的独立 DWG。`build/acceptance/2026-12-20-ui/` 是本机留存的工作区截图、样图与测试记录，清理构建目录前可自行保留生成物。
 
 ## 源码阅读顺序
 
@@ -57,6 +59,8 @@ $preset = 'vs2022-x64-oda-python-release'
 | [ODA 登记](package_tools/zhpkg/README.md) | 原地登记、运行库校验、配置隔离 |
 | [运行时](coding/oda/src/runtime.cpp)、[文档](coding/oda/src/drawing.cpp)、[编辑](coding/oda/src/editing.cpp) | 初始化、数据库所有权、读写与事务撤销 |
 | [核心](coding/core) 和 [文件保护](coding/storage) | 空间几何、快照差异、原件保护、基线与备份 |
+| [停靠布局](coding/app/workspace_docks.cpp)、[面板](coding/app/workspace_panels.cpp)、[动作](coding/app/workspace_actions.cpp) | ADS 持久化、面板交互、Abseil 动作注册与状态联动 |
+| [界面绘制](coding/app/ui) | 深色主题、高 DPI 矢量图标、模型栅格与方向标记 |
 | [工作图和设置](coding/app/workspace_files.cpp)、[恢复目录](coding/app/recovery.cpp) | 工作路径、保存点、正常关闭和异常退出 |
 | [捕捉](coding/app/snap_index.cpp) | 逻辑像素索引、端点和圆心 |
 | [视口](coding/oda/src/viewport.cpp) 和 [画布](coding/app/canvas.cpp) | ODA WinBitmap、投影、平移缩放、拾取与预览 |
