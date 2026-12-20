@@ -1,0 +1,7 @@
+{
+  "id": "pythonoda.column_grid",
+  "name": "建筑轴网与矩形柱",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entry": "main.py"
+}

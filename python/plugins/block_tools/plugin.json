@@ -1,0 +1,7 @@
+{
+  "id": "pythonoda.block_tools",
+  "name": "块清点与批量编号",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entry": "main.py"
+}
