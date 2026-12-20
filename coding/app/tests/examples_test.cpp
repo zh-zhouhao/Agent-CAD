@@ -1,7 +1,13 @@
 #include "workspace.h"
 #include <QApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
 #include <gtest/gtest.h>
 
 namespace pythonoda
@@ -46,6 +52,26 @@ protected:
         window.scripts.console(*page, code, true);
     }
 
+    void load(const QString &directory)
+    {
+        window.scripts.manage("load", root + "/plugins/" + directory + "/plugin.json");
+    }
+
+    QString command(const QString &name, const QString &values = {})
+    {
+        if (values.isEmpty())
+            return window.scripts.execute(*page, "command", name);
+        return window.scripts.execute(*page, "parameterized_command", QString(R"({"name":"%1","values":%2})").arg(name, values));
+    }
+
+    void selectAll()
+    {
+        std::vector<Handle> ids;
+        for (const auto &entry : page->session.model().entities)
+            ids.push_back(entry.first);
+        page->session.select(ids, false, false);
+    }
+
     void checkDrawing(const QString &name)
     {
         auto &session = page->session;
@@ -55,6 +81,8 @@ protected:
         session.saveCopy(path);
         EXPECT_EQ(firstDifference(session.model(), oda::Drawing::open(*runtime, path)->snapshot()), "");
         output.setAutoRemove(false);
+        session.select({}, false, false);
+        page->refresh();
         QApplication::processEvents();
         ASSERT_TRUE(page->ready());
         EXPECT_TRUE(page->grab().save("example-" + name + ".png"));
@@ -135,6 +163,199 @@ cad.draw.text((9,1),"备注")
     EXPECT_TRUE(script("check_geometry").contains("多余重合对象 0 个，短线 0 条"));
     EXPECT_EQ(s.revision(), revision);
     EXPECT_EQ(firstDifference(before, s.model()), "");
+    page->execute("UNDO");
+    EXPECT_FALSE(s.canUndo());
+}
+
+TEST_F(PythonExamples, FlangeValidatesPitchHoleCountAndOriginBeforeDrawing)
+{
+    auto &s = page->session;
+    load("flange");
+    const auto blank = s.model();
+    auto make = [&](int pcd, double count)
+    {
+        return command("FLANGE", QString(R"({"x":30,"y":-10,"outer":160,"bore":64,"pitch":%1,"hole":14,"count":%2,"angle":90})").arg(pcd).arg(count));
+    };
+    EXPECT_THROW(make(78, 6), std::runtime_error);
+    EXPECT_THROW(make(146, 6), std::runtime_error);
+    EXPECT_THROW(make(120, 32), std::runtime_error);
+    EXPECT_THROW(make(120, 6.5), std::runtime_error);
+    EXPECT_FALSE(s.canUndo());
+    EXPECT_EQ(firstDifference(blank, s.model()), "");
+    EXPECT_TRUE(make(120, 6).contains("6 × Ø14"));
+    run(R"PY(
+items = cad.context.active_document.model_space
+holes = [e for e in items if e.layer == "螺栓孔"]
+assert len(holes) == 6, [(e.type, e.layer) for e in items]
+assert all(abs(e.radius - 7) < 1e-9 for e in holes), [e.radius for e in holes]
+assert abs(holes[0].center[0] - 30) < 1e-8 and abs(holes[0].center[1] - 50) < 1e-8
+assert all(abs((e.center[0]-30)**2 + (e.center[1]+10)**2 - 3600) < 1e-6 for e in holes)
+assert len([e for e in items if e.type == "ARC"]) == 6
+assert sorted(round(e.measurement) for e in items if e.type == "DIMENSION") == [64,160]
+)PY");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(blank, s.model()), "");
+    // 校验后面的图层失败，前面几次 ensure 创建的新层也必须回滚。
+    run("cad.context.active_document.layers.ensure('法兰标注').locked = True");
+    const auto locked = s.model();
+    EXPECT_THROW(command("FLANGE"), std::runtime_error);
+    EXPECT_EQ(firstDifference(locked, s.model()), "");
+}
+
+TEST_F(PythonExamples, HoleCommandsFilterACompleteFlangeAndUndoWithoutChangingThePart)
+{
+    auto &s = page->session;
+    load("flange");
+    load("hole_tools");
+    ASSERT_TRUE(window.scripts.registered("CENTERMARKS"));
+    ASSERT_TRUE(window.scripts.registered("HOLETABLE"));
+    window.scripts.manage("disable", "pythonoda.hole_tools");
+    EXPECT_FALSE(window.scripts.registered("CENTERMARKS"));
+    EXPECT_FALSE(window.scripts.registered("HOLETABLE"));
+    EXPECT_TRUE(window.scripts.registered("FLANGE"));
+    load("hole_tools");
+    EXPECT_TRUE(command("CENTERMARKS").contains("请先选择"));
+    EXPECT_TRUE(command("HOLETABLE").contains("请先选择"));
+    EXPECT_FALSE(s.canUndo());
+    // 从 CAD 命令栏打开实际参数窗口。先取消一次，确认取消不创建图层或撤销记录。
+    auto *input = window.findChild<QLineEdit *>("command");
+    ASSERT_NE(input, nullptr);
+    int prompts = 0;
+    QTimer answer;
+    QObject::connect(&answer, &QTimer::timeout, &window,
+                     [&]
+                     {
+                         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                         if (!dialog || dialog->objectName() != "commandParameters")
+                             return;
+                         if (++prompts != 2)
+                         {
+                             dialog->reject();
+                             return;
+                         }
+                         EXPECT_EQ(dialog->findChildren<QLineEdit *>().size(), 8);
+                         auto *count = dialog->findChild<QLineEdit *>("parameter.count");
+                         EXPECT_TRUE(count && count->text() == "8");
+                         EXPECT_TRUE(dialog->grab().save("example-flange-parameters.png"));
+                         dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+                     });
+    answer.start(15);
+    input->setText("flange");
+    QTest::keyClick(input, Qt::Key_Return);
+    EXPECT_FALSE(s.canUndo());
+    input->setText("FLANGE");
+    QTest::keyClick(input, Qt::Key_Return);
+    answer.stop();
+    ASSERT_EQ(prompts, 2);
+    ASSERT_TRUE(s.canUndo());
+    const auto flange = s.model();
+    selectAll();
+    auto mark = [&] { return command("CENTERMARKS", R"({"diameter":14,"extra":2})"); };
+    EXPECT_TRUE(mark().contains("新增 16 条"));
+    const auto marked = s.model();
+    const auto revision = s.revision();
+    EXPECT_TRUE(mark().contains("新增 0 条"));
+    EXPECT_EQ(s.revision(), revision);
+    EXPECT_TRUE(command("HOLETABLE", R"({"diameter":14,"x":110,"y":80,"height":3.5})").contains("8 行"));
+    run(R"PY(
+items = cad.context.active_document.model_space
+lines = [e for e in items if e.layer == "孔中心线"]
+assert len(lines) == 16
+assert all(abs(abs(e.end[0] - e.start[0]) + abs(e.end[1] - e.start[1]) - 18) < 1e-7 for e in lines)
+cells = [e.text for e in items if e.layer == "孔位表" and e.type == "TEXT"]
+assert cells.count("14.000") == 8 and "-22.961" in cells and "55.433" in cells
+assert cells[6:9] == ["-22.961", "55.433", "14.000"]
+)PY");
+    checkDrawing("flange");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(marked, s.model()), "");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(flange, s.model()), "");
+    page->execute("UNDO");
+    EXPECT_FALSE(s.canUndo());
+}
+
+TEST_F(PythonExamples, ConcentricCirclesShareAMarkAndExistingReverseLinesAreKept)
+{
+    load("hole_tools");
+    run(R"PY(
+cad.context.active_document.layers.ensure("孔中心线")
+cad.draw.circle((4,2),1)
+cad.draw.circle((4,2),3)
+cad.draw.line((9,2),(-1,2),layer="孔中心线")
+)PY");
+    selectAll();
+    const auto original = page->session.model();
+    EXPECT_THROW(command("CENTERMARKS", R"({"diameter":-1,"extra":2})"), std::runtime_error);
+    EXPECT_TRUE(command("CENTERMARKS").contains("新增 1 条"));
+    run("assert cad.context.active_document.model_space[-1].end == (4,7)");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(original, page->session.model()), "");
+}
+
+TEST_F(PythonExamples, GridUsesColumnCentersAndRejectsOverlappingColumns)
+{
+    auto &s = page->session;
+    const auto blank = s.model();
+    load("column_grid");
+    const auto schema = window.scripts.manage("command_parameters", "COLUMNGRID");
+    EXPECT_TRUE(schema.contains("柱宽（W）") && schema.contains("柱高（H）"));
+    auto make = [&](double columns, int width)
+    {
+        return command("COLUMNGRID",
+                       QString(R"({"x":-50,"y":20,"columns":%1,"rows":2,"dx":100,"dy":80,"width":%2,"height":10})").arg(columns).arg(width));
+    };
+    EXPECT_THROW(make(2.5, 10), std::runtime_error);
+    EXPECT_THROW(make(2, 100), std::runtime_error);
+    EXPECT_FALSE(s.canUndo());
+    EXPECT_TRUE(make(3, 20).contains("共 6 根柱"));
+    run(R"PY(
+cols = [e for e in cad.context.active_document.model_space if e.layer == "矩形柱"]
+assert len(cols) == 6 and all(e.closed for e in cols)
+assert {e.points[0] for e in cols} == {(x,y) for x in (-60,40,140) for y in (15,95)}
+)PY");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(blank, s.model()), "");
+    EXPECT_TRUE(command("COLUMNGRID").contains("共 20 根柱"));
+    run(R"PY(
+items = cad.context.active_document.model_space
+assert sorted(e.text for e in items if e.type == "TEXT") == list("12345ABCD")
+assert len([e for e in items if e.layer == "定位轴线"]) == 9
+)PY");
+    checkDrawing("grid");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(blank, s.model()), "");
+}
+
+TEST_F(PythonExamples, BlockToolsCountAndLabelDirectInsertsInSpatialOrder)
+{
+    auto &s = page->session;
+    load("block_tools");
+    EXPECT_TRUE(command("BLOCKTAG").contains("请先选择"));
+    EXPECT_FALSE(s.canUndo());
+    script("office_plan");
+    const auto office = s.model();
+    const auto revision = s.revision();
+    auto counts = command("BLOCKCOUNT");
+    EXPECT_TRUE(counts.contains("办公工位 / 家具 / 4") && counts.contains("会议椅 / 家具 / 6"));
+    s.select({office.entities.begin()->first}, false, false);
+    EXPECT_TRUE(command("BLOCKCOUNT").contains("直接参照 0 个"));
+    EXPECT_EQ(s.revision(), revision);
+    selectAll();
+    EXPECT_THROW(command("BLOCKTAG", R"({"start":1.5,"height":125,"dx":-140,"dy":470})"), std::runtime_error);
+    EXPECT_TRUE(command("BLOCKTAG").contains("B01 至 B10"));
+    run(R"PY(
+labels = {e.text:e.position for e in cad.context.active_document.model_space if e.layer == "块编号"}
+assert len(labels) == 10
+assert labels["B01"] == (1710,5570) and labels["B02"] == (4110,5570)
+assert labels["B10"] == (9280,3170)
+)PY");
+    const auto tagged = s.model();
+    EXPECT_THROW(command("BLOCKTAG"), std::runtime_error);
+    EXPECT_EQ(firstDifference(tagged, s.model()), "");
+    checkDrawing("tagged");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(office, s.model()), "");
     page->execute("UNDO");
     EXPECT_FALSE(s.canUndo());
 }
