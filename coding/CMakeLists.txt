@@ -26,3 +26,5 @@ if(BUILD_TESTING)
         -Dll "$<TARGET_FILE:GTest::gtest>")
     set_tests_properties(Packaging.OdaRegistration PROPERTIES LABELS "package")
 endif()
+
+add_subdirectory(storage)
