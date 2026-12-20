@@ -38,4 +38,29 @@ TEST(CommandSession, DocumentsKeepSeparateLayersSelectionsAndHistory)
     EXPECT_TRUE(a.selection().empty());
     EXPECT_EQ(a.layer(), L"0");
 }
+
+TEST(CommandSession, MovesAndErasesSelectionInSingleUndoSteps)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("LINE 10,20 50,70");
+    s.execute("CIRCLE 12,30 2");
+    const auto before = s.model();
+    s.select({before.entities.begin()->first, before.entities.rbegin()->first}, false, false);
+    s.execute("MOVE 5,-3");
+    auto moved = s.model();
+    const auto &line = std::get<Line>(moved.entities.begin()->second.geometry);
+    EXPECT_DOUBLE_EQ(line.start.x, 15);
+    EXPECT_DOUBLE_EQ(line.end.y, 67);
+    EXPECT_DOUBLE_EQ(std::get<Circle>(moved.entities.rbegin()->second.geometry).center.y, 27);
+    s.execute("ERASE");
+    EXPECT_TRUE(s.selection().empty());
+    EXPECT_TRUE(s.model().entities.empty());
+    s.execute("UNDO");
+    EXPECT_EQ(firstDifference(moved, s.model()), "");
+    s.execute("UNDO");
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    s.execute("LINE 0,0 2,2");
+    EXPECT_THROW(s.execute("REDO"), std::logic_error);
+}
 } // namespace pythonoda

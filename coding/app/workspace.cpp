@@ -111,6 +111,18 @@ Workspace::Workspace(oda::Runtime &runtime) : runtime_(runtime)
                if (current())
                    current()->activate(Canvas::Tool::Circle);
            });
+    action("移动", {},
+           [this]
+           {
+               if (current())
+               {
+                   input_->setText("MOVE ");
+                   input_->setFocus();
+                   input_->setCursorPosition(5);
+                   log("输入平移量，例如 MOVE 10,-5");
+               }
+           });
+    action("删除", {}, [this] { command("ERASE"); });
     action("全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
     bar->addSeparator();
     action("帮助", Qt::Key_F1,
@@ -119,6 +131,7 @@ Workspace::Workspace(oda::Runtime &runtime) : runtime_(runtime)
                QMessageBox::information(
                    this, "命令与操作",
                    "LINE 0,0 120,0    绘制直线\nCIRCLE 60,30 12    绘制圆\nLAYER 轮廓    建层并设为绘制目标\nCHPROP 轮廓    批量改层\n"
+                   "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
                    "只保存新副本，原图保持只读。\n\nThis application incorporates Open Design Alliance software pursuant to a license agreement with "
                    "Open Design Alliance.\nOpen Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.");
@@ -261,7 +274,8 @@ void Workspace::sync()
     tabs_->setTabText(tabs_->currentIndex(), page->title + (session.modified() ? " *" : ""));
     for (const auto &[name, state] : model.layers)
     {
-        auto *row = new QListWidgetItem(displayName(name) + (state.locked ? "   · 锁定" : "") + (state.off || state.frozen ? "   · 隐藏" : ""), layers_);
+        auto *row =
+            new QListWidgetItem(displayName(name) + (state.locked ? "   · 锁定" : "") + (state.off || state.frozen ? "   · 隐藏" : ""), layers_);
         row->setData(Qt::UserRole, displayName(name));
         if (name == session.layer())
             layers_->setCurrentItem(row);

@@ -55,7 +55,8 @@ void Canvas::refresh(bool fit)
 
 void Canvas::execute(const QString &command)
 {
-    if (tool_ != Tool::Select || box_) activate(Tool::Select);
+    if (tool_ != Tool::Select || box_)
+        activate(Tool::Select);
     if (command.trimmed().compare("ZOOM_EXTENTS", Qt::CaseInsensitive) == 0)
     {
         refresh(true);

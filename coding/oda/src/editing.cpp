@@ -42,11 +42,46 @@ void assignLayer(OdDbEntity *entity, const OdDbObjectId &id)
         throw OdError(status);
 }
 
+OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode)
+{
+    const auto id = db->getOdDbObjectId(OdDbHandle(handle), false);
+    if (id.isNull() || id.isErased())
+        throw std::invalid_argument("Missing or erased entity");
+    auto entity = OdDbEntity::cast(id.safeOpenObject(mode));
+    if (entity.isNull() || entity->ownerId() != db->getModelSpaceId() || (entity->isA() != OdDbLine::desc() && entity->isA() != OdDbCircle::desc()))
+        throw std::invalid_argument("Expected a direct model space line or circle");
+    checkWritable(entity->layerId());
+    return entity;
+}
+
+void checkPlanarEntity(OdDbEntity *entity, Vector3d delta = {})
+{
+    if (delta.z != 0)
+        throw std::invalid_argument("Only planar translations are supported");
+    const auto shifted = [&](OdGePoint3d p) { return Point3d{p.x + delta.x, p.y + delta.y, p.z}; };
+    if (auto line = OdDbLine::cast(entity); !line.isNull())
+    {
+        const auto n = line->normal();
+        if (line->thickness() != 0)
+            throw std::invalid_argument("Cannot edit a thick line");
+        validatePlanar(Line{shifted(line->startPoint()), shifted(line->endPoint()), {n.x, n.y, n.z}});
+    }
+    else
+    {
+        auto circle = OdDbCircle::cast(entity);
+        const auto n = circle->normal();
+        if (circle->thickness() != 0)
+            throw std::invalid_argument("Cannot edit a thick circle");
+        validatePlanar(Circle{shifted(circle->center()), circle->radius(), {n.x, n.y, n.z}});
+    }
+}
+
 // startUndoRecord 会立即清空已有的重做栈。先检查整批输入，并允许后续操作引用本批次新建的图层。
 void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
 {
     OdDbLayerTablePtr layers = db->getLayerTableId().safeOpenObject();
     QSet<QString> pending;
+    QSet<Handle> erased;
     for (const auto &change : changes)
     {
         std::visit(
@@ -62,22 +97,25 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                 }
                 else
                 {
-                    if (!pending.contains(QString::fromStdWString(op.layer).toCaseFolded()))
-                        targetLayer(db, op.layer);
+                    if constexpr (std::is_same_v<T, AddLine> || std::is_same_v<T, AddCircle> || std::is_same_v<T, ChangeLayer>)
+                        if (!pending.contains(QString::fromStdWString(op.layer).toCaseFolded()))
+                            targetLayer(db, op.layer);
                     if constexpr (std::is_same_v<T, AddLine>)
                         validatePlanar(op.line);
                     else if constexpr (std::is_same_v<T, AddCircle>)
                         validatePlanar(op.circle);
                     else
                     {
-                        const auto id = db->getOdDbObjectId(OdDbHandle(op.handle), false);
-                        if (id.isNull() || id.isErased())
-                            throw std::invalid_argument("Missing or erased entity");
-                        OdDbEntityPtr entity = OdDbEntity::cast(id.safeOpenObject());
-                        if (entity.isNull() || entity->ownerId() != db->getModelSpaceId() ||
-                            (entity->isA() != OdDbLine::desc() && entity->isA() != OdDbCircle::desc()))
-                            throw std::invalid_argument("Expected a direct model space line or circle");
-                        checkWritable(entity->layerId());
+                        if (erased.contains(op.handle))
+                            throw std::invalid_argument("Entity already erased in batch");
+                        auto entity = editable(db, op.handle, OdDb::kForRead);
+                        if constexpr (std::is_same_v<T, MoveEntity>)
+                            checkPlanarEntity(entity, op.delta);
+                        if constexpr (std::is_same_v<T, EraseEntity>)
+                        {
+                            checkPlanarEntity(entity);
+                            erased.insert(op.handle);
+                        }
                     }
                 }
             },
@@ -131,15 +169,29 @@ Handle perform(OdDbDatabase *db, const AddCircle &edit)
 
 Handle perform(OdDbDatabase *db, const ChangeLayer &edit)
 {
-    const auto id = db->getOdDbObjectId(OdDbHandle(edit.handle), false);
-    if (id.isNull() || id.isErased())
-        throw std::invalid_argument("Missing or erased entity");
-    OdDbEntityPtr entity = OdDbEntity::cast(id.safeOpenObject(OdDb::kForWrite));
-    if (entity.isNull() || entity->ownerId() != db->getModelSpaceId() || (entity->isA() != OdDbLine::desc() && entity->isA() != OdDbCircle::desc()))
-        throw std::invalid_argument("Expected a direct model space line or circle");
-    checkWritable(entity->layerId());
+    auto entity = editable(db, edit.handle, OdDb::kForWrite);
     // 改层只写属性，不通过投影重建几何，原始 Z 值、法向及厚度都应保留。
     assignLayer(entity, targetLayer(db, edit.layer));
+    return edit.handle;
+}
+
+Handle perform(OdDbDatabase *db, const MoveEntity &edit)
+{
+    auto entity = editable(db, edit.handle, OdDb::kForWrite);
+    checkPlanarEntity(entity, edit.delta);
+    const auto status = entity->transformBy(OdGeMatrix3d::translation(OdGeVector3d(edit.delta.x, edit.delta.y, 0)));
+    if (status != eOk)
+        throw OdError(status);
+    return edit.handle;
+}
+
+Handle perform(OdDbDatabase *db, const EraseEntity &edit)
+{
+    auto entity = editable(db, edit.handle, OdDb::kForWrite);
+    checkPlanarEntity(entity);
+    const auto status = entity->erase();
+    if (status != eOk)
+        throw OdError(status);
     return edit.handle;
 }
 } // namespace

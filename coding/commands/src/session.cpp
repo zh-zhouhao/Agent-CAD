@@ -95,6 +95,26 @@ void Session::execute(const QString &command)
         apply({oda::CreateLayer{name}});
         chooseLayer(name);
     }
+    else if ((op == "MOVE" && parts.size() == 2) || (op == "ERASE" && parts.size() == 1))
+    {
+        if (selection_.empty())
+            throw std::invalid_argument("请先选择实体");
+        std::vector<oda::Edit> batch;
+        if (op == "MOVE")
+        {
+            const auto delta = point(parts[1]);
+            if (delta.x == 0 && delta.y == 0)
+                return;
+            for (auto id : selection_)
+                batch.push_back(oda::MoveEntity{id, {delta.x, delta.y, 0}});
+        }
+        else
+        {
+            for (auto id : selection_)
+                batch.push_back(oda::EraseEntity{id});
+        }
+        apply(batch);
+    }
     else if (op == "CHPROP" && parts.size() >= 2)
     {
         const auto name = input.mid(op.size()).trimmed().toStdWString();

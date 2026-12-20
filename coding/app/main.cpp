@@ -15,7 +15,8 @@ int main(int argc, char **argv)
     {
         pythonoda::oda::Runtime runtime;
         pythonoda::Workspace window(runtime);
-        if (check) window.setAttribute(Qt::WA_DontShowOnScreen);
+        if (check)
+            window.setAttribute(Qt::WA_DontShowOnScreen);
         const auto args = app.arguments().mid(check ? 2 : 1);
         for (const auto &file : args)
         {
@@ -25,7 +26,8 @@ int main(int argc, char **argv)
             }
             catch (const std::exception &error)
             {
-                if (check) return 2;
+                if (check)
+                    return 2;
                 QMessageBox::warning(&window, "无法打开图纸", QString::fromUtf8(error.what()));
             }
         }
@@ -41,7 +43,8 @@ int main(int argc, char **argv)
     }
     catch (const std::exception &error)
     {
-        if (check) return 1;
+        if (check)
+            return 1;
         QMessageBox::critical(nullptr, "PythonOda 启动失败", QString::fromUtf8(error.what()));
         return 1;
     }

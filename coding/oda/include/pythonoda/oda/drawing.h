@@ -30,7 +30,18 @@ struct ChangeLayer
     std::wstring layer;
 };
 
-using Edit = std::variant<CreateLayer, AddLine, AddCircle, ChangeLayer>;
+struct MoveEntity
+{
+    Handle handle;
+    Vector3d delta;
+};
+
+struct EraseEntity
+{
+    Handle handle;
+};
+
+using Edit = std::variant<CreateLayer, AddLine, AddCircle, ChangeLayer, MoveEntity, EraseEntity>;
 
 class Drawing final
 {
