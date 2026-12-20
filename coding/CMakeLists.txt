@@ -18,6 +18,11 @@ if(PYTHONODA_WITH_ODA)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(loaded_module_tests tests/loaded_module_test.cpp)
+    target_link_libraries(loaded_module_tests PRIVATE GTest::gtest_main)
+    set_target_properties(loaded_module_tests PROPERTIES FOLDER "PythonOda/Tests")
+    gtest_discover_tests(loaded_module_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "package")
+
     find_program(PWSH_EXECUTABLE pwsh REQUIRED)
     add_test(NAME Packaging.OdaRegistration COMMAND "${PWSH_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/zhpkg/registration.ps1"

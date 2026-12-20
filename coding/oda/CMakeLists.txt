@@ -11,11 +11,13 @@ set(VCPKG_APPLOCAL_DEPS OFF)
 add_executable(oda_sdk_probe sdk_probe.cpp)
 target_link_libraries(oda_sdk_probe PRIVATE ODA::Drawings)
 get_target_property(oda_bin ODA::Drawings ODA_RUNTIME_DIR)
+get_target_property(oda_dll ODA::Drawings ODA_DATABASE_DLL)
 set_target_properties(oda_sdk_probe PROPERTIES
     FOLDER "PythonOda/SDK"
+    VS_DEBUGGER_COMMAND_ARGUMENTS "\"${oda_dll}\""
     VS_DEBUGGER_ENVIRONMENT "PATH=${oda_bin};%PATH%")
 if(BUILD_TESTING)
-    add_test(NAME OdaSdk.LinkAndLoad COMMAND oda_sdk_probe)
+    add_test(NAME OdaSdk.LinkAndLoad COMMAND oda_sdk_probe "${oda_dll}")
     set_tests_properties(OdaSdk.LinkAndLoad PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${oda_bin}" LABELS "oda")
 endif()

@@ -65,6 +65,7 @@ function(oda_define_target)
         INTERFACE_INCLUDE_DIRECTORIES "${includes}"
         INTERFACE_LINK_LIBRARIES "${libraries}"
         ODA_RUNTIME_DIR "${bin}"
+        ODA_DATABASE_DLL "${runtime}"
         ODA_SDK_VERSION "${pkg_version}")
     message(STATUS "ODA Drawings ${pkg_version} (${configuration}) registered, runtime: ${bin}")
 endfunction()
