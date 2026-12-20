@@ -12,6 +12,9 @@ if(BUILD_TESTING)
     include(GoogleTest)
 endif()
 
+add_subdirectory(core)
+add_subdirectory(storage)
+
 option(PYTHONODA_WITH_ODA "编译需要真实 Drawings SDK 的目标" OFF)
 if(PYTHONODA_WITH_ODA)
     add_subdirectory(oda)
@@ -31,7 +34,5 @@ if(BUILD_TESTING)
         -Dll "$<TARGET_FILE:GTest::gtest>")
     set_tests_properties(Packaging.OdaRegistration PROPERTIES LABELS "package")
 endif()
-
-add_subdirectory(storage)
 
 add_subdirectory("${PYTHONODA_ROOT}/tools/dwg_audit" tools/dwg_audit)
