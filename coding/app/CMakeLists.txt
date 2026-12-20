@@ -1,7 +1,15 @@
 find_package(Qt5Widgets CONFIG REQUIRED)
+# overlay 固定 Qt5 版 ADS，避免在同一宿主混入 Qt6。
+find_package(qtadvanceddocking-qt5 CONFIG REQUIRED)
+find_package(absl CONFIG REQUIRED)
 set(VCPKG_APPLOCAL_DEPS OFF)
-add_library(cad_workspace STATIC workspace_files.cpp snap_index.cpp snap_index.h recovery.cpp recovery.h script_controller.cpp script_controller.h canvas.h canvas.cpp workspace.h workspace.cpp)
-target_link_libraries(cad_workspace PUBLIC PythonOda::Commands Qt5::Widgets)
+add_library(cad_workspace STATIC
+    workspace.h workspace.cpp workspace_files.cpp
+    snap_index.cpp snap_index.h recovery.cpp recovery.h
+    script_controller.cpp script_controller.h canvas.h canvas.cpp)
+target_link_libraries(cad_workspace
+    PUBLIC PythonOda::Commands Qt5::Widgets
+    PRIVATE ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings)
 target_include_directories(cad_workspace PUBLIC .)
 add_executable(PythonOda WIN32 main.cpp)
 target_link_libraries(PythonOda PRIVATE cad_workspace Qt5::WinMain)
