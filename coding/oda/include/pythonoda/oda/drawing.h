@@ -77,12 +77,26 @@ struct MoveEntity
     Vector3d delta;
 };
 
+struct CopyEntity
+{
+    Handle handle;
+    Vector3d delta;
+};
+
+struct RotateEntity
+{
+    Handle handle;
+    Point3d base;
+    double degrees;
+};
+
 struct EraseEntity
 {
     Handle handle;
 };
 
-using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, EraseEntity, SetLayerFlag, SetGeometry>;
+using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, EraseEntity,
+                          SetLayerFlag, SetGeometry>;
 
 class Drawing final
 {

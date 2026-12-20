@@ -7,6 +7,7 @@
 #include <DbLine.h>
 #include <DbPolyline.h>
 #include <QSet>
+#include <cmath>
 #include <type_traits>
 
 namespace pythonoda::oda
@@ -170,8 +171,14 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                         auto entity = editable(db, op.handle, OdDb::kForRead);
                         if constexpr (std::is_same_v<T, SetGeometry>)
                             checkGeometry(entity, op);
-                        if constexpr (std::is_same_v<T, MoveEntity>)
+                        if constexpr (std::is_same_v<T, MoveEntity> || std::is_same_v<T, CopyEntity>)
                             checkPlanarEntity(entity, op.delta);
+                        if constexpr (std::is_same_v<T, RotateEntity>)
+                        {
+                            checkPlanarEntity(entity);
+                            if (!std::isfinite(op.base.x) || !std::isfinite(op.base.y) || op.base.z != 0 || !std::isfinite(op.degrees))
+                                throw std::invalid_argument("旋转需要平面基点和有限角度");
+                        }
                         if constexpr (std::is_same_v<T, EraseEntity>)
                         {
                             checkPlanarEntity(entity);
@@ -303,6 +310,32 @@ Handle perform(OdDbDatabase *db, const MoveEntity &edit)
     const auto status = entity->transformBy(OdGeMatrix3d::translation(OdGeVector3d(edit.delta.x, edit.delta.y, 0)));
     if (status != eOk)
         throw OdError(status);
+    return edit.handle;
+}
+
+Handle perform(OdDbDatabase *db, const CopyEntity &edit)
+{
+    auto source = editable(db, edit.handle, OdDb::kForRead);
+    checkPlanarEntity(source, edit.delta);
+    OdDbEntityPtr copy;
+    const auto status = source->getTransformedCopy(OdGeMatrix3d::translation(OdGeVector3d(edit.delta.x, edit.delta.y, 0)), copy);
+    if (status != eOk)
+        throw OdError(status);
+    if (copy.isNull())
+        throw std::runtime_error("复制未生成实体");
+    return append(db, copy, static_cast<const wchar_t *>(source->layer()));
+}
+
+Handle perform(OdDbDatabase *db, const RotateEntity &edit)
+{
+    auto entity = editable(db, edit.handle, OdDb::kForWrite);
+    checkPlanarEntity(entity);
+    const auto matrix =
+        OdGeMatrix3d::rotation(std::remainder(edit.degrees, 360.0) * pi / 180, OdGeVector3d::kZAxis, OdGePoint3d(edit.base.x, edit.base.y, 0));
+    const auto status = entity->transformBy(matrix);
+    if (status != eOk)
+        throw OdError(status);
+    checkPlanarEntity(entity);
     return edit.handle;
 }
 

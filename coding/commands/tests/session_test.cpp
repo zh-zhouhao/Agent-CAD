@@ -258,4 +258,33 @@ TEST(CommandSession, RoundTripsArcAndLightweightPolylines)
     s.saveCopy(file);
     EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
 }
+
+TEST(CommandSession, CopiesAndRotatesMixedSelectionsAtomically)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("LINE 1,0 10,0");
+    s.execute("ARC 10,0 0,10 -10,0");
+    s.execute("CIRCLE 10,0 4");
+    s.execute("LAYER Outline");
+    s.execute("RECT 0,0 5,8");
+    const auto before = s.model();
+    for (const auto &[id, entity] : before.entities)
+        s.select({id}, true, false);
+    s.execute("COPY 100,0");
+    EXPECT_EQ(s.model().entities.size(), 8u);
+    EXPECT_EQ(std::get<Polyline>(s.model().entities.rbegin()->second.geometry).points[0].x, 100);
+    s.execute("ROTATE 0,0 90");
+    const auto &line = std::get<Line>(s.model().entities.begin()->second.geometry);
+    EXPECT_NEAR(line.end.y, 10, 1e-8);
+    EXPECT_NEAR(line.end.x, 0, 1e-8);
+    s.execute("UNDO");
+    s.execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+    s.execute("LAYLOCK Outline");
+    const auto locked = s.model();
+    EXPECT_THROW(s.execute("COPY 5,5"), std::invalid_argument);
+    EXPECT_THROW(s.execute("ROTATE 0,0 90"), std::invalid_argument);
+    EXPECT_EQ(firstDifference(s.model(), locked), "");
+}
 } // namespace pythonoda

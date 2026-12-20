@@ -220,18 +220,30 @@ void Session::execute(const QString &command)
         }
         throw std::invalid_argument("图层不存在");
     }
-    else if ((op == "MOVE" && parts.size() == 2) || (op == "ERASE" && parts.size() == 1))
+    else if (((op == "MOVE" || op == "COPY") && parts.size() == 2) || (op == "ROTATE" && parts.size() == 3) || (op == "ERASE" && parts.size() == 1))
     {
         if (selection_.empty())
             throw std::invalid_argument("请先选择实体");
         std::vector<oda::Edit> batch;
-        if (op == "MOVE")
+        if (op == "ROTATE")
+        {
+            const auto base = input::point(parts[1]);
+            const auto degrees = input::number(parts[2]);
+            if (std::remainder(degrees, 360.0) == 0)
+                return;
+            for (auto id : selection_)
+                batch.push_back(oda::RotateEntity{id, base, degrees});
+        }
+        else if (op == "MOVE" || op == "COPY")
         {
             const auto delta = input::point(parts[1]);
             if (delta.x == 0 && delta.y == 0)
                 return;
             for (auto id : selection_)
-                batch.push_back(oda::MoveEntity{id, {delta.x, delta.y, 0}});
+                if (op == "COPY")
+                    batch.push_back(oda::CopyEntity{id, {delta.x, delta.y, 0}});
+                else
+                    batch.push_back(oda::MoveEntity{id, {delta.x, delta.y, 0}});
         }
         else
         {
