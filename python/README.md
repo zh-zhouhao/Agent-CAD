@@ -7,7 +7,8 @@
 1. 点击“运行脚本”，选择 [inspect_current.py](examples/inspect_current.py)。它读取当前未保存的图形和命令启动时的选择集。
 2. 点击“插件”加载 [plate/plugin.json](plugins/plate/plugin.json)，关闭管理器，在命令栏输入 `PLATE`。点击全图或输入 `ZOOM_EXTENTS`。
 3. 在一份新图中用默认层绘制两个圆和一条直线，选中它们。加载 [holes/plugin.json](plugins/holes/plugin.json)，输入 `MOVE_HOLES`。两个圆改到 HOLES 层，直线保持原层。再次运行应显示零修改。输入一次 `UNDO` 可撤回本次改层和新建层。
-4. 选中插件后点“停用 / 启用”。停用清除该插件的命令，重新启用时重读清单和入口。注册状态只保留在当前进程中。
+4. 仅选取需要修改的圆，运行 [resize_holes.py](examples/resize_holes.py)。脚本跳过非圆对象，把选中圆的半径统一成 6 个图纸单位。重复执行可查看实际修改数，再输入 `UNDO` 验证一次撤回整批。
+5. 选中插件后点“停用 / 启用”。停用清除该插件的命令，重新启用时重读清单和入口。注册状态只保留在当前进程中。
 
 ## 业务脚本示例
 
@@ -29,20 +30,45 @@ if doc is not None:
 
 | 入口 | 当前行为 |
 | --- | --- |
-| `cad.context.active_document` | 本次执行的文档代理。可读名称、路径、图层和模型空间 |
+| `cad.context.active_document` | 本次执行的文档代理。可读名称、路径、图层和模型空间。`doc.has_working_file` 表示本次会话已另存工作图，保存仍需通过磁盘与冲突检查 |
 | `cad.context.selection` | 入口时的选择快照。代理不能在下一条命令复用 |
 | `doc.model_space`、`doc.entity(id)` | 枚举直接实体、按当前图纸的句柄重新获取。不会展开块定义 |
-| `doc.layers.get(name)`、`ensure(name)` | 查询与按需创建，图层信息目前只提供名称 |
+| `doc.layers.get(name)`、`ensure(name)` | 查询与按需创建，返回短期图层代理。`name`、`frozen` 只读，`locked`、`visible` 可读写，状态仅接受布尔值 |
 | `cad.draw.line`、`cad.draw.circle` | 默认图层为 0。只允许有限数值、零高程和正 Z 法向，返回当前命令内的实体代理 |
 | `entity.layer`、`entity.delete()` | 改层、删除。空间对象的移动和删除会受到平面校验限制 |
-| `entity.start`、`end`、`center`、`radius`、`normal` | 按支持的对象类型读取。空间坐标使用 `start3d`、`end3d`、`center3d`，禁止静默压平 |
-| `cad.ops.execute` | 支持 LINE、CIRCLE、CHPROP、MOVE、ERASE、ZOOM_EXTENTS。编辑结果提供 `status`、`changed_count` 和可能创建的 `entity` |
+| `entity.start`、`end`、`center`、`radius`、`normal` | 二维直线的 `start`、`end` 及二维圆的 `center`、`radius` 可直接赋值。法向只读。空间坐标使用 `start3d`、`end3d`、`center3d`，禁止静默压平 |
+| `cad.ops.execute` | 支持 LINE、CIRCLE、CHPROP、MOVE、ERASE、ZOOM_EXTENTS、RADIUS、LAYLOCK、LAYUNLOCK、LAYON、LAYOFF。编辑结果提供 `status`、`changed_count` 和可能创建的 `entity` |
 | `@cad.command("名称")` | 插件加载期间注册零参数同步函数，命令名使用英文字母、数字或下划线，以字母开头，函数返回 None |
+
+## 修改未保存的几何与图层
+
+```python
+import cad
+
+doc = cad.context.active_document
+with doc.transaction("调整定位孔"):
+    layer = doc.layers.ensure("定位孔")
+    if layer.locked or not layer.visible:
+        raise ValueError("请检查定位孔图层的锁定或显隐状态")
+    hole = cad.draw.circle((40, 20), 4, layer=layer.name)
+    hole.center = (45, 20)
+    hole.radius = 5
+    axis = cad.draw.line((0, 20), (100, 20))
+    axis.end = (110, 20)
+    layer.locked = True
+
+cad.ops.execute("ZOOM_EXTENTS")
+```
+
+- 圆心和端点接收二维坐标或 Z 为零的三维坐标。不能用写属性绕过锁层、厚度、高程和法向检查。写入后可立即读回，句柄保持不变。
+- `cad.ops.execute("RADIUS", entities=circles, radius=6)` 按句柄去重，批量提交一次。省略 `entities` 使用入口选集，显式传空列表时零修改。列表包含非圆会拒绝整批，示例脚本提前筛出圆。数值以图纸单位计。
+- `cad.ops.execute("LAYOFF", layer="定位孔")` 隐藏图层，`LAYON` 显示，`LAYLOCK` 锁定，`LAYUNLOCK` 解锁。隐藏与冻结都会令 `visible` 为假，首版无法解冻。图层代理与实体代理一样，命令结束即失效。
+- 此次扩展同步更新了宿主与解释器之间的内部接口。请将宿主、`cad_python.dll`、`python/cad` 一并构建，旧版插件清单 `api_version` 仍为 1。
 
 ## 命令和权限边界
 
 - 第一次实际写入才开启数据库事务。`doc.transaction` 参与外层命令，内层没有独立保存点。脚本异常、原生编辑失败和受保护的失败标记会阻止整批提交。回滚只涉及图形数据库。外部文件、网络操作及 Python 模块全局状态不会自动恢复。
 - 插件入口在注册阶段没有当前文档。只在入口完整执行成功后发布新命令。清单必须包含 `id`、`name`、`version`、整数 `api_version` 1 及位于插件目录内的 `entry`。重复命令、重复 ID、保留名称和越界入口会被拒绝。
 - Python 使用隔离初始化、关闭 site 自动导入，当前工作目录不会自动成为模块搜索路径。运行时拥有当前用户的权限，不能作为安全沙箱。脚本在 UI 线程同步运行，耗时脚本会阻塞窗口。只加载本机可信内容。
-- 当前没有脚本侧文档打开、关闭、覆盖保存、交互取点、异步任务或递归调度。脚本侧不允许 UNDO 和 REDO。原生界面负责文档切换和另存新副本。
+- 当前没有脚本侧文档打开、关闭、覆盖保存、交互取点、异步任务或递归调度。脚本侧不允许 UNDO 和 REDO。原生界面负责文档切换、保存、另存为和保存副本。
 - 运行时 DLL 和 C++ 工作区必须来自同一次构建。解释器侧只持有本次回调和短期代理，不依赖 ODA 官方 Python 封装。

@@ -1,6 +1,6 @@
 # PythonOda
 
-基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt Widgets 构建工作区，按需加载 CPython 和 pybind11。当前是本机技术评估版本。原图保持共享只读，只允许写入不存在的新 DWG 副本。不要用它覆盖生产图纸或打包分发试用组件。
+基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt Widgets 构建工作区，按需加载 CPython 和 pybind11。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
 
 ## 在已配置的开发机上运行
 
@@ -21,7 +21,11 @@
 | 直线、圆 | 依次选取两点，Esc 或右键取消。命令栏可精确输入 `LINE 0,0 120,0`、`CIRCLE 60,30 12` |
 | 图层和属性 | `LAYER 轮廓` 新建绘制目标层，`CHPROP 轮廓` 批量改层。右侧列表指定后续绘制目标，不改变图纸中已有的 CLAYER |
 | 编辑 | `MOVE 10,-5` 和 `ERASE` 对选择集执行一次批量操作。`UNDO`、`REDO` 管理编辑历史。`ZOOM_EXTENTS` 显示全图 |
-| 保存副本 | 同卷暂存，独立数据库重开，按句柄核对已采集属性，目标文件已存在时拒绝覆盖。支持范围见 [验收记录](docs/01_本机评估记录.md) |
+| 保存与另存 | Ctrl+S 保存，Ctrl+Shift+S 另存为，保存副本保持工作路径与修改状态。工作图限本会话另存产生的本地固定 NTFS 文件，关闭再打开后按外部原件保护 |
+| 恢复 | 每 5 分钟为发生变化的未保存图纸建立恢复副本，每张保留两版。文件菜单支持手动创建和检查恢复图 |
+| 精确绘制 | F9 开关端点与圆心捕捉。输入 `LINE` 或 `CIRCLE`，可混合点击、输入坐标和输入半径。命令栏 ↑ ↓ 翻阅历史 |
+| 图层与属性 | 图层列表支持查找、锁定、解锁、隐藏和显示。选中单个对象后双击绿色属性值，在命令栏编辑并回车。选中多个圆可输入 `RADIUS 6` |
+| 工作区 | 最多记录 10 个最近打开的 DWG，同一路径切回已有标签。退出时记住布局与捕捉开关。视图菜单可重置布局 |
 
 ## 从源码构建
 
@@ -52,7 +56,9 @@ $preset = 'vs2022-x64-oda-python-release'
 | [构建入口](coding/CMakeLists.txt) 和 [包工具](package_tools) | 沿用 ZhFramework 的 vcpkg 子模块、清单基线和 `x64-windows-md-zh`。原工程业务代码未移入 |
 | [ODA 登记](package_tools/zhpkg/README.md) | 原地登记、运行库校验、配置隔离 |
 | [运行时](coding/oda/src/runtime.cpp)、[文档](coding/oda/src/drawing.cpp)、[编辑](coding/oda/src/editing.cpp) | 初始化、数据库所有权、读写与事务撤销 |
-| [核心](coding/core) 和 [文件保护](coding/storage) | 空间几何、快照差异、原件保护、新副本发布 |
+| [核心](coding/core) 和 [文件保护](coding/storage) | 空间几何、快照差异、原件保护、基线与备份 |
+| [工作图和设置](coding/app/workspace_files.cpp)、[恢复目录](coding/app/recovery.cpp) | 工作路径、保存点、正常关闭和异常退出 |
+| [捕捉](coding/app/snap_index.cpp) | 逻辑像素索引、端点和圆心 |
 | [视口](coding/oda/src/viewport.cpp) 和 [画布](coding/app/canvas.cpp) | ODA WinBitmap、投影、平移缩放、拾取与预览 |
 | [会话](coding/commands/src/session.cpp) 和 [主窗口](coding/app/workspace.cpp) | 文档级选择、精确输入、命令、交互、关闭确认 |
 | [脚本调度](coding/app/script_controller.cpp)、[绑定](coding/python/engine.cpp)、[Python 包](python/cad) | 解释器、GIL、短期对象代理、注册和失败处理 |
