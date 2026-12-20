@@ -4,10 +4,11 @@
 
 ## 按工作场景选择案例
 
-[插件与脚本案例手册](../docs/08_Python插件与脚本案例.md) 收录 11 个脚本和 7 个插件的操作步骤、参数说明和实际出图。加载清单后，插件命令在底部 CAD 命令栏运行。`.py` 文件用 **Ctrl+Shift+R** 运行。
+[插件与脚本案例手册](../docs/08_Python插件与脚本案例.md) 收录 12 个脚本和 7 个插件的操作步骤与参数说明。加载清单后，插件命令在底部 CAD 命令栏运行。`.py` 文件用 **Ctrl+Shift+R** 运行。
 
 | 工作场景 | 入口 | 结果 |
 | --- | --- | --- |
+| 实体建模 | [mounting_plate_3d.py](examples/mounting_plate_3d.py) | 拉伸轮廓、四次差集切孔、切换等轴测，见[三维接口说明](../docs/10_三维实体建模与Python接口.md) |
 | 助手复核 | [assistant_holes.py](examples/assistant_holes.py) → Ctrl+Shift+I → 设置 → 知识库与规则 → EX-FLANGE-08 | 本地预览，确认后修正两个孔和原表三格，一次撤销 |
 | 法兰孔系 | [FLANGE](plugins/flange/plugin.json) → [CENTERMARKS、HOLETABLE](plugins/hole_tools/plugin.json) | 框选默认法兰，后两条命令分别填孔径 14，得到 8 组十字和 8 行孔位 |
 | 机械出图 | [stepped_shaft.py](examples/stepped_shaft.py) → [sheet_frame.py](examples/sheet_frame.py) | 五段阶梯轴、左端视图、尺寸、A3 横向图框和标题栏 |
@@ -120,7 +121,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 - 圆心和端点接收二维坐标或 Z 为零的三维坐标。不能用写属性绕过锁层、厚度、高程和法向检查。写入后可立即读回，句柄保持不变。
 - `cad.ops.execute("RADIUS", entities=circles, radius=6)` 按句柄去重，批量提交一次。省略 `entities` 使用入口选集，显式传空列表时零修改。列表包含非圆会拒绝整批，示例脚本提前筛出圆。数值以图纸单位计。
 - `cad.ops.execute("LAYOFF", layer="定位孔")` 隐藏图层，`LAYON` 显示，`LAYLOCK` 锁定，`LAYUNLOCK` 解锁。隐藏与冻结都会令 `visible` 为假，首版无法解冻。脚本文件和插件命令结束后，图层与实体代理失效。在同一图纸的控制台里，可在后续输入中复用仍然有效的对象。
-- 构建 `Agent-ODA` 目标会自动生成同版本的 `cad_python.dll` 并复制 `python/cad`。内部引擎入口已更新为 `createCadPythonV5`，插件清单 `api_version` 仍为 1。
+- 构建 `Agent-ODA` 目标会自动生成同版本的 `cad_python.dll` 并复制 `python/cad`。内部引擎入口已更新为 `createCadPythonV7`，插件清单 `api_version` 仍为 1。
 
 ## 命令和权限边界
 

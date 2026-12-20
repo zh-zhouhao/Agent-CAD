@@ -84,6 +84,6 @@ cad.ops.execute("ZOOM_EXTENTS")
 - 模板仍只提取 **插入点 X、插入点 Y、长度（W）、高度（H）**。脚本字段保持 `insert_x`、`insert_y`、`length`、`height`。有轮廓时标注线位置和说明文字不改变尺寸范围，圆半径和字高固定。普通文字内容是常量，例如录下的“W120”不会随 W 自动改写。
 - 支持回放文字、新建尺寸、镜像、阵列和块创建及插入。创建块要从绘制块成员开始录制，重放时不能与已有块同名。仅录制插入时目标图需已有对应定义。使用块、镜像、旋转、环形阵列或弧段时只提供插入点平移。
 - 延伸和圆角回放采用实际修改的直线端点和新建圆弧，不在另一张图上重新求交。块重命名与删除、偏移、修剪等无法安全转写的步骤会阻止导出，应撤销该步或分段录制。
-- C++ 几何计划由 `coding/commands/src/drafting.cpp` 生成，原生对象在 `coding/oda/src/annotations.cpp` 和 `editing.cpp` 写入。宿主、Python 和调试进程统一使用同一套事务及图层检查。调试协议版本 2，内部 Python 引擎入口 `createCadPythonV5`，插件清单版本仍为 1。
+- C++ 几何计划由 `coding/commands/src/drafting.cpp` 生成，原生对象在 `coding/oda/src/annotations.cpp` 和 `editing.cpp` 写入。宿主、Python 和调试进程统一使用同一套事务及图层检查。调试协议版本 6，内部 Python 引擎入口 `createCadPythonV7`，插件清单版本仍为 1。
 - SDK 登记新增 `TD_DynBlocks`、`RecomputeDimBlock` 和 `TD_FtFontEngine`。在其他开发机按 zhpkg 登记脚本重新登记对应版本，并一起构建宿主、工作进程、Python 模块和包。试用包仅用于获准的本机评估。
 - 已验证安装板新建、DWG 写入与重新打开，中文文字、模型参照、标注几何和图层的快照比较，脚本异常回滚、一次撤销与重做，普通及 150% 缩放的界面操作。快照不覆盖所有 DWG 属性及块内部内容，尚需使用业务图纸和目标 CAD 交叉验收。

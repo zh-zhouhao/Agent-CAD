@@ -1,8 +1,9 @@
-# ![Agent-ODA · 可编程的二维 DWG 制图平台](docs/assets/readme/agent-oda.png)
+# ![Agent-ODA · 可编程的 DWG 二维制图与三维建模平台](docs/assets/readme/agent-oda.png)
 
 <p align="center">
   <a href="#quickstart"><strong>快速上手</strong></a> ·
   <a href="#build"><strong>源码构建</strong></a> ·
+  <a href="#modeling">三维建模</a> ·
   <a href="#python">Python 控制台</a> ·
   <a href="#recorder">绘图录制</a> ·
   <a href="#assistant">AI 助手</a> ·
@@ -19,13 +20,15 @@
 > [!IMPORTANT]
 > **仓库不含 ODA Drawings C++ SDK。** 构建完整 CAD 需要自行从 [ODA 官方网站](https://www.opendesign.com/products/drawings) 获取开发包并完成授权，也可[申请官方试用](https://www.opendesign.com/free-trial)。构建还依赖两个 Git 子模块，请先核对[访问条件](#dependencies)。
 >
-> 当前版本面向技术评估，聚焦二维模型空间，暂未提供生产安装包。建议先用仓库样例或图纸副本验证自己的工作流程。
+> 当前版本面向技术评估，包含二维制图与三维实体建模技术预览，暂未提供生产安装包。三维运算取决于本机 ODA 建模模块及许可。建议先用仓库样例或图纸副本验证自己的工作流程。
 
 ## 功能概览
 
 | 工作场景 | 可用功能 |
 | --- | --- |
 | 二维绘图 | 直线、多段线、矩形、圆、三点圆弧，支持精确坐标、正交约束和对象捕捉 |
+| 三维建模 | 长方体、圆柱、球体、轮廓拉伸，并集、差集与交集，实体干涉检查，空间移动、复制和绕任意轴旋转 |
+| 空间浏览 | 方向立方体、七种标准视图、鼠标环绕、线框与消隐，查看包围盒和可用的体积数据 |
 | 图形编辑 | 移动、复制、旋转、镜像、偏移、修剪、延伸、圆角、矩形阵列与环形阵列 |
 | 工程表达 | 单行文字，水平、垂直、对齐、半径和直径标注，块定义、插入与参照管理 |
 | 图纸管理 | 多文档标签、独立选集和撤销历史，可停靠的图层、属性与命令面板，DWG 另存、备份与恢复 |
@@ -49,6 +52,22 @@
 
 插件只在本次进程中启用。管理器支持查看名称、版本、路径和状态，也可以停用或重新启用插件。
 
+<a name="modeling"></a>
+
+### 从一块板到四个通孔
+
+新建空白图，按 **Ctrl+Shift+R** 运行 [mounting_plate_3d.py](python/examples/mounting_plate_3d.py)。脚本把矩形拉伸为 120 × 80 × 10 的板，用四根圆柱做差集，留下一个带四个 Ø8 通孔的 `3DSOLID`。按 **Ctrl+Z** 可撤销整次建模。
+
+也可以在 **三维** 菜单打开参数窗口，或在 CAD 命令栏逐行输入下面的命令。在这个例子里，板绕 X 轴立起，最后一条命令将视角切到等轴测。
+
+```text
+BOX 0,0,0 120 80 10
+ROTATE3D 0,0,0 1,0,0 90
+VISO
+```
+
+按住 **Shift + 中键** 拖动环绕观察，点击右上角方向立方体切换视角。输入 `HIDE` 消隐，`WIREFRAME` 恢复线框，`VTOP` 回到俯视。[查看三维建模、Python 接口与验收方法](docs/10_三维实体建模与Python接口.md)
+
 ### 换一张图试试
 
 | 机械制图 | 建筑与室内 |
@@ -56,7 +75,7 @@
 | ![五段阶梯轴的主视图、端视图与 A3 横向图框](docs/assets/example-shaft.png) | ![办公平面中的工位、会议桌椅与家具编号](docs/assets/example-tagged.png) |
 | 先运行 [阶梯轴](python/examples/stepped_shaft.py)，再叠加 [A3 图框与标题栏](python/examples/sheet_frame.py) | 运行 [办公平面](python/examples/office_plan.py)，加载 [块工具](python/plugins/block_tools/plugin.json) 后框选家具，用 `BLOCKTAG` 编号 |
 
-仓库提供 [11 个脚本](python/examples) 和 [7 个插件](python/plugins)，插件共包含 9 条示例命令。按 **Ctrl+Shift+R** 运行脚本文件，插件则通过清单加载。更多案例包括[带标注的安装板](python/examples/dimensioned_plate.py)、[柱网](python/plugins/column_grid/plugin.json)与[重复图元检查](python/examples/check_geometry.py)。
+仓库提供 [12 个脚本](python/examples) 和 [7 个插件](python/plugins)，插件共包含 9 条示例命令。按 **Ctrl+Shift+R** 运行脚本文件，插件则通过清单加载。更多案例包括[带标注的安装板](python/examples/dimensioned_plate.py)、[柱网](python/plugins/column_grid/plugin.json)与[重复图元检查](python/examples/check_geometry.py)。
 
 <details>
 <summary><strong>工作区快捷键与选择方式</strong></summary>
@@ -300,6 +319,7 @@ if ($LASTEXITCODE -ne 0) { throw $record.error }
 | 主题 | 进一步阅读 |
 | --- | --- |
 | 桌面使用 | [文件保存与恢复](docs/02_宿主操作与验证记录.md) · [工作区布局](docs/03_工程工作区操作与界面架构.md) |
+| 三维建模 | [建模命令、视图与 Python 接口](docs/10_三维实体建模与Python接口.md) · [四孔安装板](python/examples/mounting_plate_3d.py) |
 | 工程绘图 | [几何与编辑](docs/04_二维绘图编辑与Python接口.md) · [标注、块与阵列](docs/07_二维工程制图与Python接口.md) |
 | Python 开发 | [交互控制台](docs/05_Python交互控制台.md) · [绘图录制与模板](docs/06_绘图录制与Python模板.md) · [插件与脚本案例](docs/08_Python插件与脚本案例.md) |
 | 智能辅助 | [助手与网关](docs/09_CAD内置AI助手与知识库.md) · [知识库维护](knowledge/README.md) |

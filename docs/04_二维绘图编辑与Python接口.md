@@ -111,7 +111,7 @@ do("ZOOM_EXTENTS")
 - 限于模型空间的正 Z 法向、零高程、无厚度二维几何。多段线仅支持无宽度、无凸度的直线段。块内子实体、样条曲线、曲面和三维实体不参与本批编辑。脚本侧保持同步，选择集在脚本入口获取，对象代理在命令结束后失效。
 - `coding/app/drawing/canvas.cpp` 管理逐点输入、视口拾取、确认和取消。`coding/core/src/snap_index.cpp` 提供桌面和 Python 共用的世界坐标捕捉。界面预览与实际偏移、修剪都使用 `coding/oda/src/curve_operations.cpp` 的计算。预览不写数据库，确认时重新验证。
 - `coding/commands/src/session.cpp` 管理选集与撤销。脚本经 `coding/python/engine.cpp`、`coding/app/scripting/script_controller.cpp` 调用同一会话。脚本失败时整组数据库编辑回滚，外部文件操作不在回滚范围内。
-- 试用包需要 `OdCurveFunctions` 与 `ExEntityIntersection` 模块。换环境时按 `package_tools/zhpkg/README.md` 登记。引擎入口为 `createCadPythonV5`，宿主、DLL 和 cad 包应一起构建更新。插件清单版本仍为 1。
+- 试用包需要 `OdCurveFunctions` 与 `ExEntityIntersection` 模块。换环境时按 `package_tools/zhpkg/README.md` 登记。引擎入口为 `createCadPythonV7`，宿主、DLL 和 cad 包应一起构建更新。插件清单版本仍为 1。
 - 通过 `build_tools/cmake_configure.bat`、`cmake_build.bat`、`cmake_test.bat` 依次配置、构建和验证默认 ODA Release。验收覆盖世界坐标捕捉、真实 DWG 读写、Qt 鼠标和键盘交互、150% 缩放、嵌入式 Python、撤销重做及失败回滚。
 
 ## 7　本机验收记录

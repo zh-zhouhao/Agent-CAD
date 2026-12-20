@@ -110,6 +110,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 
 | 场景 | 脚本或清单 | 值得看的接口 |
 | --- | --- | --- |
+| 三维四孔板 | [mounting_plate_3d.py](../python/examples/mounting_plate_3d.py) | `cad.draw.extrude`、`cad.draw.cylinder`、`SUBTRACT` 和 `VISO`，见[建模与验收](10_三维实体建模与Python接口.md) |
 | 孔位检查与修正 | [assistant_holes.py](../python/examples/assistant_holes.py) | 空白图运行，按 Ctrl+Shift+I 打开[助手](../docs/09_CAD内置AI助手与知识库.md)，选择 EX-FLANGE-08，预览或确认修正两孔并更新旧表 |
 | 打印图纸信息 | [inspect_current.py](../python/examples/inspect_current.py) | `doc.layers`、`doc.model_space`、`cad.context.selection` |
 | 圆批量归层或改半径 | [MOVE_HOLES](../python/plugins/holes/plugin.json)、[resize_holes.py](../python/examples/resize_holes.py) | `CHPROP`、`RADIUS`、批量操作和撤销 |
