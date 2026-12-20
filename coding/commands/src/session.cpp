@@ -70,7 +70,7 @@ std::vector<Handle> Session::apply(const std::vector<oda::Edit> &batch)
         return {};
     auto handles = drawing_->apply(batch);
     if (!running_)
-        ++revision_;
+        recordEdit();
     refresh();
     return handles;
 }
@@ -85,7 +85,7 @@ void Session::runCommand(const std::function<void()> &body)
     try
     {
         if (drawing_->atomic(body))
-            ++revision_;
+            recordEdit();
         running_ = false;
     }
     catch (...)
@@ -96,6 +96,30 @@ void Session::runCommand(const std::function<void()> &body)
         refresh();
         throw;
     }
+}
+
+void Session::recordEdit()
+{
+    history_.resize(cursor_ + 1);
+    history_.push_back(++latest_);
+    ++cursor_;
+}
+
+void Session::saveAs(const std::filesystem::path &path)
+{
+    drawing_->saveAs(path);
+    saved_ = revision();
+}
+
+std::filesystem::path Session::save()
+{
+    if (running_ || !drawing_->hasWorkingFile())
+        throw std::logic_error("请结束命令并另存为新的工作图");
+    if (!modified())
+        return {};
+    auto backup = drawing_->save();
+    saved_ = revision();
+    return backup;
 }
 
 void Session::saveCopy(const std::filesystem::path &path) const
@@ -153,16 +177,16 @@ void Session::execute(const QString &command)
     }
     else if (op == "UNDO" && parts.size() == 1)
     {
-        if (!revision_ || !drawing_->undo())
+        if (!cursor_ || !drawing_->undo())
             throw std::logic_error("没有可撤销的操作");
-        --revision_;
+        --cursor_;
         refresh();
     }
     else if (op == "REDO" && parts.size() == 1)
     {
-        if (!drawing_->redo())
+        if (cursor_ + 1 >= history_.size() || !drawing_->redo())
             throw std::logic_error("没有可重做的操作");
-        ++revision_;
+        ++cursor_;
         refresh();
     }
     else

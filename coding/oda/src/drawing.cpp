@@ -7,6 +7,7 @@
 #include <DbLine.h>
 #include <DbObjectIterator.h>
 #include <QDir>
+#include <QFileInfo>
 #include <pythonoda/storage/publish_copy.h>
 
 namespace pythonoda::oda
@@ -130,28 +131,65 @@ ModelSnapshot Drawing::snapshot() const
     return detail::invokeSdk([&] { return inspect(impl_->db); });
 }
 
+std::filesystem::path Drawing::path() const
+{
+    return (impl_->source ? impl_->source->path() : impl_->workingPath).toStdWString();
+}
+
+bool Drawing::hasWorkingFile() const
+{
+    return !impl_->workingPath.isEmpty();
+}
+
+void Drawing::saveAs(const std::filesystem::path &path)
+{
+    publish(path, Output::SaveAs);
+}
+
+std::filesystem::path Drawing::save()
+{
+    if (!hasWorkingFile())
+        throw std::logic_error("请先另存为新的工作图");
+    return publish(path(), Output::Save);
+}
+
 void Drawing::saveCopy(const std::filesystem::path &path) const
+{
+    publish(path, Output::Copy);
+}
+
+std::filesystem::path Drawing::publish(const std::filesystem::path &path, Output mode) const
 {
     impl_->check();
     if (impl_->grouping)
         throw std::logic_error("Cannot export a command in progress");
     const auto expected = snapshot();
-    detail::invokeSdk(
-        [&]
+    const auto destination = QFileInfo(QString::fromStdWString(path.native())).absoluteFilePath();
+    return detail::invokeSdk(
+        [&]() -> std::filesystem::path
         {
-            storage::publishNewDrawing(
-                QString::fromStdWString(path.native()),
-                [&](const QString &temp) { impl_->db->writeFile(nativePath(temp), OdDb::kDwg, impl_->version); },
-                [&](const QString &temp)
-                {
-                    // 单独解析暂存文件，不能从活动数据库读取来“验证”刚写入的结果。
-                    auto reopened = readDatabase(*impl_->runtime, temp);
-                    if (reopened->originalFileVersion() != impl_->version)
-                        throw std::runtime_error("DWG version mismatch");
-                    const auto difference = firstDifference(expected, inspect(reopened));
-                    if (!difference.empty())
-                        throw std::runtime_error(difference);
-                });
+            auto write = [&](const QString &temp) { impl_->db->writeFile(nativePath(temp), OdDb::kDwg, impl_->version); };
+            auto verify = [&](const QString &temp)
+            {
+                // 单独解析暂存文件，不能从活动数据库读取来“验证”刚写入的结果。
+                auto reopened = readDatabase(*impl_->runtime, temp);
+                if (reopened->originalFileVersion() != impl_->version)
+                    throw std::runtime_error("DWG version mismatch");
+                const auto difference = firstDifference(expected, inspect(reopened));
+                if (!difference.empty())
+                    throw std::runtime_error(difference);
+            };
+            if (mode == Output::Copy)
+            {
+                storage::publishNewDrawing(destination, write, verify);
+                return {};
+            }
+            auto published = storage::publishWorkingDrawing(destination, write, verify, mode == Output::Save ? &impl_->baseline : nullptr);
+            // 成功后再切换基线。继续使用同一数据库，避免丢掉视口、选择和撤销历史。
+            impl_->workingPath = destination;
+            impl_->baseline = std::move(published.baseline);
+            impl_->source.reset();
+            return published.backup.toStdWString();
         });
 }
 } // namespace pythonoda::oda

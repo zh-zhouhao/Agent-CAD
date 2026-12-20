@@ -61,9 +61,21 @@ public:
     bool atomic(const std::function<void()> &body);
     bool undo();
     bool redo();
+    // 只有本会话另存出来的工作图允许继续保存。外部打开的原件始终走新路径。
+    std::filesystem::path path() const;
+    bool hasWorkingFile() const;
+    void saveAs(const std::filesystem::path &path);
+    std::filesystem::path save();
     void saveCopy(const std::filesystem::path &path) const;
 
 private:
+    enum class Output
+    {
+        Copy,
+        SaveAs,
+        Save
+    };
+    std::filesystem::path publish(const std::filesystem::path &path, Output mode) const;
     friend class Viewport;
     struct Impl;
     explicit Drawing(std::unique_ptr<Impl> impl);

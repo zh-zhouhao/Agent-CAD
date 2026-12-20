@@ -34,7 +34,7 @@ public:
 
     bool modified() const
     {
-        return revision_ != 0;
+        return history_[cursor_] != saved_;
     }
 
     void chooseLayer(const std::wstring &name);
@@ -42,15 +42,33 @@ public:
     void execute(const QString &command);
     void runCommand(const std::function<void()> &body);
     std::vector<Handle> apply(const std::vector<oda::Edit> &batch);
+
+    bool busy() const
+    {
+        return running_;
+    }
+
+    std::size_t revision() const
+    {
+        return history_[cursor_];
+    }
+
+    void saveAs(const std::filesystem::path &path);
+    std::filesystem::path save();
     void saveCopy(const std::filesystem::path &path) const;
 
 private:
+    void recordEdit();
     void refresh();
     std::unique_ptr<oda::Drawing> drawing_;
     ModelSnapshot model_;
     std::set<Handle> selection_;
     std::wstring layer_;
     bool running_ = false;
-    std::size_t revision_ = 0;
+    // 相同撤销深度可能是不同分支。每次提交分配新编号，只有真正回到保存点才清除星标。
+    std::vector<std::size_t> history_{0};
+    std::size_t cursor_ = 0;
+    std::size_t latest_ = 0;
+    std::size_t saved_ = 0;
 };
 } // namespace pythonoda

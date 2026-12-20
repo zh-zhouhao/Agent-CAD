@@ -109,4 +109,52 @@ TEST(CommandSession, NestedWritesAreVisibleAndARejectedCommandCannotCommit)
     EXPECT_EQ(firstDifference(before, s.model()), "");
     EXPECT_FALSE(s.modified());
 }
+
+TEST(CommandSession, SavePointTracksBranchesAndBackupsAcrossRealDwgWrites)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    const auto path = dir.filePath("零件.dwg").toStdWString();
+    s.execute("LINE 0,0 5,5");
+    const auto first = s.model();
+    s.saveAs(path);
+    EXPECT_FALSE(s.modified());
+    EXPECT_EQ(s.drawing().path(), std::filesystem::path(path));
+    s.execute("CIRCLE 2,2 2");
+    const auto second = s.model();
+    auto backup = s.save();
+    EXPECT_FALSE(s.modified());
+    EXPECT_TRUE(s.save().empty());
+    EXPECT_EQ(firstDifference(first, oda::Drawing::open(runtime, backup)->snapshot()), "");
+    EXPECT_EQ(firstDifference(second, oda::Drawing::open(runtime, path)->snapshot()), "");
+    s.execute("UNDO");
+    EXPECT_TRUE(s.modified());
+    EXPECT_EQ(firstDifference(first, s.model()), "");
+    s.execute("REDO");
+    EXPECT_FALSE(s.modified());
+    s.execute("UNDO");
+    s.execute("CIRCLE 1,1 3");
+    EXPECT_TRUE(s.modified());
+    EXPECT_THROW(s.execute("REDO"), std::logic_error);
+    EXPECT_THROW(s.saveAs(path), std::runtime_error);
+    EXPECT_TRUE(s.modified());
+    {
+        Session reader(oda::Drawing::open(runtime, path));
+        EXPECT_FALSE(reader.drawing().hasWorkingFile());
+        reader.execute("CIRCLE 0,0 3");
+        EXPECT_THROW(reader.save(), std::logic_error);
+        EXPECT_THROW(s.save(), std::runtime_error);
+        EXPECT_TRUE(s.modified());
+        EXPECT_EQ(firstDifference(second, oda::Drawing::open(runtime, path)->snapshot()), "");
+        reader.saveAs(dir.filePath("用户工作图.dwg").toStdWString());
+        EXPECT_FALSE(reader.modified());
+    }
+    EXPECT_FALSE(s.save().empty());
+    EXPECT_FALSE(s.modified());
+    EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, path)->snapshot()), "");
+    EXPECT_THROW(s.runCommand([&] { s.saveAs(dir.filePath("半成品.dwg").toStdWString()); }), std::logic_error);
+    EXPECT_FALSE(QFile::exists(dir.filePath("半成品.dwg")));
+}
 } // namespace pythonoda
