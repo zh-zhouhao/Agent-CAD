@@ -14,7 +14,7 @@ namespace
 void requireResult(OdResult result)
 {
     if (result == eNotImplementedYet || result == eNotApplicable)
-        throw std::runtime_error("当前 ODA 建模器不支持此操作，请检查 Spatial 模块和授权");
+        throw std::runtime_error("当前 ODA 建模器不支持此操作，请检查 ODA 实体建模模块和授权");
     if (result != eOk)
         throw OdError(result);
 }

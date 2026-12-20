@@ -32,6 +32,21 @@ $modules = @(
     "$bin/OdCurveFunctions_$($version)_16.tx"
     "$bin/ExEntityIntersection_$($version)_16.tx"
     "$bin/WinBitmap_$($version)_16.txv"
+
+    # 各发行包的建模、消隐组件不完全相同，只登记随当前版本安装的文件。
+    foreach ($component in 'ModelerGeometry','OdBrepModeler','TD_BrepRenderer','TD_Br',
+             'TD_BrepBuilder','TD_BrepBuilderFiller','TD_AcisBuilder','TD_SpatialIndex','OdHlrAlgoBrep') {
+        $suffix = if ($component -eq 'ModelerGeometry') { 'tx' } else { 'dll' }
+        $file = "$bin/$($component)_$($version)_16.$suffix"
+        if (Test-Path -LiteralPath (Join-Path $SdkRoot $file) -PathType Leaf) { $file }
+    }
+    # 部分试用包只有 SpaModeler 入口，缺少配套的 ACIS 运行库。不能仅凭入口启用它。
+    $spatial = "$bin/SpaModeler_$($version)_16.tx"
+    if ((Test-Path -LiteralPath (Join-Path $SdkRoot $spatial) -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $SdkRoot "$bin/SpaACIS.dll") -PathType Leaf)) {
+        $spatial
+        "$bin/SpaACIS.dll"
+    }
 )
 
 $names = 'ExamplesCommon','DrawingsExamplesCommon','Key','Alloc','Db','Root','DbRoot','DbCore','Ge','Gi','Gs','DbEntities','DynBlocks'

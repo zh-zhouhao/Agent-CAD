@@ -38,6 +38,17 @@ target_include_directories(oda_adapter PUBLIC include)
 target_link_libraries(oda_adapter PUBLIC Agent-ODA::Core Qt5::Gui PRIVATE ODA::Drawings Agent-ODA::Storage)
 set_target_properties(oda_adapter PROPERTIES FOLDER "Agent-ODA/SDK")
 
+# 只在同一个已校验的包中同时登记 Spatial 入口和依赖时才优先启用 Spatial。
+get_target_property(oda_runtime_files ODA::Drawings ODA_RUNTIME_FILES)
+set(spatial_modules "${oda_runtime_files}")
+list(FILTER spatial_modules INCLUDE REGEX "/SpaModeler(_[0-9.]+_[0-9]+)?[.]tx$")
+if(spatial_modules AND oda_runtime_files MATCHES "/SpaACIS[.]dll(;|$)")
+    target_compile_definitions(oda_adapter PRIVATE AGENT_ODA_HAS_SPATIAL=1)
+    message(STATUS "ODA modeler preference: Spatial, fallback ModelerGeometry")
+else()
+    message(STATUS "ODA modeler preference: ModelerGeometry")
+endif()
+
 # 仅由桌面调试构建显式请求。正式宿主仍直接链接同一个 oda_adapter。
 if(CMAKE_CONFIGURATION_TYPES STREQUAL "Release")
     add_executable(oda_worker EXCLUDE_FROM_ALL process/worker.cpp process/protocol.h)
