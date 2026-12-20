@@ -1,0 +1,119 @@
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <gtest/gtest.h>
+#include <pythonoda/oda/viewport.h>
+#include <pythonoda/storage/drawing_source.h>
+#include <pythonoda/storage/publish_copy.h>
+
+namespace pythonoda::oda
+{
+namespace
+{
+TEST(OcctProject, ExchangesThroughHolesAndDistinctBodiesWithoutChangingProject)
+{
+    QTemporaryDir dir;
+    Runtime runtime;
+    auto doc = Drawing::create(runtime);
+    const auto ids = doc->apply({AddSolid{Box{{}, 120, 80, 10}, L"0"}, AddSolid{Cylinder{{12, 12, -1}, 4, 12}, L"0"},
+                                 AddSolid{Sphere{{150, 0, 0}, 5}, L"0"}, AddText{{{2, 3}, L"只在工程中", 3}, L"0"}});
+    doc->apply({CombineSolids{ids[0], ids[1], BooleanKind::Subtract}});
+    auto saved = doc->snapshot();
+    const auto path = dir.filePath("中文 板.agcad").toStdWString();
+    doc->saveAs(path);
+    const auto step = dir.filePath("实体 交换.stp").toStdWString();
+    EXPECT_THROW(doc->saveAs(step), std::invalid_argument);
+    doc->saveCopy(step);
+    EXPECT_THROW(doc->saveCopy(step), storage::PublishError);
+    EXPECT_EQ(doc->path(), std::filesystem::path(path));
+    EXPECT_EQ(firstDifference(saved, doc->snapshot()), "");
+    auto copy = Drawing::open(runtime, step);
+    EXPECT_FALSE(copy->hasWorkingFile());
+    auto m = copy->snapshot();
+    ASSERT_EQ(m.entities.size(), 2u);
+    Handle plate = 0;
+    for (const auto &[id, e] : m.entities)
+    {
+        auto v = *std::get<SolidInfo>(e.geometry).volume;
+        if (v > 1000)
+        {
+            plate = id;
+            EXPECT_NEAR(v, 96000 - 160 * pi, 1e-4);
+        }
+        else
+            EXPECT_NEAR(v, 500 * pi / 3, 1e-4);
+    }
+    ASSERT_TRUE(plate);
+    const auto probes = copy->apply({AddSolid{Cylinder{{12, 12, -1}, 3.99, 12}, L"0"}, AddSolid{Cylinder{{60, 40, -1}, 3.99, 12}, L"0"}});
+    EXPECT_FALSE(copy->interferes(plate, probes[0]));
+    EXPECT_TRUE(copy->interferes(plate, probes[1]));
+    auto again = Drawing::open(runtime, path);
+    EXPECT_EQ(firstDifference(saved, again->snapshot()), "");
+}
+
+TEST(OcctProject, RefusesWrongExtensionDamagedAndTruncatedFiles)
+{
+    QTemporaryDir dir;
+    Runtime runtime;
+    auto d = Drawing::create(runtime);
+    d->apply({AddLine{{{0, 0}, {3, 4}}, L"0"}});
+    EXPECT_THROW(d->saveAs(dir.filePath("误用.dwg").toStdWString()), storage::PublishError);
+    EXPECT_THROW(d->saveCopy(dir.filePath("仅二维.step").toStdWString()), std::invalid_argument);
+    EXPECT_TRUE(QDir(dir.path()).entryList(QDir::Files).empty());
+    const auto file = dir.filePath("手柄.agcad");
+    d->saveCopy(file.toStdWString());
+    QFile f(file);
+    ASSERT_TRUE(f.open(QIODevice::ReadWrite));
+    ASSERT_TRUE(f.seek(45));
+    ASSERT_EQ(f.write("!"), 1);
+    f.close();
+    EXPECT_THROW(Drawing::open(runtime, file.toStdWString()), std::runtime_error);
+    ASSERT_TRUE(f.open(QIODevice::ReadWrite));
+    ASSERT_TRUE(f.resize(37));
+    f.close();
+    EXPECT_THROW(Drawing::open(runtime, file.toStdWString()), std::runtime_error);
+}
+
+TEST(OcctProject, HiddenLineAndBlockGeometrySurviveReload)
+{
+    QTemporaryDir dir;
+    Runtime runtime;
+    auto doc = Drawing::create(runtime);
+    auto line = doc->apply({AddLine{{{1, 1}, {20, 1}}, L"0"}}).front();
+    doc->apply({DefineBlock{L"基准", {1, 1}, {line}}, EraseEntity{line}, InsertBlock{L"基准", {80, 0}, 2, pi / 2, L"0"}});
+    const auto parts = doc->apply({AddSolid{Box{{}, 40, 30, 10}, L"0"}, AddSolid{Cylinder{{10, 10, -1}, 3, 12}, L"0"}});
+    doc->apply({CombineSolids{parts[0], parts[1], BooleanKind::Subtract}});
+    auto frame = [](Drawing &d, bool hide)
+    {
+        Viewport view(d);
+        view.resize(800, 600);
+        view.orient(ViewAngles::isometric(), hide);
+        view.fit();
+        const auto hit = view.project({80, 20}).toPoint();
+        EXPECT_EQ(view.select(hit - QPoint(2, 2), hit + QPoint(2, 2), true).size(), 1u);
+        return view.render();
+    };
+    auto visible = frame(*doc, true);
+    EXPECT_FALSE(visible == frame(*doc, false));
+    const auto file = dir.filePath("重开.agcad").toStdWString();
+    doc->saveCopy(file);
+    auto copy = Drawing::open(runtime, file);
+    EXPECT_TRUE(visible == frame(*copy, true));
+}
+
+TEST(OcctProject, TouchingIsNotInterferenceAndRolledBackIdsAreNotReused)
+{
+    Runtime runtime;
+    auto doc = Drawing::create(runtime);
+    auto ids = doc->apply({AddSolid{Box{{}, 4, 5, 1}, L"0"}, AddSolid{Box{{0, 0, 1}, 4, 5, 1}, L"0"}});
+    EXPECT_FALSE(doc->interferes(ids[0], ids[1]));
+    auto before = doc->snapshot();
+    EXPECT_THROW(doc->apply({CombineSolids{ids[0], ids[1], BooleanKind::Intersect}}), std::invalid_argument);
+    EXPECT_EQ(firstDifference(before, doc->snapshot()), "");
+    EXPECT_TRUE(doc->undo());
+    auto next = doc->apply({AddSolid{Sphere{{}, 5}, L"0"}}).front();
+    EXPECT_GT(next, ids[1]);
+    EXPECT_FALSE(doc->redo());
+}
+} // namespace
+} // namespace pythonoda::oda

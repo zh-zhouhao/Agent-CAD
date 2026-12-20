@@ -9,5 +9,13 @@
     "abseil",
     "gtest",
     "pythonoda-pybind11-headers"
-  ]
+  ],
+  "features": {
+    "occt": {
+      "description": "Build the Open CASCADE modeling and STEP toolkits from the pinned vcpkg baseline",
+      "dependencies": [
+        "opencascade"
+      ]
+    }
+  }
 }

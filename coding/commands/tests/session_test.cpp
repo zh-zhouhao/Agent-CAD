@@ -51,7 +51,7 @@ TEST(CommandSession, MirrorMixedGeometryAndRejectLockedBatch)
     EXPECT_TRUE(path.closed);
     EXPECT_NEAR(path.points.at(2).y, -4, 1e-9);
     QTemporaryDir dir;
-    s.saveCopy(dir.filePath("镜像.dwg").toStdWString());
+    s.saveCopy(dir.filePath("镜像" CAD_FILE_EXT).toStdWString());
     s.execute("LAYER 锁定");
     s.execute("CIRCLE 3,4 1");
     auto locked = s.model().entities.rbegin()->first;
@@ -84,7 +84,7 @@ TEST(CommandSession, ExtendAndFilletRespectPickedEndsUndoAndDwg)
     EXPECT_NEAR(arc.center.y, 2, 1e-9);
     EXPECT_NEAR(arc.sweep, pi / 2, 1e-9);
     QTemporaryDir dir;
-    s.saveCopy(dir.filePath("fillet.dwg").toStdWString());
+    s.saveCopy(dir.filePath("fillet" CAD_FILE_EXT).toStdWString());
     s.execute("UNDO");
     EXPECT_EQ(firstDifference(before, s.model()), "");
     fillet("0");
@@ -158,7 +158,7 @@ TEST(CommandSession, DocumentsKeepSeparateLayersSelectionsAndHistory)
         EXPECT_EQ(a.model().entities.at(id).layer, L"0");
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    a.saveCopy(dir.filePath("copy.dwg").toStdWString());
+    a.saveCopy(dir.filePath("copy" CAD_FILE_EXT).toStdWString());
     EXPECT_TRUE(a.modified());
     a.execute("UNDO");
     EXPECT_EQ(firstDifference(original, a.model()), "");
@@ -250,7 +250,7 @@ TEST(CommandSession, SavePointTracksBranchesAndBackupsAcrossRealDwgWrites)
     ASSERT_TRUE(dir.isValid());
     oda::Runtime runtime;
     Session s(oda::Drawing::create(runtime));
-    const auto path = dir.filePath("零件.dwg").toStdWString();
+    const auto path = dir.filePath("零件" CAD_FILE_EXT).toStdWString();
     s.execute("LINE 0,0 5,5");
     const auto first = s.model();
     s.saveAs(path);
@@ -282,14 +282,14 @@ TEST(CommandSession, SavePointTracksBranchesAndBackupsAcrossRealDwgWrites)
         EXPECT_THROW(s.save(), std::runtime_error);
         EXPECT_TRUE(s.modified());
         EXPECT_EQ(firstDifference(second, oda::Drawing::open(runtime, path)->snapshot()), "");
-        reader.saveAs(dir.filePath("用户工作图.dwg").toStdWString());
+        reader.saveAs(dir.filePath("用户工作图" CAD_FILE_EXT).toStdWString());
         EXPECT_FALSE(reader.modified());
     }
     EXPECT_FALSE(s.save().empty());
     EXPECT_FALSE(s.modified());
     EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, path)->snapshot()), "");
-    EXPECT_THROW(s.runCommand([&] { s.saveAs(dir.filePath("半成品.dwg").toStdWString()); }), std::logic_error);
-    EXPECT_FALSE(QFile::exists(dir.filePath("半成品.dwg")));
+    EXPECT_THROW(s.runCommand([&] { s.saveAs(dir.filePath("半成品" CAD_FILE_EXT).toStdWString()); }), std::logic_error);
+    EXPECT_FALSE(QFile::exists(dir.filePath("半成品" CAD_FILE_EXT)));
 }
 
 TEST(CommandSession, HiddenAndLockedLayersRespectPickingEditingAndHistory)
@@ -312,7 +312,7 @@ TEST(CommandSession, HiddenAndLockedLayersRespectPickingEditingAndHistory)
     EXPECT_TRUE(s.selection().empty());
     s.select({id}, false, false);
     EXPECT_TRUE(s.selection().empty());
-    const auto file = dir.filePath("图层.dwg").toStdWString();
+    const auto file = dir.filePath("图层" CAD_FILE_EXT).toStdWString();
     s.saveCopy(file);
     EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
     s.execute("UNDO");
@@ -388,7 +388,7 @@ TEST(CommandSession, RoundTripsArcAndLightweightPolylines)
     EXPECT_THROW(s.execute("RECTANG 0,0 0,6"), std::invalid_argument);
     s.execute("ARC 0,-5 5,0 0,5");
     s.execute("PLINE 0,0 10,0 10,10 C");
-    const auto file = dir.filePath("圆弧和折线.dwg").toStdWString();
+    const auto file = dir.filePath("圆弧和折线" CAD_FILE_EXT).toStdWString();
     s.saveCopy(file);
     EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
 }
@@ -511,7 +511,7 @@ TEST(CommandSession, TrimsBetweenFiniteCuttersWithUndoAndRedo)
     EXPECT_EQ(firstDifference(s.model(), before), "");
     s.execute("REDO");
     EXPECT_EQ(firstDifference(s.model(), result), "");
-    auto path = dir.filePath("trim.dwg").toStdWString();
+    auto path = dir.filePath("trim" CAD_FILE_EXT).toStdWString();
     s.saveCopy(path);
     EXPECT_EQ(firstDifference(result, oda::Drawing::open(runtime, path)->snapshot()), "");
 }

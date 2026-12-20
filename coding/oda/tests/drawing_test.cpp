@@ -16,7 +16,7 @@ TEST(OdaDrawing, SolidModelingRoundtripAndRollback)
     Runtime runtime;
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    const auto file = dir.filePath("空间零件.dwg").toStdWString();
+    const auto file = dir.filePath("空间零件" CAD_FILE_EXT).toStdWString();
     auto doc = Drawing::create(runtime);
     auto ids = doc->apply({CreateLayer{L"零件"}, AddSolid{Box{{1, 2, 3}, 40, 30, 10}, L"零件"}, AddSolid{Cylinder{{10, 10, 2}, 3, 12}, L"零件"},
                            AddSolid{Sphere{{60, 5, -1}, 4}, L"0"}});
@@ -145,7 +145,7 @@ TEST(OdaDrawing, AnnotationsAndNamedBlocksSurviveDwgAndHistory)
 {
     Runtime runtime;
     QTemporaryDir dir;
-    const auto file = dir.filePath("尺寸块.dwg").toStdWString();
+    const auto file = dir.filePath("尺寸块" CAD_FILE_EXT).toStdWString();
     auto d = Drawing::create(runtime);
     const auto ids = d->apply({AddLine{{{10, 20}, {40, 60}}, L"0"}, AddText{{{10, 25}, L"零件 A", 3, 0}, L"0"},
                                AddDimension{{DimensionKind::Aligned, {10, 20}, {40, 60}, {50, 60}}, L"0"},
@@ -188,8 +188,8 @@ TEST(OdaDrawing, WritesReadsEditsAndReopensWithoutChangingOriginal)
     Runtime runtime;
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    const auto source = dir.filePath(QStringLiteral("原图 A.dwg"));
-    const auto target = dir.filePath(QStringLiteral("已改层.dwg"));
+    const auto source = dir.filePath(QStringLiteral("原图 A" CAD_FILE_EXT));
+    const auto target = dir.filePath(QStringLiteral("已改层" CAD_FILE_EXT));
     auto doc = Drawing::create(runtime);
     const auto handles = doc->apply(drawingBatch);
     ASSERT_EQ(handles.size(), 3u);
@@ -209,10 +209,17 @@ TEST(OdaDrawing, WritesReadsEditsAndReopensWithoutChangingOriginal)
     doc->saveCopy(source.toStdWString());
     doc.reset();
 
-    auto original = storage::DrawingSource::open(source);
+    #ifdef AGENT_OCCT
+    constexpr auto format = storage::FileFormat::Project;
+    constexpr auto magic = storage::projectSignature;
+#else
+    constexpr auto format = storage::FileFormat::Dwg;
+    constexpr auto magic = "AC1032";
+#endif
+    auto original = storage::DrawingSource::open(source, format);
     ASSERT_EQ(original.index(), 0u);
     auto fingerprint = std::get<0>(original)->fingerprint();
-    EXPECT_EQ(fingerprint.signature, "AC1032");
+    EXPECT_EQ(fingerprint.signature, magic);
     std::get<0>(original).reset();
     doc = Drawing::open(runtime, source.toStdWString());
     EXPECT_EQ(firstDifference(expected, doc->snapshot()), "");
@@ -227,7 +234,7 @@ TEST(OdaDrawing, WritesReadsEditsAndReopensWithoutChangingOriginal)
     modified.entities.at(handles[1]).layer = L"改层";
     doc = Drawing::open(runtime, target.toStdWString());
     EXPECT_EQ(firstDifference(modified, doc->snapshot()), "");
-    auto after = storage::DrawingSource::open(source);
+    auto after = storage::DrawingSource::open(source, format);
     ASSERT_EQ(after.index(), 0u);
     EXPECT_EQ(fingerprint.sha256, std::get<0>(after)->fingerprint().sha256);
 }
@@ -261,7 +268,11 @@ TEST(OdaDrawing, SdkFailureAfterFirstWriteDoesNotUndoPreviousCommand)
     doc->apply(drawingBatch);
     const auto committed = doc->snapshot();
     // 让 SDK 在第二次实际写入时拒绝包含非法符号的层名，覆盖事务已开始之后的回滚路径。
+#ifdef AGENT_OCCT
+    EXPECT_THROW(doc->apply({CreateLayer{L"待撤回"}, CreateLayer{L"无效:层*"}}), std::invalid_argument);
+#else
     EXPECT_THROW(doc->apply({CreateLayer{L"待撤回"}, CreateLayer{L"无效:层*"}}), std::runtime_error);
+#endif
     EXPECT_EQ(firstDifference(committed, doc->snapshot()), "");
     ASSERT_TRUE(doc->undo());
     EXPECT_EQ(firstDifference(before, doc->snapshot()), "");

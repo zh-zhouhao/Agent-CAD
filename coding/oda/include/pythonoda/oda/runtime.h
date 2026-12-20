@@ -2,6 +2,13 @@
 
 #include <memory>
 
+// 跨内核的工程扩展名。私有格式不允许借用 DWG 扩展名。
+#ifdef AGENT_OCCT
+#define CAD_FILE_EXT ".agcad"
+#else
+#define CAD_FILE_EXT ".dwg"
+#endif
+
 namespace pythonoda::oda
 {
 class Drawing;
