@@ -510,9 +510,9 @@ void RecordingWindow::updateButtons()
     cancel_->setVisible(source_);
     save_->setEnabled(ready);
     reset_->setEnabled(!fields_.isEmpty());
-    hint_->setText(!product_           ? "停止后可调整插入点、尺寸和孔径。"
+    hint_->setText(!product_           ? "停止后可调整插入点、长度和高度。"
                    : fields_.isEmpty() ? "这段录制没有可调尺寸。"
-                                       : "按图纸单位输入。插入点取端点、顶点和圆心的最小 X、Y。等径圆共用孔径。");
+                                       : "按图纸单位输入。长度沿 X 轴，高度沿 Y 轴。圆半径保持录制值。");
     fresh_->setEnabled(ready && product_->targets().isEmpty());
     std::set<int> assigned;
     for (auto *choice : choices_)

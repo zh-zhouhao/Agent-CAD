@@ -84,11 +84,15 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     page->execute("RECTANG 10,20 110,80");
     page->execute("LAYER 安装孔");
     for (const auto *center : {"20,30", "100,30", "20,70", "100,70"})
-        page->execute(QString("CIRCLE %1 4").arg(center));
+        page->execute(QString("CIRCLE %1 6").arg(center));
     DrawingTemplate plate(window.scripts, s.stopRecording());
     EXPECT_TRUE(plate.source().contains("cad.draw.polyline"));
     EXPECT_TRUE(plate.source().contains("circle_4 = cad.draw.circle"));
-    EXPECT_TRUE(plate.source().contains("diameter=8"));
+    EXPECT_FALSE(plate.source().contains("diameter"));
+    QStringList keys;
+    for (const auto &row : plate.parameters())
+        keys.append(row.toObject().value("key").toString());
+    EXPECT_EQ(keys, QStringList({"insert_x", "insert_y", "length", "height"}));
     EXPECT_FALSE(plate.source().contains("doc.entity("));
     EXPECT_TRUE(plate.targets().isEmpty());
     EXPECT_FALSE(plate.validated());
@@ -108,8 +112,9 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     plate.play(*other);
     EXPECT_EQ(firstDifference(byCreationOrder(s.model()), byCreationOrder(next.model())), "");
     other->execute("UNDO");
-    EXPECT_THROW(plate.configure({{"diameter", 0}}), std::runtime_error);
-    plate.configure({{"insert_x", 200}, {"insert_y", 100}, {"length", 200}, {"height", 120}, {"diameter", 12}});
+    EXPECT_THROW(plate.configure({{"diameter", 10}}), std::runtime_error);
+    EXPECT_THROW(plate.configure({{"height", 0}}), std::runtime_error);
+    plate.configure({{"insert_x", 200}, {"insert_y", 100}, {"length", 200}, {"height", 120}});
     EXPECT_FALSE(plate.validated());
     plate.play(*other);
     ASSERT_EQ(next.model().entities.size(), 5u);
@@ -157,13 +162,15 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
                              return;
                          }
                          auto *ok = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
-                         auto *diameter = dialog->findChild<QLineEdit *>("parameter.diameter");
-                         EXPECT_EQ(diameter->text(), "12");
-                         diameter->setText("-1");
+                         EXPECT_EQ(dialog->findChildren<QLineEdit *>().size(), 4);
+                         EXPECT_FALSE(dialog->findChild<QLineEdit *>("parameter.diameter"));
+                         auto *height = dialog->findChild<QLineEdit *>("parameter.height");
+                         EXPECT_EQ(height->text(), "120");
+                         height->setText("-1");
                          ok->click();
                          EXPECT_TRUE(dialog->isVisible());
                          EXPECT_EQ(plugin.revision(), revision);
-                         diameter->setText("14");
+                         height->setText("150");
                          dialog->findChild<QLineEdit *>("parameter.insert_x")->setText("-32");
                          dialog->findChild<QLineEdit *>("parameter.length")->setText("250");
                          EXPECT_TRUE(dialog->grab().save("drawing-command.png"));
@@ -181,15 +188,43 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     answer.stop();
     EXPECT_EQ(dialogs, 2);
     ASSERT_EQ(plugin.model().entities.size(), 5u);
-    EXPECT_EQ(std::get<Circle>(plugin.model().entities.rbegin()->second.geometry).radius, 7);
+    EXPECT_EQ(std::get<Circle>(plugin.model().entities.rbegin()->second.geometry).radius, 6);
+    EXPECT_EQ(std::get<Polyline>(plugin.model().entities.begin()->second.geometry).points[2].y, 250);
     EXPECT_EQ(std::get<Polyline>(plugin.model().entities.begin()->second.geometry).points[2].x, 218);
     window.current()->execute("UNDO");
     EXPECT_EQ(firstDifference(initial, plugin.model()), "");
-    EXPECT_THROW(window.scripts.execute(*window.current(), "parameterized_command", R"({"name":"PLATE4","values":{"diameter":0}})"),
+    EXPECT_THROW(window.scripts.execute(*window.current(), "parameterized_command",
+                                        R"({"name":"PLATE4","values":{"insert_x":0,"insert_y":0,"length":120,"height":80,"diameter":10}})"),
                  std::runtime_error);
     EXPECT_EQ(firstDifference(initial, plugin.model()), "");
     window.scripts.console(*window.current(), "assert cad.context.parameters == {}", true);
     dir.setAutoRemove(false);
+}
+
+TEST_F(DrawingRecorder, KeepsDistinctRadiiAndRecordedRadiusEditsWhenResizing)
+{
+    auto &s = window.current()->session;
+    s.startRecording();
+    s.execute("CIRCLE 0,0 2.5");
+    s.execute("CIRCLE 20,30 4");
+    s.select({s.model().entities.rbegin()->first}, false, false);
+    s.execute("RADIUS 7.25");
+    DrawingTemplate job(window.scripts, s.stopRecording());
+    EXPECT_EQ(job.parameters().size(), 4);
+    EXPECT_FALSE(job.source().contains("diameter"));
+    job.configure({{"insert_x", -5}, {"insert_y", 10}, {"length", 100}, {"height", 60}});
+    window.addDrawing();
+    job.play(*window.current());
+    const auto &items = window.current()->session.model().entities;
+    ASSERT_EQ(items.size(), 2u);
+    const auto &first = std::get<Circle>(items.begin()->second.geometry);
+    const auto &second = std::get<Circle>(items.rbegin()->second.geometry);
+    EXPECT_EQ(first.center.x, -5);
+    EXPECT_EQ(first.center.y, 10);
+    EXPECT_EQ(first.radius, 2.5);
+    EXPECT_EQ(second.center.x, 95);
+    EXPECT_EQ(second.center.y, 70);
+    EXPECT_EQ(second.radius, 7.25);
 }
 
 TEST_F(DrawingRecorder, BindsExistingObjectsWithoutSourceHandlesAndRollsBackLateErrors)
@@ -308,14 +343,14 @@ TEST_F(DrawingRecorder, RecordsThroughDesktopAndValidatesParametersBeforeEnablin
     QTest::keyClick(preview, Qt::Key_Return, Qt::ControlModifier);
     EXPECT_EQ(preview->toPlainText(), code);
     auto field = [&](const char *id) { return rec->findChild<QLineEdit *>(QString("rec.") + id); };
-    ASSERT_TRUE(field("diameter") && field("length") && field("insert_x"));
-    field("diameter")->setText("0");
+    ASSERT_TRUE(field("insert_x") && field("insert_y") && field("length") && field("height"));
+    EXPECT_FALSE(field("diameter"));
+    field("length")->setText("0");
     EXPECT_TRUE(preview->toPlainText().isEmpty());
     EXPECT_FALSE(button("recPlay")->isEnabled());
     EXPECT_FALSE(button("rec.save")->isEnabled());
     button("rec.reset")->click();
     EXPECT_EQ(preview->toPlainText(), code);
-    field("diameter")->setText("12");
     field("length")->setText("180");
     field("insert_x")->setText("40");
     field("command")->setText("PLATE4");
@@ -324,7 +359,7 @@ TEST_F(DrawingRecorder, RecordsThroughDesktopAndValidatesParametersBeforeEnablin
     button("rec.fresh")->click();
     auto &session = window.current()->session;
     ASSERT_EQ(session.model().entities.size(), 5u);
-    EXPECT_EQ(std::get<Circle>(session.model().entities.rbegin()->second.geometry).radius, 6);
+    EXPECT_EQ(std::get<Circle>(session.model().entities.rbegin()->second.geometry).radius, 5);
     EXPECT_EQ(std::get<Polyline>(session.model().entities.begin()->second.geometry).points[2].x, 220);
     EXPECT_TRUE(button("rec.publish")->isEnabled());
     QApplication::processEvents();

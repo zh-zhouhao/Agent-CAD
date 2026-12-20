@@ -13,7 +13,6 @@ def _number(value, positive=False):
 
 def _parameters(steps, values):
     rows = []
-    sizes = {}
     points = [p for step in steps if step["op"] in ("line", "circle", "polyline", "arc")
               for p in step["points"]]
     # 圆弧不能做非等比拉伸。旋转与非等比缩放也不能交换顺序。
@@ -28,18 +27,12 @@ def _parameters(steps, values):
         add("insert_x", "插入点 X", min(xs))
         add("insert_y", "插入点 Y", min(ys))
         if stretch and max(xs) > min(xs):
-            add("length", "长度 X", max(xs) - min(xs), True)
+            add("length", "长度", max(xs) - min(xs), True)
         if stretch and max(ys) > min(ys):
-            add("height", "高度 Y", max(ys) - min(ys), True)
-    for s in steps:
-        if s["op"] in ("circle", "radius") and s["radius"] not in sizes:
-            index = len(sizes) + 1
-            key = "diameter" if index == 1 else f"diameter_{index}"
-            sizes[s["radius"]] = key
-            add(key, f"孔径 {index}", s["radius"] * 2, True)
+            add("height", "高度", max(ys) - min(ys), True)
     if set(values) - {row["key"] for row in rows}:
         raise ValueError("录制参数已失效，请重新生成预览")
-    return rows, sizes
+    return rows
 
 
 def _external(steps):
@@ -101,7 +94,7 @@ def _transform(rows):
     for axis, size in (("x", "length"), ("y", "height")):
         ratio = f"{size} / {original[size]!r}" if size in original else "1.0"
         scales.append(f"scale_{axis} = {ratio}")
-    lines = ["# 插入点取录制端点、顶点和圆心的最小坐标。孔径单独控制。", *scales, "",
+    lines = ["# 插入点取录制端点、顶点和圆心的最小坐标。圆半径保持录制值。", *scales, "",
              "def point(x, y):"]
     for axis in "xy":
         base = original["insert_" + axis]
@@ -111,7 +104,7 @@ def _transform(rows):
     return lines + ["    return x, y"]
 
 
-def _operations(steps, names, sizes, transform):
+def _operations(steps, names, transform):
     layers = set()
     counts = Counter()
     lines = []
@@ -138,7 +131,8 @@ def _operations(steps, names, sizes, transform):
         if op in ("line", "circle", "polyline", "arc"):
             args = ", ".join(map(point, s["points"]))
             if op == "circle":
-                args += f", {sizes[s['radius']]} / 2"
+                # 模板只调整位置和轴向跨度，保留每个圆各自的原始半径。
+                args += f", {_number(s['radius'], True)!r}"
             elif op == "polyline":
                 vertices = ",\n            ".join(map(point, s["points"]))
                 args = f"[\n            {vertices},\n        ], closed={s['closed']!r}"
@@ -155,7 +149,7 @@ def _operations(steps, names, sizes, transform):
         elif op in ("start", "end", "center"):
             lines.append(f"{target}.{op} = {point(s['value'])}")
         elif op == "radius":
-            lines.append(f"{target}.radius = {sizes[s['radius']]} / 2")
+            lines.append(f"{target}.radius = {_number(s['radius'], True)!r}")
         elif op == "erase" and not target.startswith("target_"):
             lines.append(f"{target}.delete()")
         else:
@@ -167,7 +161,7 @@ def build(request):
     steps = request["steps"]
     if not steps:
         raise ValueError("没有可回放的编辑")
-    rows, sizes = _parameters(steps, request.get("values", {}))
+    rows = _parameters(steps, request.get("values", {}))
     roles, ambiguous = _external(steps)
     names = {}
     args = [f"{p['key']}={p['value']!r}" for p in rows]
@@ -189,7 +183,7 @@ def build(request):
     if transform:
         body += ["", *transform]
     body += ["", 'with doc.transaction("回放绘图录制"):']
-    body += ["    " + line for line in _operations(steps, names, sizes, bool(transform))]
+    body += ["    " + line for line in _operations(steps, names, bool(transform))]
     source = ["# 由 PythonOda 绘图录制器生成。请在 CAD 宿主中运行。", "import cad"]
     if rows:
         source.append("from math import isfinite")
