@@ -20,7 +20,7 @@ using namespace assistant_ui;
 using State = AssistantWorkflow::State;
 
 AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
-    : window_(window), flow_(window.scripts, [this] { return window_.current(); })
+    : window_(window), keys_(preferences), flow_(window.scripts, [this] { return window_.current(); })
 {
     setMinimumSize(350, 420);
     auto *layout = new QVBoxLayout(this);
@@ -299,8 +299,10 @@ void AssistantPanel::start(bool useModel)
     }
     focusTask();
     appendMessage("你", useModel ? task : "本地检查  ·  " + localIntent_->currentText(), QColor("#acbbce"));
-    const auto config = connection();
-    flow_.start(rule, task, useModel ? &config : nullptr, localIntent_->currentData().toString(), chatOnly_->isChecked(), consent_->isChecked());
+    AssistantWorkflow::ConnectionProvider provider;
+    if (useModel)
+        provider = [this] { return connection(); };
+    flow_.start(rule, task, provider, localIntent_->currentData().toString(), chatOnly_->isChecked(), consent_->isChecked());
 }
 
 void AssistantPanel::cancel()

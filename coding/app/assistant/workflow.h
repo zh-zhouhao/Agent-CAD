@@ -20,8 +20,9 @@ public:
     std::function<void(State, const QString &)> notify;
     std::function<void()> configure;
 
-    void start(const QJsonObject &rule, const QString &task, const assistant::Connection *connection, const QString &localIntent,
-               bool chatOnly = false, bool authorized = false);
+    using ConnectionProvider = std::function<assistant::Connection()>;
+    void start(const QJsonObject &rule, const QString &task, const ConnectionProvider &connection, const QString &localIntent, bool chatOnly = false,
+               bool authorized = false);
     void cancel(const QString &reason);
     void sync();
     void confirm();

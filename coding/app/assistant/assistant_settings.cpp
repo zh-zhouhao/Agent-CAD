@@ -6,11 +6,13 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QScrollArea>
 #include <QSettings>
 #include <QTabWidget>
 #include <QVBoxLayout>
+#include <stdexcept>
 
 namespace pythonoda
 {
@@ -163,7 +165,11 @@ void AssistantPanel::describe()
 
 assistant::Connection AssistantPanel::connection() const
 {
-    return {endpoint_->text().trimmed(), model_->text().trimmed(), key_->text().trimmed().toUtf8()};
+    assistant::Connection config{endpoint_->text().trimmed(), model_->text().trimmed(), key_->text().trimmed().toUtf8()};
+    // 未保存的输入只供本次运行试用。已保存的密钥不回填到可编辑文本框。
+    if (config.key.isEmpty() && keys_.read(config.endpoint, &config.key) == GatewayKey::State::Unavailable)
+        throw std::runtime_error("无法读取 Windows 中的密钥，请重新输入密钥或检查凭据管理器。");
+    return config;
 }
 
 void AssistantPanel::stopTest()
@@ -186,8 +192,6 @@ void AssistantPanel::testConnection()
         return;
     }
     using namespace assistant;
-    const auto config = connection();
-    const auto api = apiForEndpoint(resolveEndpoint(config.endpoint));
     testing_ = true;
     test_->setText("取消测试");
     testResult_->setText("正在等待网关回复…");
@@ -199,6 +203,8 @@ void AssistantPanel::testConnection()
     };
     try
     {
+        const auto config = connection();
+        const auto api = apiForEndpoint(resolveEndpoint(config.endpoint));
         probe_.post(config, request(config.model, "你好，请用一句简短的中文回应。", Stage::Chat, {}, api),
                     [finish](const QByteArray &body, const QString &error)
                     {
@@ -246,18 +252,40 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     };
     endpoint_ = edit("endpoint", "接口地址", "https://网关地址");
     model_ = edit("model", "模型名", "填写网关提供的模型 ID");
-    key_ = edit("key", "API 密钥", "仅本次运行有效");
+    key_ = edit("key", "API 密钥", "输入密钥");
     key_->setEchoMode(QLineEdit::Password);
     layout->addLayout(form);
     auto *route = label({});
     route->setObjectName("ai.route");
     route->setStyleSheet("color:#70c3ff");
     layout->addWidget(route);
-    auto *save = button("save", "记住地址和模型名");
+    auto *save = button("save", "保存配置和密钥");
     save->setEnabled(!preferences.isEmpty());
-    layout->addWidget(save);
-    auto *notice = label("密钥不会保存。修改接口地址后须重新输入。仅回环 IP 允许 HTTP。");
+    auto *forget = button("forget", "忘记密钥");
+    forget->setToolTip("从当前 Windows 用户的凭据管理器中删除此接口的密钥");
+    auto *buttons = new QHBoxLayout;
+    buttons->addWidget(save, 1);
+    buttons->addWidget(forget);
+    layout->addLayout(buttons);
+    auto *notice = label({});
+    notice->setObjectName("ai.keyStatus");
     layout->addWidget(notice);
+    const auto refreshKey = [this, notice, forget]
+    {
+        const auto state = keys_.read(endpoint_->text());
+        forget->setEnabled(state != GatewayKey::State::Missing);
+        if (state == GatewayKey::State::Saved)
+        {
+            key_->setPlaceholderText("已保存 · 留空沿用，输入可替换");
+            notice->setText("此接口的密钥已保存在 Windows 凭据管理器。");
+        }
+        else
+        {
+            key_->setPlaceholderText("输入 API 密钥");
+            notice->setText(state == GatewayKey::State::Unavailable ? "无法读取 Windows 凭据，请检查权限或重新输入。"
+                                                                    : "保存后，密钥由当前用户的 Windows 凭据管理器保管。");
+        }
+    };
     if (!preferences.isEmpty())
     {
         QSettings settings(preferences, QSettings::IniFormat);
@@ -265,8 +293,28 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
         endpoint_->setText(settings.value("assistant/endpoint").toString());
         model_->setText(settings.value("assistant/model").toString());
     }
+    refreshKey();
+    connect(forget, &QPushButton::clicked, this,
+            [this, notice, refreshKey]
+            {
+                const auto endpoint = endpoint_->text().trimmed();
+                if (QMessageBox::question(this, "忘记密钥", "删除本机保存的当前接口密钥？地址和模型名会保留。", QMessageBox::Yes | QMessageBox::No,
+                                          QMessageBox::No) != QMessageBox::Yes)
+                    return;
+                if (!keys_.forget(endpoint))
+                {
+                    notice->setText("无法删除密钥，请检查 Windows 凭据管理器权限。");
+                    return;
+                }
+                cancel();
+                flow_.resetConversation();
+                consent_->setChecked(false);
+                key_->clear();
+                refreshKey();
+                notice->setText("已忘记此接口的密钥，地址和模型名保留。");
+            });
     connect(save, &QPushButton::clicked, this,
-            [this, preferences, notice]
+            [this, preferences, notice, refreshKey]
             {
                 const QUrl url(endpoint_->text().trimmed(), QUrl::StrictMode);
                 if (!assistant::validEndpoint(url) || model_->text().trimmed().isEmpty())
@@ -279,7 +327,24 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
                 settings.setValue("assistant/endpoint", endpoint_->text().trimmed());
                 settings.setValue("assistant/model", model_->text().trimmed());
                 settings.sync();
-                notice->setText(settings.status() == QSettings::NoError ? "已保存地址和模型名。密钥仅本次运行有效。" : "配置写入失败。");
+                if (settings.status() != QSettings::NoError)
+                {
+                    notice->setText("配置写入失败，未修改已保存的密钥。");
+                    return;
+                }
+                // 空密钥表示沿用，只有明确选择“忘记密钥”才会删除已有凭据。
+                if (!key_->text().trimmed().isEmpty())
+                {
+                    const auto error = keys_.save(endpoint_->text(), key_->text().trimmed().toUtf8());
+                    if (!error.isEmpty())
+                    {
+                        notice->setText("地址和模型名已保存，密钥未更新。" + error);
+                        return;
+                    }
+                    key_->clear();
+                }
+                refreshKey();
+                notice->setText("已保存配置。" + notice->text());
             });
     layout->addWidget(label("本地短句不联网。其余请求发送本次输入、最近 6 轮联网问答和对象统计，孔位检查最多请求两次。"
                             "仅对话不带图纸统计。不会自动上传 DWG、图层名、坐标、句柄或规则原文。请勿输入敏感内容。"));
@@ -302,12 +367,13 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     };
     showRoute();
     connect(endpoint_, &QLineEdit::textChanged, this,
-            [this, showRoute]
+            [this, showRoute, refreshKey]
             {
                 key_->clear();
                 consent_->setChecked(false);
                 testResult_->clear();
                 showRoute();
+                refreshKey();
             });
     connect(model_, &QLineEdit::textChanged, this,
             [this]

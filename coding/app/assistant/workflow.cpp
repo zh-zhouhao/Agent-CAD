@@ -116,7 +116,7 @@ QString AssistantWorkflow::ruleSummary() const
         .arg(rule_.value("tolerance").toDouble(), 0, 'g', 15);
 }
 
-void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, const assistant::Connection *connection, const QString &localIntent,
+void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, const ConnectionProvider &connection, const QString &localIntent,
                               bool chatOnly, bool authorized)
 {
     cancel({});
@@ -127,8 +127,6 @@ void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, cons
         return finish("请输入 1 至 2000 个字符的任务。");
     try
     {
-        if (connection && authorized)
-            connection_ = *connection;
         chatOnly_ = connection && (chatOnly || !page_);
         QJsonObject summary;
         if (!chatOnly_)
@@ -166,6 +164,8 @@ void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, cons
                 configure();
             return;
         }
+        // 本机短句和未授权的请求均无需取出持久化的密钥。
+        connection_ = connection();
         post(chatOnly_ ? assistant::Stage::Chat : assistant::Stage::Inspect, summary);
     }
     catch (const std::exception &error)

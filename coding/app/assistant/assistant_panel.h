@@ -1,4 +1,5 @@
 #pragma once
+#include "assistant/gateway_key.h"
 #include "assistant/workflow.h"
 #include <QWidget>
 #include <pythonoda/assistant/knowledge.h>
@@ -39,6 +40,7 @@ private:
     QWidget *modelTab(const QString &preferences);
     Workspace &window_;
     QPointer<Canvas> bound_;
+    GatewayKey keys_;
     AssistantWorkflow flow_;
     assistant::ChatClient probe_{nullptr};
     bool testing_ = false;
