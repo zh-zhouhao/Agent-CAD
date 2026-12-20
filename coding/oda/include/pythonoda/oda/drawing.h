@@ -13,6 +13,19 @@ struct CreateLayer
     std::wstring name;
 };
 
+enum class LayerFlag
+{
+    Locked,
+    Off
+};
+
+struct SetLayerFlag
+{
+    std::wstring name;
+    LayerFlag flag;
+    bool value;
+};
+
 struct AddLine
 {
     Line line;
@@ -42,7 +55,7 @@ struct EraseEntity
     Handle handle;
 };
 
-using Edit = std::variant<CreateLayer, AddLine, AddCircle, ChangeLayer, MoveEntity, EraseEntity>;
+using Edit = std::variant<CreateLayer, AddLine, AddCircle, ChangeLayer, MoveEntity, EraseEntity, SetLayerFlag>;
 
 class Drawing final
 {

@@ -34,6 +34,15 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
 }
 } // namespace
 
+bool ModelSnapshot::visible(Handle handle) const
+{
+    const auto found = entities.find(handle);
+    if (found == entities.end() || !found->second.visible)
+        return false;
+    const auto layer = layers.find(found->second.layer);
+    return layer != layers.end() && !layer->second.off && !layer->second.frozen;
+}
+
 std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &actual)
 {
     if (expected.insertionUnits != actual.insertionUnits)
@@ -59,8 +68,8 @@ std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &
         if (found == actual.entities.end())
             return "Missing entity " + std::to_string(handle);
         const auto &other = found->second;
-        if (entity.type != other.type || entity.layer != other.layer)
-            return "Type or layer changed for entity " + std::to_string(handle);
+        if (entity.type != other.type || entity.layer != other.layer || entity.visible != other.visible)
+            return "Type, layer or visibility changed for entity " + std::to_string(handle);
         if (!sameGeometry(entity, other))
             return "Geometry changed for entity " + std::to_string(handle);
     }

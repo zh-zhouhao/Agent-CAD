@@ -57,6 +57,7 @@ ModelSnapshot inspect(OdDbDatabase *db)
         if (entity.isNull())
             throw std::runtime_error("Unreadable model space entity");
         EntityInfo info;
+        info.visible = entity->visibility() == OdDb::kVisible;
         info.type = static_cast<const wchar_t *>(entity->isA()->name());
         info.layer = static_cast<const wchar_t *>(entity->layer());
         if (auto line = OdDbLine::cast(entity); !line.isNull())

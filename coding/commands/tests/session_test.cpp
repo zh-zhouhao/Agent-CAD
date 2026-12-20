@@ -157,4 +157,37 @@ TEST(CommandSession, SavePointTracksBranchesAndBackupsAcrossRealDwgWrites)
     EXPECT_THROW(s.runCommand([&] { s.saveAs(dir.filePath("半成品.dwg").toStdWString()); }), std::logic_error);
     EXPECT_FALSE(QFile::exists(dir.filePath("半成品.dwg")));
 }
+
+TEST(CommandSession, HiddenAndLockedLayersRespectPickingEditingAndHistory)
+{
+    QTemporaryDir dir;
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("LAYER Cut 1");
+    s.execute("CIRCLE 1,1 2");
+    const auto id = s.model().entities.begin()->first;
+    s.select({id}, false, false);
+    s.execute("LAYLOCK cut 1");
+    auto locked = s.revision();
+    s.execute("LAYLOCK Cut 1");
+    EXPECT_EQ(s.revision(), locked);
+    EXPECT_EQ(s.selection().size(), 1u);
+    EXPECT_THROW(s.execute("MOVE 2,0"), std::invalid_argument);
+    EXPECT_THROW(s.execute("LINE 0,0 10,0"), std::invalid_argument);
+    s.execute("LAYOFF Cut 1");
+    EXPECT_TRUE(s.selection().empty());
+    s.select({id}, false, false);
+    EXPECT_TRUE(s.selection().empty());
+    const auto file = dir.filePath("图层.dwg").toStdWString();
+    s.saveCopy(file);
+    EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
+    s.execute("UNDO");
+    EXPECT_TRUE(s.model().visible(id));
+    s.execute("REDO");
+    s.execute("LAYUNLOCK Cut 1");
+    EXPECT_THROW(s.execute("LINE 0,0 10,0"), std::invalid_argument);
+    s.execute("LAYON Cut 1");
+    s.execute("LINE 0,0 10,0");
+    EXPECT_EQ(s.model().entities.size(), 2u);
+}
 } // namespace pythonoda

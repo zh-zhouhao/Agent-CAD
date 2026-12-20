@@ -22,7 +22,9 @@ void checkWritable(const OdDbObjectId &id)
 {
     OdDbLayerTableRecordPtr layer = id.safeOpenObject();
     if (layer->isLocked() || layer->isDependent())
-        throw std::invalid_argument("Layer locked or externally dependent");
+        throw std::invalid_argument("图层已锁定或属于外部参照，请先解锁或选择其他图层");
+    if (layer->isOff() || layer->isFrozen())
+        throw std::invalid_argument("图层已隐藏或冻结，请先显示图层");
 }
 
 OdDbObjectId targetLayer(OdDbDatabase *db, const std::wstring &name)
@@ -32,6 +34,20 @@ OdDbObjectId targetLayer(OdDbDatabase *db, const std::wstring &name)
     if (id.isNull())
         throw std::invalid_argument("Layer does not exist");
     checkWritable(id);
+    return id;
+}
+
+OdDbObjectId flagTarget(OdDbDatabase *db, const SetLayerFlag &edit)
+{
+    OdDbLayerTablePtr layers = db->getLayerTableId().safeOpenObject();
+    const auto id = layers->getAt(layerName(edit.name));
+    if (id.isNull())
+        throw std::invalid_argument("图层不存在");
+    OdDbLayerTableRecordPtr layer = id.safeOpenObject();
+    if (layer->isDependent())
+        throw std::invalid_argument("不能修改外部参照图层");
+    if (edit.flag == LayerFlag::Off && layer->isFrozen())
+        throw std::invalid_argument("冻结层的显隐状态暂不支持编辑");
     return id;
 }
 
@@ -95,6 +111,8 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                         throw std::invalid_argument("Duplicate layer");
                     pending.insert(key);
                 }
+                else if constexpr (std::is_same_v<T, SetLayerFlag>)
+                    flagTarget(db, op);
                 else
                 {
                     if constexpr (std::is_same_v<T, AddLine> || std::is_same_v<T, AddCircle> || std::is_same_v<T, ChangeLayer>)
@@ -132,6 +150,18 @@ Handle perform(OdDbDatabase *db, const CreateLayer &edit)
     auto layer = OdDbLayerTableRecord::createObject();
     layer->setName(name);
     layers->add(layer);
+    return layer->handle();
+}
+
+Handle perform(OdDbDatabase *db, const SetLayerFlag &edit)
+{
+    // 必须允许对已锁定的图层执行解锁，实体写权限和图层管理权限分开检查。
+    const auto id = flagTarget(db, edit);
+    OdDbLayerTableRecordPtr layer = id.safeOpenObject(OdDb::kForWrite);
+    if (edit.flag == LayerFlag::Locked)
+        layer->setIsLocked(edit.value);
+    else
+        layer->setIsOff(edit.value);
     return layer->handle();
 }
 

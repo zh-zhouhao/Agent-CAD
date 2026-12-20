@@ -7,6 +7,7 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
+class QPushButton;
 class QTabWidget;
 class QTableWidget;
 
@@ -48,6 +49,11 @@ private:
     QTabWidget *tabs_;
     QLineEdit *input_;
     QPlainTextEdit *history_;
+    void syncLayerActions();
+    void filterLayers();
+    QLineEdit *layerFilter_;
+    QPushButton *lockLayer_;
+    QPushButton *hideLayer_;
     QListWidget *layers_;
     QTableWidget *properties_;
     QLabel *selection_;

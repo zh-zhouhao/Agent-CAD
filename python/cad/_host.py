@@ -12,7 +12,8 @@ import cad
 _plugins = {}
 _commands = {}
 _pending = None
-_reserved = {"LINE", "CIRCLE", "CHPROP", "MOVE", "ERASE", "ZOOM_EXTENTS", "UNDO", "REDO", "LAYER"}
+_reserved = {"LINE", "CIRCLE", "CHPROP", "MOVE", "ERASE", "ZOOM_EXTENTS", "UNDO", "REDO", "LAYER",
+             "LAYLOCK", "LAYUNLOCK", "LAYON", "LAYOFF"}
 
 
 def register(name):

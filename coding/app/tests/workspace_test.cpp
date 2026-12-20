@@ -2,7 +2,9 @@
 #include <QAction>
 #include <QApplication>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QProcess>
+#include <QPushButton>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
@@ -158,6 +160,34 @@ TEST(Workspace, CheckpointsOnlyNewCommittedStatesAndKeepsOtherDocumentsIndepende
     a->execute("UNDO");
     window.checkpoint();
     EXPECT_FALSE(a->recovery);
+}
+
+TEST(Workspace, FiltersAndTogglesSelectedLayer)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.addDrawing();
+    auto *canvas = window.current();
+    auto *filter = window.findChild<QLineEdit *>("layerFilter");
+    auto *layers = window.findChild<QListWidget *>();
+    auto *lock = window.findChild<QPushButton *>("lockLayer");
+    auto *hide = window.findChild<QPushButton *>("hideLayer");
+    ASSERT_TRUE(filter && layers && lock && hide);
+    canvas->execute("LAYER 孔位 A");
+    canvas->execute("CIRCLE 10,10 4");
+    filter->setText("b");
+    EXPECT_FALSE(lock->isEnabled());
+    filter->setText("a");
+    ASSERT_TRUE(lock->isEnabled());
+    EXPECT_FALSE(layers->currentItem()->isHidden());
+    lock->click();
+    EXPECT_TRUE(canvas->session.model().layers.at(L"孔位 A").locked);
+    hide->click();
+    EXPECT_TRUE(canvas->session.model().layers.at(L"孔位 A").off);
+    hide->click();
+    lock->click();
+    EXPECT_FALSE(canvas->session.model().layers.at(L"孔位 A").locked);
+    EXPECT_FALSE(canvas->session.model().layers.at(L"孔位 A").off);
 }
 } // namespace pythonoda
 

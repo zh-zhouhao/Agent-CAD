@@ -40,7 +40,7 @@ void Session::refresh()
     if (!model_.layers.count(layer_))
         layer_ = model_.currentLayer;
     for (auto it = selection_.begin(); it != selection_.end();)
-        if (!model_.entities.count(*it))
+        if (!model_.visible(*it))
             it = selection_.erase(it);
         else
             ++it;
@@ -61,7 +61,7 @@ void Session::select(const std::vector<Handle> &handles, bool extend, bool remov
     {
         if (remove)
             selection_.erase(handle);
-        else if (model_.entities.count(handle))
+        else if (model_.visible(handle))
             selection_.insert(handle);
     }
 }
@@ -145,6 +145,21 @@ void Session::execute(const QString &command)
         const auto name = input.mid(op.size()).trimmed().toStdWString();
         apply({oda::CreateLayer{name}});
         chooseLayer(name);
+    }
+    else if ((op == "LAYLOCK" || op == "LAYUNLOCK" || op == "LAYOFF" || op == "LAYON") && parts.size() >= 2)
+    {
+        const auto name = input.mid(op.size()).trimmed();
+        const bool lock = op == "LAYLOCK" || op == "LAYUNLOCK";
+        const bool value = op == "LAYLOCK" || op == "LAYOFF";
+        for (const auto &[key, flags] : model_.layers)
+        {
+            if (QString::fromStdWString(key).compare(name, Qt::CaseInsensitive) != 0)
+                continue;
+            if ((lock ? flags.locked : flags.off) != value)
+                apply({oda::SetLayerFlag{key, lock ? oda::LayerFlag::Locked : oda::LayerFlag::Off, value}});
+            return;
+        }
+        throw std::invalid_argument("图层不存在");
     }
     else if ((op == "MOVE" && parts.size() == 2) || (op == "ERASE" && parts.size() == 1))
     {

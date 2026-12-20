@@ -229,6 +229,12 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
     right->setContentsMargins(14, 16, 14, 14);
     right->setSpacing(10);
     right->addWidget(new QLabel("<b>绘制图层</b>"));
+    layerFilter_ = new QLineEdit;
+    layerFilter_->setObjectName("layerFilter");
+    layerFilter_->setPlaceholderText("查找图层");
+    layerFilter_->setClearButtonEnabled(true);
+    right->addWidget(layerFilter_);
+    connect(layerFilter_, &QLineEdit::textChanged, this, &Workspace::filterLayers);
     layers_ = new QListWidget;
     right->addWidget(layers_, 2);
     auto *buttons = new QHBoxLayout;
@@ -237,6 +243,25 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
     buttons->addWidget(add);
     buttons->addWidget(assign);
     right->addLayout(buttons);
+    auto *flags = new QHBoxLayout;
+    lockLayer_ = new QPushButton("锁定");
+    lockLayer_->setObjectName("lockLayer");
+    hideLayer_ = new QPushButton("隐藏");
+    hideLayer_->setObjectName("hideLayer");
+    flags->addWidget(lockLayer_);
+    flags->addWidget(hideLayer_);
+    right->addLayout(flags);
+    auto toggle = [this](bool lock)
+    {
+        if (!current())
+            return;
+        const auto &session = current()->session;
+        const auto &state = session.model().layers.at(session.layer());
+        const auto op = lock ? (state.locked ? "LAYUNLOCK " : "LAYLOCK ") : (state.off ? "LAYON " : "LAYOFF ");
+        command(op + displayName(session.layer()));
+    };
+    connect(lockLayer_, &QPushButton::clicked, this, [toggle] { toggle(true); });
+    connect(hideLayer_, &QPushButton::clicked, this, [toggle] { toggle(false); });
     connect(add, &QPushButton::clicked, this,
             [this]
             {
@@ -256,7 +281,10 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
             [this](QListWidgetItem *item)
             {
                 if (current() && item)
+                {
                     current()->session.chooseLayer(item->data(Qt::UserRole).toString().toStdWString());
+                    syncLayerActions();
+                }
             });
     right->addSpacing(8);
     selection_ = new QLabel;
@@ -314,6 +342,32 @@ void Workspace::attach(std::unique_ptr<Canvas> canvas)
     sync();
 }
 
+void Workspace::filterLayers()
+{
+    const auto filter = layerFilter_->text().trimmed();
+    for (int i = 0; i < layers_->count(); ++i)
+    {
+        auto *row = layers_->item(i);
+        row->setHidden(!row->data(Qt::UserRole).toString().contains(filter, Qt::CaseInsensitive));
+    }
+    syncLayerActions();
+}
+
+void Workspace::syncLayerActions()
+{
+    const auto *row = layers_->currentItem();
+    const bool active = current() && row && !row->isHidden();
+    lockLayer_->setEnabled(active);
+    hideLayer_->setEnabled(active);
+    if (!active)
+        return;
+    const auto &s = current()->session;
+    const auto &state = s.model().layers.at(s.layer());
+    lockLayer_->setText(state.locked ? "解锁" : "锁定");
+    hideLayer_->setText(state.frozen ? "已冻结" : state.off ? "显示" : "隐藏");
+    hideLayer_->setEnabled(!state.frozen);
+}
+
 void Workspace::sync()
 {
     const QSignalBlocker block(layers_);
@@ -321,6 +375,7 @@ void Workspace::sync()
     properties_->setRowCount(0);
     selection_->clear();
     summary_->clear();
+    syncLayerActions();
     auto *page = current();
     if (!page)
         return;
@@ -335,10 +390,12 @@ void Workspace::sync()
         if (name == session.layer())
             layers_->setCurrentItem(row);
     }
-    summary_->setText(QString("模型空间     %1     实体 %2     图层 %3")
+    filterLayers();
+    summary_->setText(QString("模型空间     %1     实体 %2     图层 %3     绘制层 %4")
                           .arg(model.insertionUnits == 4 ? "毫米" : "图纸单位")
                           .arg(model.entities.size())
-                          .arg(model.layers.size()));
+                          .arg(model.layers.size())
+                          .arg(displayName(session.layer())));
     selection_->setText(QString("<b>属性</b>    已选择 %1 个对象").arg(session.selection().size()));
     auto entry = [&](const QString &label, const QString &value)
     {
