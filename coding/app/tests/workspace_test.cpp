@@ -447,6 +447,141 @@ TEST(Workspace, SnapsExactCoordinatesCombinesKeyboardWithMouseAndCancelsPreview)
     EXPECT_FALSE(page->drawingTool());
 }
 
+TEST(Workspace, DraftingToolsAcceptMouseAndKeyboardWithoutPartialWrites)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1420, 860);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    auto *input = window.findChild<QLineEdit *>("command");
+    auto action = [&](QString id) { return window.findChild<QAction *>("action." + id); };
+    auto enter = [&](QString line)
+    {
+        input->setText(line);
+        QTest::keyClick(input, Qt::Key_Return);
+    };
+    auto click = [&](Point3d point)
+    { QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, (page->view.project(point) / page->devicePixelRatioF()).toPoint()); };
+    for (auto id : {"pline", "rect", "arc", "duplicate", "rotate", "trim", "offset", "ortho"})
+        ASSERT_TRUE(action(id));
+    EXPECT_EQ(action("ortho")->shortcut(), QKeySequence(Qt::Key_F8));
+    action("rect")->trigger();
+    enter("0,0");
+    enter("100,60");
+    ASSERT_EQ(s.model().entities.size(), 1u);
+    const auto outline = s.model().entities.begin()->first;
+    EXPECT_TRUE(std::get<Polyline>(s.model().entities.at(outline).geometry).closed);
+    enter("ZOOM_EXTENTS");
+    action("pline")->trigger();
+    click({0, 0});
+    click({50, 0});
+    enter("40,25");
+    EXPECT_EQ(s.model().entities.size(), 1u);
+    enter("C");
+    ASSERT_EQ(s.model().entities.size(), 2u);
+    const auto triangle = std::get<Polyline>(s.model().entities.rbegin()->second.geometry);
+    EXPECT_TRUE(triangle.closed);
+    EXPECT_DOUBLE_EQ(triangle.points.at(1).x, 50);
+    enter("PLINE");
+    enter("1,1");
+    enter("3,4");
+    enter("");
+    ASSERT_EQ(s.model().entities.size(), 3u);
+    EXPECT_FALSE(std::get<Polyline>(s.model().entities.rbegin()->second.geometry).closed);
+    enter("UNDO");
+    action("arc")->trigger();
+    enter("30,30");
+    enter("50,50");
+    enter("70,30");
+    ASSERT_EQ(s.model().entities.size(), 3u);
+    const auto arc = s.model().entities.rbegin()->first;
+    EXPECT_NEAR(std::get<Arc>(s.model().entities.at(arc).geometry).radius, 20, 1e-8);
+    auto before = s.model();
+    enter("ARC");
+    enter("0,0");
+    enter("10,0");
+    enter("20,0");
+    EXPECT_EQ(page->tool(), Canvas::Tool::Arc);
+    QTest::keyClick(input, Qt::Key_Escape);
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    action("ortho")->setChecked(true);
+    enter("LINE");
+    enter("10,15");
+    click({35, 18});
+    auto line = std::get<Line>(s.model().entities.rbegin()->second.geometry);
+    EXPECT_DOUBLE_EQ(line.end.y, 15);
+    enter("UNDO");
+    enter("LINE");
+    enter("10,15");
+    click({50, 60});
+    line = std::get<Line>(s.model().entities.rbegin()->second.geometry);
+    EXPECT_DOUBLE_EQ(line.end.x, 50);
+    EXPECT_DOUBLE_EQ(line.end.y, 60);
+    enter("UNDO");
+    action("ortho")->setChecked(false);
+    click({50, 50});
+    ASSERT_EQ(s.selection().size(), 1u);
+    ASSERT_EQ(*s.selection().begin(), arc);
+    action("duplicate")->trigger();
+    enter("0,0");
+    enter("0,-10");
+    ASSERT_EQ(s.model().entities.size(), 4u);
+    EXPECT_NEAR(std::get<Arc>(s.model().entities.rbegin()->second.geometry).center.y, 20, 1e-8);
+    action("rotate")->trigger();
+    enter("50,30");
+    enter("90");
+    EXPECT_NEAR(arcPoint(std::get<Arc>(s.model().entities.at(arc).geometry), 0.5).x, 30, 1e-8);
+    enter("UNDO");
+    enter("UNDO");
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    click({100, 30});
+    ASSERT_EQ(s.selection().size(), 1u);
+    ASSERT_EQ(*s.selection().begin(), outline);
+    action("offset")->trigger();
+    enter("3");
+    click({80, 40});
+    ASSERT_EQ(s.model().entities.size(), 4u);
+    EXPECT_TRUE(std::get<Polyline>(s.model().entities.rbegin()->second.geometry).closed);
+    EXPECT_TRUE(window.grab().save("drafting.png"));
+    enter("UNDO");
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+}
+
+TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    page->execute("LINE 0,0 100,0");
+    auto id = s.model().entities.begin()->first;
+    page->execute("LINE 40,-15 40,15");
+    page->execute("ZOOM_EXTENTS");
+    auto click = [&](Point3d point)
+    { QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, (page->view.project(point) / page->devicePixelRatioF()).toPoint()); };
+    click({40, 10});
+    ASSERT_EQ(s.selection().size(), 1u);
+    const auto before = s.model();
+    window.findChild<QAction *>("action.trim")->trigger();
+    ASSERT_EQ(page->tool(), Canvas::Tool::Trim);
+    click({40, 10});
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+    click({80, 0});
+    EXPECT_NEAR(std::get<Line>(s.model().entities.at(id).geometry).end.x, 40, 1e-8);
+    EXPECT_EQ(page->tool(), Canvas::Tool::Select);
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+}
+
 TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
 {
     QTemporaryDir dir;
@@ -472,6 +607,7 @@ TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
         EXPECT_EQ(window.findChild<QTabWidget *>("documents")->count(), 2);
         ASSERT_TRUE(snap(window));
         snap(window)->setChecked(false);
+        window.findChild<QAction *>("action.ortho")->setChecked(true);
         window.findChild<QAction *>("action.grid")->setChecked(false);
         ASSERT_TRUE(window.close());
     }
@@ -479,6 +615,7 @@ TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
     next.loadPreferences(prefs);
     ASSERT_TRUE(snap(next));
     EXPECT_FALSE(snap(next)->isChecked());
+    EXPECT_TRUE(next.findChild<QAction *>("action.ortho")->isChecked());
     EXPECT_FALSE(next.findChild<QAction *>("action.grid")->isChecked());
     auto *recent = next.findChild<QMenu *>("recentFiles");
     ASSERT_TRUE(recent);

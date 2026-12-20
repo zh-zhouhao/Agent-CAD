@@ -133,10 +133,18 @@ void Workspace::buildActions()
                             });
         item->setCheckable(true);
         tools->addAction(item);
+        item->setProperty("toolMode", int(mode));
     };
     tool(edit, "select", Glyph::Select, "选择", Canvas::Tool::Select);
     tool(draw, "line", Glyph::Line, "直线", Canvas::Tool::Line);
     tool(draw, "circle", Glyph::Circle, "圆", Canvas::Tool::Circle);
+    tool(draw, "pline", Glyph::Polyline, "多段线", Canvas::Tool::Polyline);
+    tool(draw, "arc", Glyph::Arc, "圆弧", Canvas::Tool::Arc);
+    tool(draw, "rect", Glyph::Rectangle, "矩形", Canvas::Tool::Rectangle);
+    tool(edit, "duplicate", Glyph::Duplicate, "复制", Canvas::Tool::Copy);
+    tool(edit, "rotate", Glyph::Rotate, "旋转", Canvas::Tool::Rotate);
+    tool(edit, "offset", Glyph::Offset, "偏移", Canvas::Tool::Offset);
+    tool(edit, "trim", Glyph::Trim, "修剪", Canvas::Tool::Trim);
     action(edit, "move", Glyph::Move, "移动", {},
            [this]
            {
@@ -157,16 +165,26 @@ void Workspace::buildActions()
                 for (int i = 0; i < tabs_->count(); ++i)
                     static_cast<Canvas *>(tabs_->widget(i))->setGuides(enabled);
             });
+    ortho_ = actions_->add(view, "ortho", Glyph::Ortho, "正交", Qt::Key_F8);
+    ortho_->setCheckable(true);
+    ortho_->setToolTip("水平或垂直绘制，精确输入与对象捕捉优先 (F8)");
+    connect(ortho_, &QAction::toggled, this,
+            [this](bool enabled)
+            {
+                for (int i = 0; i < tabs_->count(); ++i)
+                    static_cast<Canvas *>(tabs_->widget(i))->setOrtho(enabled);
+                log(enabled ? "已开启正交" : "已关闭正交");
+            });
     snap_ = actions_->add(view, "snap", Glyph::Snap, "对象捕捉", Qt::Key_F9);
     snap_->setCheckable(true);
     snap_->setChecked(true);
-    snap_->setToolTip("捕捉直线端点和圆心 (F9)");
+    snap_->setToolTip("捕捉端点、中点、圆心、象限点、交点和垂足 (F9)");
     connect(snap_, &QAction::toggled, this,
             [this](bool enabled)
             {
                 for (int i = 0; i < tabs_->count(); ++i)
                     static_cast<Canvas *>(tabs_->widget(i))->setSnapping(enabled);
-                log(enabled ? "已开启端点和圆心捕捉" : "已关闭对象捕捉");
+                log(enabled ? "已开启对象捕捉" : "已关闭对象捕捉");
             });
     addPanelMenu(view);
     auto *scriptsMenu = menuBar()->addMenu("Python(&P)");
@@ -194,7 +212,10 @@ void Workspace::buildActions()
                    "RADIUS 6    统一选中圆的半径，双击属性可修改圆心、半径和线段端点。\n"
                    "LAYLOCK / LAYUNLOCK / LAYOFF / LAYON 加图层名，锁定、解锁、隐藏和显示图层。\n"
                    "Ctrl+9 转到命令行，F7 切换栅格和 XY 方向。\n"
-                   "F9 端点与圆心捕捉，输入 LINE 或 CIRCLE 可逐点输入，↑ ↓ 查看历史。\n"
+                   "F8 正交，F9 对象捕捉，精确坐标优先。↑ ↓ 查看历史。\n"
+                   "PLINE 逐点绘制，Enter 完成，C 闭合。ARC 依次指定起点、经过点、终点。RECTANG 指定两个对角点。\n"
+                   "先选择对象，再 COPY 10,0 或 ROTATE 0,0 90。OFFSET 输入距离再点选一侧。\n"
+                   "先选择一条或多条边界，TRIM 点选要剪掉的区段。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
                    "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\nThis application incorporates Open "
@@ -217,8 +238,8 @@ void Workspace::buildActions()
     };
     group({"new", "open", "save", "copy"});
     group({"undo", "redo"});
-    group({"select", "line", "circle"});
-    group({"move", "erase"});
+    group({"select", "line", "pline", "circle", "arc", "rect"});
+    group({"move", "duplicate", "rotate", "offset", "trim", "erase"});
     group({"extents"});
     group({"run", "plugins"});
 
@@ -247,7 +268,7 @@ void Workspace::buildActions()
             });
     bar->addSeparator();
     bar->addAction(actions_->get("help"));
-    for (auto *toggle : {grid_, snap_})
+    for (auto *toggle : {grid_, ortho_, snap_})
     {
         auto *button = new QToolButton;
         button->setDefaultAction(toggle);
@@ -268,28 +289,33 @@ void Workspace::resizeEvent(QResizeEvent *event)
 void Workspace::updateToolDensity()
 {
     // 直接收紧整组按钮，避免窄屏下“保存副本”等文字被截断、图层标签与下拉框分离。
-    const bool compact = width() < 1240;
+    const bool compact = width() < 1320;
     const auto style = compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon;
-    if (toolsBar_->toolButtonStyle() == style)
+    if (toolsBar_->toolButtonStyle() == style && !toolsBar_->styleSheet().isEmpty())
         return;
     toolsBar_->setToolButtonStyle(style);
     toolsBar_->setIconSize(compact ? QSize(21, 21) : QSize(24, 24));
     currentLayer_->setFixedWidth(compact ? 134 : 164);
-    toolsBar_->setStyleSheet(compact ? "QToolBar QToolButton { min-width:22px; padding:5px; } QToolBar::separator { margin:4px; }" : "");
+    toolsBar_->setStyleSheet(compact ? "QToolBar QToolButton { min-width:20px; padding:4px 2px; } QToolBar::separator { margin:2px; }"
+                                     : "QToolBar QToolButton { min-width:32px; padding:4px 5px; } QToolBar::separator { margin:4px; }");
 }
 
 void Workspace::syncActions()
 {
     auto *page = current();
     const bool selected = page && !page->session.selection().empty();
-    for (const auto *id : {"save", "saveAs", "copy", "close", "select", "line", "circle", "extents", "run"})
+    for (const auto *id : {"save", "saveAs", "copy", "close", "select", "line", "circle", "pline", "rect", "arc", "extents", "run"})
         actions_->get(id)->setEnabled(page != nullptr);
-    actions_->get("move")->setEnabled(selected);
+    for (auto id : {"move", "duplicate", "rotate", "trim"})
+        actions_->get(id)->setEnabled(selected);
+    actions_->get("offset")->setEnabled(selected && page->session.selection().size() == 1);
     actions_->get("erase")->setEnabled(selected);
     actions_->get("undo")->setEnabled(page && page->session.canUndo());
     actions_->get("redo")->setEnabled(page && page->session.canRedo());
     const auto mode = page ? page->tool() : Canvas::Tool::Select;
-    actions_->get(mode == Canvas::Tool::Line ? "line" : mode == Canvas::Tool::Circle ? "circle" : "select")->setChecked(true);
+    for (auto *item : toolsBar_->actions())
+        if (item->property("toolMode").isValid() && item->property("toolMode").toInt() == int(mode))
+            item->setChecked(true);
     currentLayer_->setEnabled(page != nullptr);
     addLayer_->setEnabled(page != nullptr);
 }

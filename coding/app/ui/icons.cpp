@@ -107,6 +107,56 @@ void drawGlyph(QPainter &p, Glyph glyph, bool active)
         line(10, 12, 14, 12);
         line(12, 10, 12, 14);
         break;
+    case Glyph::Polyline:
+        path({{3, 18}, {9, 5}, {15, 15}, {21, 6}});
+        pen(blue);
+        for (auto point : {QPoint(3, 18), QPoint(9, 5), QPoint(15, 15), QPoint(21, 6)})
+            box(point.x() - 1, point.y() - 1, 2, 2);
+        break;
+    case Glyph::Arc:
+        p.drawArc(QRect(3, 6, 18, 18), 0, 180 * 16);
+        pen(blue);
+        box(2, 14, 2, 2);
+        box(11, 5, 2, 2);
+        box(20, 14, 2, 2);
+        break;
+    case Glyph::Rectangle:
+        box(3, 5, 18, 14);
+        pen(blue);
+        box(2, 4, 3, 3);
+        box(19, 17, 3, 3);
+        break;
+    case Glyph::Duplicate:
+        box(3, 10, 11, 11);
+        pen(blue);
+        box(10, 3, 11, 11);
+        break;
+    case Glyph::Rotate:
+        p.drawArc(QRect(4, 4, 16, 16), -50 * 16, 290 * 16);
+        pen(blue);
+        path({{3, 17}, {8, 19}, {9, 14}});
+        p.drawEllipse(QPoint(12, 12), 2, 2);
+        break;
+    case Glyph::Offset:
+        path({{3, 15}, {3, 4}, {16, 4}});
+        pen(blue);
+        path({{8, 21}, {8, 9}, {21, 9}});
+        break;
+    case Glyph::Trim:
+        line(7, 3, 7, 21);
+        line(17, 3, 17, 21);
+        pen(blue);
+        line(2, 12, 7, 12);
+        line(17, 12, 22, 12);
+        pen(amber);
+        line(10, 10, 14, 14);
+        line(14, 10, 10, 14);
+        break;
+    case Glyph::Ortho:
+        path({{4, 3}, {4, 20}, {21, 20}});
+        pen(blue);
+        path({{4, 12}, {12, 12}, {12, 20}});
+        break;
     case Glyph::Move:
         line(12, 2, 12, 22);
         line(2, 12, 22, 12);

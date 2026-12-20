@@ -32,7 +32,7 @@ if(BUILD_TESTING)
     # 单独进程在创建 QApplication 前设置缩放，不与常规截图和 DWG 样例共用目录。
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
     add_test(NAME Desktop.HighDpi COMMAND workspace_tests
-        --gtest_filter=Workspace.KeepsToolbarInSyncWithCommandsAndDocumentSwitches:Workspace.ExercisesCommandInputSelectionCopyAndDocumentSwitch:PythonHost.*
+        --gtest_filter=Workspace.KeepsToolbarInSyncWithCommandsAndDocumentSwitches:Workspace.ExercisesCommandInputSelectionCopyAndDocumentSwitch:Workspace.Drafting*:PythonHost.*
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
     add_test(NAME Desktop.Startup COMMAND PythonOda --check-startup)
     list(REVERSE runtime_dirs)

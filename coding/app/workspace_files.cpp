@@ -36,6 +36,7 @@ void Workspace::loadPreferences(const QString &file)
         log("面板布局已失效，已恢复默认布局");
     grid_->setChecked(config.value("grid", true).toBool());
     snap_->setChecked(snap != "false");
+    ortho_->setChecked(config.value("ortho", false).toBool());
 }
 
 void Workspace::savePreferences()
@@ -48,6 +49,7 @@ void Workspace::savePreferences()
     config.setValue("dockLayout", saveDockLayout());
     config.setValue("grid", grid_->isChecked());
     config.setValue("snap", snap_->isChecked());
+    config.setValue("ortho", ortho_->isChecked());
     config.setValue("recent", recent_);
     config.sync();
     if (config.status() != QSettings::NoError)

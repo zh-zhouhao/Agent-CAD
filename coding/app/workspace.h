@@ -91,6 +91,7 @@ private:
     QTabWidget *tabs_;
     QAction *grid_;
     QAction *snap_;
+    QAction *ortho_;
     QLineEdit *input_;
     QStringList commands_;
     QString draft_;

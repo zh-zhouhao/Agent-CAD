@@ -97,6 +97,7 @@ void Workspace::attach(std::unique_ptr<Canvas> canvas)
 {
     canvas->setGuides(grid_->isChecked());
     canvas->setSnapping(snap_->isChecked());
+    canvas->setOrtho(ortho_->isChecked());
     canvas->typeCommand = [this](const QString &text)
     {
         focusCommand();
@@ -226,6 +227,33 @@ void Workspace::sync()
         entry("起点", formatPoint(line->start), editPoint("STARTPOINT", line->start));
         entry("终点", formatPoint(line->end), editPoint("ENDPOINT", line->end));
         entry("长度", QString::number(std::hypot(line->end.x - line->start.x, line->end.y - line->start.y, line->end.z - line->start.z), 'g', 10));
+    }
+    if (const auto *arc = std::get_if<Arc>(&item.geometry))
+    {
+        entry("圆心", formatPoint(arc->center));
+        entry("半径", QString::number(arc->radius, 'g', 10));
+        entry("圆心角", QString::number(arc->sweep * 180 / pi, 'g', 10) + "°");
+        entry("弧长", QString::number(arc->radius * arc->sweep, 'g', 10));
+        if (item.planar())
+        {
+            entry("起点", formatPoint(arcPoint(*arc, 0)));
+            entry("终点", formatPoint(arcPoint(*arc, 1)));
+        }
+    }
+    if (const auto *path = std::get_if<Polyline>(&item.geometry))
+    {
+        entry("顶点数", QString::number(path->points.size()));
+        entry("闭合", path->closed ? "是" : "否");
+        if (item.planar() && !path->points.empty())
+        {
+            double length = 0;
+            for (std::size_t i = 1; i < path->points.size() + std::size_t(path->closed); ++i)
+            {
+                const auto a = path->points[i - 1], b = path->points[i % path->points.size()];
+                length += std::hypot(b.x - a.x, b.y - a.y);
+            }
+            entry("总长", QString::number(length, 'g', 10));
+        }
     }
     if (const auto *circle = std::get_if<Circle>(&item.geometry))
     {

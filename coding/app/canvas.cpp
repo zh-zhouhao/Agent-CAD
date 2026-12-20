@@ -4,6 +4,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QWheelEvent>
+#include <algorithm>
 #include <cmath>
 
 namespace pythonoda
@@ -26,27 +27,80 @@ void Canvas::report(const std::exception &error)
 void Canvas::activate(Tool tool)
 {
     cancelPreview();
+    const auto &selection = session.selection();
+    if ((tool == Tool::Copy || tool == Tool::Rotate || tool == Tool::Trim) && selection.empty())
+        throw std::invalid_argument(tool == Tool::Trim ? "请先选择修剪边界" : "请先选择要编辑的对象");
+    if (tool == Tool::Offset && selection.size() != 1)
+        throw std::invalid_argument("请先选择一条要偏移的曲线");
     tool_ = tool;
     if (toolChanged)
         toolChanged();
     setFocus();
-    if (note)
-        note(tool == Tool::Line     ? "请选择直线起点或输入 x,y"
-             : tool == Tool::Circle ? "请选择圆心或输入 x,y"
-                                    : "选择实体或拖动框选，Shift 加选，Ctrl 移除");
+    prompt();
+    update();
+}
+
+void Canvas::prompt()
+{
+    if (!note)
+        return;
+    const bool first = points_.empty();
+    switch (tool_)
+    {
+    case Tool::Select:
+        note("选择实体或拖动框选，Shift 加选，Ctrl 移除");
+        break;
+    case Tool::Line:
+        note(first ? "指定直线起点或输入 x,y" : "指定直线终点或输入 x,y");
+        break;
+    case Tool::Circle:
+        note(first ? "指定圆心或输入 x,y" : "指定圆周点或输入半径");
+        break;
+    case Tool::Polyline:
+        note(first ? "指定多段线起点" : "指定下一点，Enter 完成，C 闭合，Esc 取消");
+        break;
+    case Tool::Arc:
+        note(first ? "指定圆弧起点" : points_.size() == 1 ? "指定圆弧经过点" : "指定圆弧终点");
+        break;
+    case Tool::Rectangle:
+        note(first ? "指定矩形第一个角点" : "指定矩形对角点");
+        break;
+    case Tool::Copy:
+        note(first ? "指定复制基点" : "指定基点的目标位置");
+        break;
+    case Tool::Rotate:
+        note(first ? "指定旋转基点" : "输入角度（度）或指定方向，以 X 正向为 0°，逆时针为正");
+        break;
+    case Tool::Offset:
+        note(offset_ ? "点选偏移方向一侧" : "输入正的偏移距离后按 Enter");
+        break;
+    case Tool::Trim:
+        note("点选需要剪掉的区段，避开交点");
+        break;
+    }
+}
+
+void Canvas::setOrtho(bool enabled)
+{
+    ortho_ = enabled;
+    preview_.reset();
+    hit_.reset();
     update();
 }
 
 void Canvas::setSnapping(bool enabled)
 {
     snapping_ = enabled;
+    preview_.reset();
     hit_.reset();
     update();
 }
 
 void Canvas::cancelPreview()
 {
-    start_.reset();
+    points_.clear();
+    offset_.reset();
+    preview_.reset();
     hit_.reset();
     box_.reset();
     pan_.reset();
@@ -74,40 +128,125 @@ Point3d Canvas::pickPoint(QPointF pixel)
 {
     hit_.reset();
     const auto ratio = devicePixelRatioF();
-    if (snapping_ && drawingTool() && !pan_)
+    const auto pos = view.onPlane(pixel * ratio);
+    // 侧点和修剪点表达用户点击的区域，吸到边界上反而丢失方向。
+    if (!drawingTool() || tool_ == Tool::Offset || tool_ == Tool::Trim || pan_)
+        return pos;
+    std::optional<Point3d> base;
+    if (!points_.empty())
+        base = points_.back();
+    if (snapping_)
     {
         if (!snapIndex_)
-            snapIndex_.emplace(session.model(), view, ratio, rect());
-        hit_ = snapIndex_->nearest(pixel);
+            snapIndex_.emplace(session.model());
+        hit_ = snapIndex_->nearest(pos, snapTolerance(view, pixel, ratio), base);
         if (hit_)
             return hit_->point;
     }
-    return view.onPlane(pixel * ratio);
+    if (ortho_ && base && tool_ != Tool::Rectangle && tool_ != Tool::Arc)
+        return orthogonal(*base, pos);
+    return pos;
 }
 
-void Canvas::acceptPoint(Point3d point, std::optional<double> radius)
+void Canvas::finishEdit()
 {
-    if (!start_)
-    {
-        start_ = point;
-        if (note)
-            note(tool_ == Tool::Line ? "请选择终点或输入 x,y" : "请选择圆周点或输入半径");
-        update();
-        return;
-    }
-    if (tool_ == Tool::Line)
-        session.apply({oda::AddLine{{*start_, point}, session.layer()}});
-    else
-        session.apply({oda::AddCircle{{*start_, radius.value_or(std::hypot(point.x - start_->x, point.y - start_->y))}, session.layer()}});
     activate(Tool::Select);
     if (changed)
         changed();
     refresh();
 }
 
+void Canvas::finishPolyline(bool closed)
+{
+    session.apply({oda::AddPolyline{Polyline{points_, closed}, session.layer()}});
+    finishEdit();
+}
+
+void Canvas::trimAt(Point3d point)
+{
+    const auto &boundaries = session.selection();
+    const auto pixel = view.project(point);
+    const auto radius = QPointF(4, 4) * devicePixelRatioF();
+    std::optional<Handle> target;
+    for (auto id : view.select((pixel - radius).toPoint(), (pixel + radius).toPoint(), true))
+    {
+        if (boundaries.count(id) || !session.model().visible(id) || target == id)
+            continue;
+        if (target)
+            throw std::invalid_argument("拾取范围内有多个目标，请放大后再点选区段");
+        target = id;
+    }
+    if (!target)
+        throw std::invalid_argument("请点选边界以外的目标曲线");
+    session.apply({oda::TrimEntity{*target, {boundaries.begin(), boundaries.end()}, point}});
+}
+
+void Canvas::acceptPoint(Point3d point, std::optional<double> value)
+{
+    const auto &ids = session.selection();
+    if (tool_ == Tool::Trim)
+        trimAt(point);
+    else if (tool_ == Tool::Offset)
+    {
+        if (!offset_ || ids.size() != 1)
+            throw std::invalid_argument("请选择一条曲线并先输入正的偏移距离");
+        session.apply({oda::OffsetEntity{*ids.begin(), *offset_, point}});
+    }
+    else if (points_.empty() || tool_ == Tool::Polyline || (tool_ == Tool::Arc && points_.size() == 1))
+    {
+        if (!points_.empty())
+            validatePlanar(Line{points_.back(), point});
+        points_.push_back(point);
+        preview_.reset();
+        hit_.reset();
+        prompt();
+        update();
+        return;
+    }
+    else
+    {
+        const auto base = points_.front();
+        const auto dx = point.x - base.x, dy = point.y - base.y;
+        switch (tool_)
+        {
+        case Tool::Line:
+            session.apply({oda::AddLine{{base, point}, session.layer()}});
+            break;
+        case Tool::Circle:
+            session.apply({oda::AddCircle{{base, value.value_or(std::hypot(dx, dy))}, session.layer()}});
+            break;
+        case Tool::Arc:
+            session.apply({oda::AddArc{threePointArc(base, points_[1], point), session.layer()}});
+            break;
+        case Tool::Rectangle:
+            session.apply({oda::AddPolyline{rectangle(base, point), session.layer()}});
+            break;
+        case Tool::Copy:
+        case Tool::Rotate:
+        {
+            if (!value)
+                validatePlanar(Line{base, point});
+            const auto angle = value.value_or(std::atan2(dy, dx) * 180 / pi);
+            std::vector<oda::Edit> batch;
+            for (auto id : ids)
+                if (tool_ == Tool::Copy)
+                    batch.push_back(oda::CopyEntity{id, {dx, dy, 0}});
+                else if (std::remainder(angle, 360.0) != 0)
+                    batch.push_back(oda::RotateEntity{id, base, angle});
+            session.apply(batch);
+            break;
+        }
+        default:
+            throw std::logic_error("当前工具不接受该点");
+        }
+    }
+    finishEdit();
+}
+
 void Canvas::refresh(bool fit)
 {
     snapIndex_.reset();
+    preview_.reset();
     hit_.reset();
     try
     {
@@ -130,16 +269,35 @@ void Canvas::refresh(bool fit)
 void Canvas::execute(const QString &command)
 {
     const auto text = command.trimmed();
-    if (text.compare("LINE", Qt::CaseInsensitive) == 0 || text.compare("CIRCLE", Qt::CaseInsensitive) == 0)
+    const auto token = text.toUpper();
+    static const std::pair<const char *, Tool> tools[] = {{"LINE", Tool::Line},           {"CIRCLE", Tool::Circle},  {"PLINE", Tool::Polyline},
+                                                          {"POLYLINE", Tool::Polyline},   {"RECT", Tool::Rectangle}, {"RECTANG", Tool::Rectangle},
+                                                          {"RECTANGLE", Tool::Rectangle}, {"ARC", Tool::Arc},        {"COPY", Tool::Copy},
+                                                          {"ROTATE", Tool::Rotate},       {"OFFSET", Tool::Offset},  {"TRIM", Tool::Trim}};
+    for (auto [name, tool] : tools)
+        if (token == name)
+        {
+            activate(tool);
+            return;
+        }
+    if (tool_ == Tool::Polyline && (token.isEmpty() || token == "C" || token == "CLOSE"))
     {
-        activate(text.compare("LINE", Qt::CaseInsensitive) == 0 ? Tool::Line : Tool::Circle);
+        finishPolyline(!token.isEmpty());
         return;
     }
-    // 键盘坐标不参与捕捉。鼠标和键盘最终提交完全相同的绘制事务。
+    // 精确键入的坐标不经过正交和捕捉，鼠标与键盘共用提交逻辑。
     if (drawingTool() && !text.isEmpty() && (text.at(0).isDigit() || QString("+-.,").contains(text.at(0))))
     {
-        if (tool_ == Tool::Circle && start_ && !text.contains(','))
-            acceptPoint(*start_, input::number(text));
+        if (tool_ == Tool::Offset && !text.contains(','))
+        {
+            const auto distance = input::number(text);
+            if (distance <= distanceTolerance)
+                throw std::invalid_argument("偏移距离必须大于零");
+            offset_ = distance;
+            prompt();
+        }
+        else if ((tool_ == Tool::Circle || tool_ == Tool::Rotate) && !points_.empty() && !text.contains(','))
+            acceptPoint(points_.front(), input::number(text));
         else
             acceptPoint(input::point(text));
         return;
@@ -188,34 +346,104 @@ void Canvas::paintEvent(QPaintEvent *)
     {
         if (guides_)
             ui::paintDraftingGuides(p, size(), project({0, 0, 0}), project({1, 0, 0}), project({0, 1, 0}));
-        p.setPen(QPen(QColor("#48d8f2"), 2));
-        for (auto handle : session.selection())
+        auto drawArc = [&](const Arc &arc)
         {
-            const auto &geometry = session.model().entities.at(handle).geometry;
-            if (const auto *line = std::get_if<Line>(&geometry))
-                p.drawLine(project(line->start), project(line->end));
-            if (const auto *circle = std::get_if<Circle>(&geometry); circle && circle->normal.z == 1)
-                ring(circle->center, circle->radius);
-        }
-        if (start_)
+            QPolygonF samples;
+            const auto radius = QLineF(project(arc.center), project(arcPoint(arc, 0))).length();
+            const int count = static_cast<int>(std::clamp(std::ceil(arc.sweep * std::sqrt(radius)), 12.0, 2048.0));
+            for (int i = 0; i <= count; ++i)
+                samples << project(arcPoint(arc, double(i) / count));
+            p.drawPolyline(samples);
+        };
+        auto stroke = [&](const std::vector<Point3d> &points, bool closed)
+        {
+            QPolygonF vertices;
+            for (auto point : points)
+                vertices << project(point);
+            if (closed && !vertices.empty())
+                vertices << vertices.first();
+            p.drawPolyline(vertices);
+        };
+        auto drawSelection = [&]()
+        {
+            for (auto handle : session.selection())
+            {
+                const auto &entity = session.model().entities.at(handle);
+                const auto &geometry = entity.geometry;
+                if (auto *line = std::get_if<Line>(&geometry))
+                    p.drawLine(project(line->start), project(line->end));
+                else if (auto *circle = std::get_if<Circle>(&geometry); circle && circle->normal.z == 1)
+                    ring(circle->center, circle->radius);
+                else if (entity.planar())
+                {
+                    if (auto *arc = std::get_if<Arc>(&geometry))
+                        drawArc(*arc);
+                    if (auto *path = std::get_if<Polyline>(&geometry))
+                        stroke(path->points, path->closed);
+                }
+            }
+        };
+        p.setPen(QPen(QColor("#48d8f2"), 2));
+        drawSelection();
+        if (!points_.empty())
         {
             p.setPen(QPen(QColor("#60d8ed"), 1.3, Qt::DashLine));
-            p.drawLine(project(*start_), hit_ ? hit_->pixel : QPointF(cursor_));
-            if (tool_ == Tool::Circle)
+            const auto base = points_.back();
+            const auto end = preview_.value_or(base);
+            const auto dx = end.x - base.x, dy = end.y - base.y;
+            if (tool_ == Tool::Rectangle)
+                stroke({base, {end.x, base.y}, end, {base.x, end.y}}, true);
+            else if (tool_ == Tool::Arc && points_.size() == 2)
             {
-                const auto end = hit_ ? hit_->point : view.onPlane(QPointF(cursor_) * ratio);
-                ring(*start_, std::hypot(end.x - start_->x, end.y - start_->y));
+                try
+                {
+                    drawArc(threePointArc(points_.front(), base, end));
+                }
+                catch (const std::invalid_argument &)
+                {
+                    stroke({points_.front(), base, end}, false);
+                }
             }
+            else
+            {
+                stroke(points_, false);
+                p.drawLine(project(base), project(end));
+                if (tool_ == Tool::Circle)
+                    ring(base, std::hypot(dx, dy));
+                else if (preview_ && (tool_ == Tool::Copy || tool_ == Tool::Rotate))
+                {
+                    p.save();
+                    if (tool_ == Tool::Copy)
+                        p.translate(project(end) - project(base));
+                    else
+                    {
+                        p.translate(project(base));
+                        p.rotate(-std::atan2(dy, dx) * 180 / pi);
+                        p.translate(-project(base));
+                    }
+                    drawSelection();
+                    p.restore();
+                }
+            }
+            p.setPen(QPen(QColor("#88e1fa"), 1.6));
+            p.drawEllipse(project(base), 3, 3);
         }
         if (hit_)
         {
-            const auto pos = hit_->pixel;
+            const auto pos = project(hit_->point);
             p.setPen(QPen(QColor("#ffcd58"), 2));
-            if (hit_->center)
+            if (hit_->kind == SnapKind::Center)
                 p.drawEllipse(pos, 6, 6);
+            else if (hit_->kind == SnapKind::Intersection)
+            {
+                p.drawLine(pos - QPointF(5, 5), pos + QPointF(5, 5));
+                p.drawLine(pos - QPointF(-5, 5), pos + QPointF(-5, 5));
+            }
+            else if (hit_->kind == SnapKind::Midpoint)
+                p.drawPolygon(QPolygonF({pos + QPointF(0, -6), pos + QPointF(6, 5), pos + QPointF(-6, 5)}));
             else
                 p.drawRect(QRectF(pos - QPointF(5, 5), QSizeF(10, 10)));
-            p.drawText(pos + QPointF(10, -10), hit_->center ? "圆心" : "端点");
+            p.drawText(pos + QPointF(10, -10), snapLabel(hit_->kind));
         }
     }
     catch (const std::exception &e)
@@ -278,14 +506,23 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
             refresh();
         }
         const auto pos = pickPoint(e->localPos());
+        preview_ = pos;
         if (coordinates)
         {
             auto label = QString("X  %1     Y  %2").arg(pos.x, 0, 'f', 3).arg(pos.y, 0, 'f', 3);
             if (hit_)
-                label += hit_->center ? "    圆心" : "    端点";
-            if (start_)
-                label +=
-                    QString(tool_ == Tool::Line ? "    长度  %1" : "    半径  %1").arg(std::hypot(pos.x - start_->x, pos.y - start_->y), 0, 'f', 3);
+                label += "    " + snapLabel(hit_->kind);
+            if (!points_.empty())
+            {
+                const auto base = points_.back();
+                const auto dx = pos.x - base.x, dy = pos.y - base.y;
+                if (tool_ == Tool::Rotate)
+                    label += QString("    角度  %1°").arg(std::atan2(dy, dx) * 180 / pi, 0, 'f', 2);
+                else if (tool_ == Tool::Rectangle)
+                    label += QString("    %1 × %2").arg(std::abs(dx), 0, 'f', 2).arg(std::abs(dy), 0, 'f', 2);
+                else
+                    label += QString(tool_ == Tool::Circle ? "    半径  %1" : "    长度  %1").arg(std::hypot(dx, dy), 0, 'f', 3);
+            }
             coordinates(label);
         }
         if (box_ || drawingTool())
@@ -352,6 +589,18 @@ void Canvas::keyPressEvent(QKeyEvent *e)
         activate(Tool::Select);
         if (changed)
             changed();
+        return;
+    }
+    if (tool_ == Tool::Polyline && (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter))
+    {
+        try
+        {
+            finishPolyline(false);
+        }
+        catch (const std::exception &error)
+        {
+            report(error);
+        }
         return;
     }
     if (e->key() == Qt::Key_Delete && !drawingTool())

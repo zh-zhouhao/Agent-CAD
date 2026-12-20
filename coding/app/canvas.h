@@ -16,7 +16,14 @@ public:
     {
         Select,
         Line,
-        Circle
+        Circle,
+        Polyline,
+        Arc,
+        Rectangle,
+        Copy,
+        Rotate,
+        Offset,
+        Trim
     };
     explicit Canvas(std::unique_ptr<oda::Drawing> drawing, QString name, bool recovered = false);
     std::unique_ptr<RecoverySlot> recovery;
@@ -42,6 +49,7 @@ public:
     std::function<void(QString)> typeCommand;
     void activate(Tool tool);
     void setSnapping(bool enabled);
+    void setOrtho(bool enabled);
 
     void setGuides(bool enabled)
     {
@@ -78,14 +86,22 @@ protected:
 private:
     void report(const std::exception &e);
     Point3d pickPoint(QPointF pixel);
-    void acceptPoint(Point3d point, std::optional<double> radius = {});
+    void acceptPoint(Point3d point, std::optional<double> value = {});
+    void finishPolyline(bool closed);
+    void finishEdit();
+    void trimAt(Point3d point);
+    void prompt();
+    bool ortho_ = false;
     bool guides_ = true;
     bool snapping_ = true;
     std::optional<SnapIndex> snapIndex_;
     std::optional<SnapHit> hit_;
     QImage frame_;
     Tool tool_ = Tool::Select;
-    std::optional<Point3d> start_;
+    // 点列和偏移距离只属于当前预览。最后一次确认前，数据库和撤销栈均保持不变。
+    std::vector<Point3d> points_;
+    std::optional<double> offset_;
+    std::optional<Point3d> preview_;
     std::optional<QPoint> box_, pan_;
     QPoint cursor_;
     bool initial_ = true;

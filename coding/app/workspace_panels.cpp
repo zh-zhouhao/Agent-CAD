@@ -37,7 +37,9 @@ QWidget *Workspace::createConsole()
             [this]
             {
                 const auto line = input_->text().trimmed();
-                if (!line.isEmpty())
+                if (line.isEmpty() && current() && current()->tool() == Canvas::Tool::Polyline)
+                    command(line);
+                else if (!line.isEmpty())
                 {
                     if (commands_.isEmpty() || commands_.last() != line)
                         commands_.append(line);
