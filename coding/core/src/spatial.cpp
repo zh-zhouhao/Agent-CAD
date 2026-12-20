@@ -1,0 +1,101 @@
+#include <algorithm>
+#include <cmath>
+#include <pythonoda/core/spatial.h>
+#include <stdexcept>
+
+namespace pythonoda
+{
+namespace
+{
+void checkSize(double value)
+{
+    if (!std::isfinite(value) || value < 1e-6)
+        throw std::invalid_argument("实体尺寸必须是大于或等于 0.000001 的有限数值");
+}
+
+Bounds3d checked(Point3d a, Point3d b)
+{
+    // 极大坐标可能使尺寸在浮点加法中消失，不能把退化体交给建模内核。
+    for (double size : {b.x - a.x, b.y - a.y, b.z - a.z})
+        if (!std::isfinite(size) || size <= 0)
+            throw std::invalid_argument("实体坐标超出范围或尺寸低于坐标精度");
+    return {a, b};
+}
+
+Bounds3d measure(const Box &box)
+{
+    checkSize(box.length);
+    checkSize(box.width);
+    checkSize(box.height);
+    const auto p = box.corner;
+    return checked(p, {p.x + box.length, p.y + box.width, p.z + box.height});
+}
+
+Bounds3d measure(const Cylinder &c)
+{
+    checkSize(c.radius);
+    checkSize(c.height);
+    const auto p = c.base;
+    return checked({p.x - c.radius, p.y - c.radius, p.z}, {p.x + c.radius, p.y + c.radius, p.z + c.height});
+}
+
+Bounds3d measure(const Sphere &s)
+{
+    checkSize(s.radius);
+    const auto p = s.center;
+    return checked({p.x - s.radius, p.y - s.radius, p.z - s.radius}, {p.x + s.radius, p.y + s.radius, p.z + s.radius});
+}
+
+double trig(double value)
+{
+    return std::abs(value) < 1e-15 ? 0 : value;
+}
+} // namespace
+
+Point3d Bounds3d::center() const
+{
+    return {minimum.x + (maximum.x - minimum.x) / 2, minimum.y + (maximum.y - minimum.y) / 2, minimum.z + (maximum.z - minimum.z) / 2};
+}
+
+Bounds3d bounds(const Primitive &shape)
+{
+    return std::visit([](const auto &item) { return measure(item); }, shape);
+}
+
+void validateExtrusion(double height)
+{
+    checkSize(std::abs(height));
+}
+
+void validateDisplacement(Vector3d delta)
+{
+    if (!std::isfinite(std::hypot(delta.x, delta.y, delta.z)))
+        throw std::invalid_argument("空间位移必须为有限值");
+}
+
+ViewAngles ViewAngles::isometric()
+{
+    return {pi / 4, std::asin(1 / std::sqrt(3.0))};
+}
+
+ViewAngles ViewAngles::orbit(double horizontal, double vertical) const
+{
+    const auto yaw = azimuth + horizontal, pitch = elevation + vertical;
+    if (!std::isfinite(yaw) || !std::isfinite(pitch))
+        throw std::invalid_argument("视图角度无效");
+    return {std::remainder(yaw, 2 * pi), std::clamp(pitch, -pi / 2, pi / 2)};
+}
+
+Vector3d ViewAngles::eyeDirection() const
+{
+    const auto c = trig(std::cos(elevation));
+    return {trig(std::sin(azimuth)) * c, -trig(std::cos(azimuth)) * c, trig(std::sin(elevation))};
+}
+
+Vector3d ViewAngles::upDirection() const
+{
+    // 直接取纬向切线。正俯视和仰视时与 Z 轴做叉乘会退化成零向量。
+    const auto s = trig(std::sin(elevation));
+    return {-trig(std::sin(azimuth)) * s, trig(std::cos(azimuth)) * s, trig(std::cos(elevation))};
+}
+} // namespace pythonoda

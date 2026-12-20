@@ -1,0 +1,66 @@
+#include <cmath>
+#include <gtest/gtest.h>
+#include <limits>
+#include <pythonoda/core/model_snapshot.h>
+
+namespace pythonoda
+{
+TEST(Spatial, WorldPlacement)
+{
+    auto box = bounds(Box{{-5, 2, -3}, 10, 8, 6});
+    EXPECT_DOUBLE_EQ(box.center().x, 0);
+    EXPECT_DOUBLE_EQ(box.center().y, 6);
+    EXPECT_DOUBLE_EQ(box.center().z, 0);
+    auto c = bounds(Cylinder{{4, 8, -2}, 2, 20});
+    EXPECT_DOUBLE_EQ(c.minimum.x, 2);
+    EXPECT_DOUBLE_EQ(c.maximum.y, 10);
+    EXPECT_DOUBLE_EQ(c.center().z, 8);
+    EXPECT_DOUBLE_EQ(bounds(Sphere{{4, 3, 2}, 7}).minimum.z, -5);
+    EXPECT_NO_THROW(validateExtrusion(-5));
+}
+
+TEST(Spatial, InvalidInputs)
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(bounds(Box{{}, 1, -2, 3}), std::invalid_argument);
+    EXPECT_THROW(bounds(Sphere{{}, 1e-8}), std::invalid_argument);
+    EXPECT_THROW(bounds(Cylinder{{inf, 0, 0}, 2, 3}), std::invalid_argument);
+    EXPECT_THROW(bounds(Box{{1e24, 0, 0}, 1, 1, 1}), std::invalid_argument);
+    EXPECT_THROW(validateExtrusion(0), std::invalid_argument);
+    EXPECT_THROW(validateDisplacement({0, 0, inf}), std::invalid_argument);
+    EXPECT_THROW(ViewAngles{}.orbit(inf, 0), std::invalid_argument);
+}
+
+TEST(Spatial, CameraAtPolesAndIsometric)
+{
+    const auto iso = ViewAngles::isometric();
+    const auto eye = iso.eyeDirection();
+    EXPECT_NEAR(eye.x, -eye.y, 1e-12);
+    EXPECT_NEAR(eye.x, eye.z, 1e-12);
+    EXPECT_EQ(ViewAngles{}.upDirection().y, 1);
+    for (auto view : {ViewAngles{}, ViewAngles{0, 0}, ViewAngles{pi / 2, 0}, iso, iso.orbit(24, 3), iso.orbit(-30, -4)})
+    {
+        const auto d = view.eyeDirection(), u = view.upDirection();
+        EXPECT_NEAR(std::hypot(d.x, d.y, d.z), 1, 1e-12);
+        EXPECT_NEAR(std::hypot(u.x, u.y, u.z), 1, 1e-12);
+        EXPECT_NEAR(d.x * u.x + d.y * u.y + d.z * u.z, 0, 1e-12);
+    }
+}
+
+TEST(Spatial, SolidRoundtripChecksBoundsAndVolume)
+{
+    ModelSnapshot model;
+    auto &e = model.entities[42];
+    e.geometry = SolidInfo{bounds(Box{{}, 2, 3, 4}), 24};
+    EXPECT_FALSE(e.planar());
+    EXPECT_EQ(e.scriptType(), L"3DSOLID");
+    auto copy = model;
+    auto &solid = std::get<SolidInfo>(copy.entities[42].geometry);
+    EXPECT_TRUE(firstDifference(model, copy).empty());
+    solid.volume = 22;
+    EXPECT_FALSE(firstDifference(model, copy).empty());
+    solid.volume = 24;
+    solid.extents->maximum.z = 5;
+    EXPECT_FALSE(firstDifference(model, copy).empty());
+}
+} // namespace pythonoda

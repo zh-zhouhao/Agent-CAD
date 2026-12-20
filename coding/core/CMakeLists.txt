@@ -1,5 +1,6 @@
 add_library(cad_core STATIC
     include/pythonoda/core/snap_index.h src/snap_index.cpp
+    include/pythonoda/core/spatial.h src/spatial.cpp
     include/pythonoda/core/geometry.h src/geometry.cpp
     include/pythonoda/core/model_snapshot.h src/model_snapshot.cpp)
 add_library(Agent-ODA::Core ALIAS cad_core)
@@ -8,7 +9,7 @@ target_link_libraries(cad_core PRIVATE absl::strings)
 set_target_properties(cad_core PROPERTIES FOLDER "Agent-ODA/Core")
 
 if(BUILD_TESTING)
-    add_executable(geometry_tests tests/geometry_test.cpp tests/model_snapshot_test.cpp tests/snap_index_test.cpp)
+    add_executable(geometry_tests tests/spatial_test.cpp tests/geometry_test.cpp tests/model_snapshot_test.cpp tests/snap_index_test.cpp)
     target_link_libraries(geometry_tests PRIVATE Agent-ODA::Core GTest::gtest_main)
     set_target_properties(geometry_tests PROPERTIES FOLDER "Agent-ODA/Tests")
     gtest_discover_tests(geometry_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS "core")

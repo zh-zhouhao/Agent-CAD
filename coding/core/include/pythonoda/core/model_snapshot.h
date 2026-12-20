@@ -2,7 +2,8 @@
 
 #include <cstdint>
 #include <map>
-#include <pythonoda/core/geometry.h>
+#include <pythonoda/core/spatial.h>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -65,11 +66,18 @@ struct BlockInfo
     bool attributes = false;
 };
 
+// 外来实体可能缺少可用的建模器。不可测量的字段留空，不能将其解释为零体积。
+struct SolidInfo
+{
+    std::optional<Bounds3d> extents;
+    std::optional<double> volume;
+};
+
 struct EntityInfo
 {
     std::wstring type;
     std::wstring layer;
-    std::variant<std::monostate, Line, Circle, Arc, Polyline, TextLabel, Dimension, BlockInstance> geometry;
+    std::variant<std::monostate, Line, Circle, Arc, Polyline, TextLabel, Dimension, BlockInstance, SolidInfo> geometry;
     double thickness = 0;
     bool visible = true;
     bool planar() const;

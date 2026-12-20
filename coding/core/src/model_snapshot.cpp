@@ -66,6 +66,15 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
         return t->name == o.name && sameCoordinates(t->position, o.position) && sameCoordinates(t->scale, o.scale) &&
                angle(t->rotation, o.rotation) && sameCoordinates(t->normal, o.normal);
     }
+    if (const auto *s = std::get_if<SolidInfo>(&a.geometry))
+    {
+        const auto &o = std::get<SolidInfo>(b.geometry);
+        if (s->extents.has_value() != o.extents.has_value() || s->volume.has_value() != o.volume.has_value())
+            return false;
+        if (s->extents && (!sameCoordinates(s->extents->minimum, o.extents->minimum) || !sameCoordinates(s->extents->maximum, o.extents->maximum)))
+            return false;
+        return !s->volume || std::abs(*s->volume - *o.volume) <= distanceTolerance * std::max(std::abs(*s->volume), std::abs(*o.volume));
+    }
     // 未解析实体只比较类型、句柄和所属图层。
     return true;
 }
@@ -100,6 +109,8 @@ std::wstring EntityInfo::scriptType() const
         return L"DIMENSION";
     if (std::holds_alternative<BlockInstance>(geometry))
         return L"INSERT";
+    if (std::holds_alternative<SolidInfo>(geometry))
+        return L"3DSOLID";
     return type;
 }
 
