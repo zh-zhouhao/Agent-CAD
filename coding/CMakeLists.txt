@@ -11,3 +11,18 @@ if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     include(GoogleTest)
 endif()
+
+option(PYTHONODA_WITH_ODA "编译需要真实 Drawings SDK 的目标" OFF)
+if(PYTHONODA_WITH_ODA)
+    add_subdirectory(oda)
+endif()
+
+if(BUILD_TESTING)
+    find_program(PWSH_EXECUTABLE pwsh REQUIRED)
+    add_test(NAME Packaging.OdaRegistration COMMAND "${PWSH_EXECUTABLE}" -NoProfile
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/zhpkg/registration.ps1"
+        -Script "${PKG_TOOL_PATH}/zhpkg/Register-OdaDrawings.ps1"
+        -WorkDir "${CMAKE_BINARY_DIR}/tests/zhpkg"
+        -Dll "$<TARGET_FILE:GTest::gtest>")
+    set_tests_properties(Packaging.OdaRegistration PROPERTIES LABELS "package")
+endif()
