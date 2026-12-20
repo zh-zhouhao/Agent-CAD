@@ -1,0 +1,94 @@
+"""由 C++ 适配层调用。只加载用户明确选择的本地可信脚本与清单。"""
+from contextlib import redirect_stdout, redirect_stderr
+import inspect
+import io
+import json
+from pathlib import Path
+import re
+import runpy
+
+import cad
+
+_plugins = {}
+_commands = {}
+_pending = None
+_reserved = {"LINE", "CIRCLE", "CHPROP", "MOVE", "ERASE", "ZOOM_EXTENTS", "UNDO", "REDO", "LAYER"}
+
+
+def register(name):
+    def decorate(fn):
+        if _pending is None:
+            raise RuntimeError("只能在插件注册期间声明命令")
+        key = name.upper()
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", key):
+            raise ValueError("非法命令名")
+        if key in _reserved or key in _commands or key in _pending:
+            raise ValueError(f"命令已存在 {key}")
+        if (not inspect.isfunction(fn) or inspect.signature(fn).parameters
+                or inspect.iscoroutinefunction(fn) or inspect.isgeneratorfunction(fn)
+                or inspect.isasyncgenfunction(fn)):
+            raise TypeError("仅支持零参数同步函数")
+        _pending[key] = fn
+        return fn
+    return decorate
+
+
+def _load(path):
+    global _pending
+    manifest = Path(path).resolve(strict=True)
+    fields = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    for key in ("id", "version", "name", "entry"):
+        if not isinstance(fields.get(key), str) or not fields[key].strip():
+            raise ValueError(f"清单字段无效 {key}")
+    if type(fields.get("api_version")) is not int or fields["api_version"] != 1:
+        raise ValueError("插件 API 版本不兼容")
+    root = manifest.parent
+    entry = (root / fields["entry"]).resolve(strict=True)
+    if not entry.is_relative_to(root) or not entry.is_file() or entry.suffix.lower() != ".py":
+        raise ValueError("入口必须是插件目录内的 Python 文件")
+    key = fields["id"]
+    previous = _plugins.get(key)
+    if previous and (previous["enabled"] or previous["path"] != str(manifest)):
+        raise ValueError("插件标识重复")
+    if any(p["path"] == str(manifest) and p["id"] != key for p in _plugins.values()):
+        raise ValueError("清单标识已变更")
+    # 注册阶段没有文档写入权。只有入口全部执行成功后才发布这一批命令。
+    _pending = {}
+    try:
+        runpy.run_path(str(entry), run_name="cad_plugin_" + key)
+        if not _pending:
+            raise ValueError("插件没有注册命令")
+        record = dict(id=key, name=fields["name"], version=fields["version"],
+                      path=str(manifest), enabled=True, commands=list(_pending))
+        _plugins[key] = record
+        _commands.update(_pending)
+    finally:
+        _pending = None
+
+
+def dispatch(action, argument):
+    stream = io.StringIO()
+    with redirect_stdout(stream), redirect_stderr(stream):
+        if action == "load":
+            _load(argument)
+        elif action == "disable":
+            plugin = _plugins[argument]
+            if plugin["enabled"]:
+                for name in plugin["commands"]:
+                    _commands.pop(name, None)
+                plugin["enabled"] = False
+        elif action in ("script", "command"):
+            cad._generation = object()
+            cad._rejected = False
+            try:
+                if action == "script":
+                    runpy.run_path(str(Path(argument).resolve(strict=True)), run_name="__main__")
+                elif _commands[argument]() is not None:
+                    raise TypeError("插件命令必须返回 None")
+                if cad._rejected:
+                    raise RuntimeError("命令包含失败的编辑，已拒绝提交")
+            finally:
+                cad._generation = None
+        else:
+            raise ValueError("未知宿主操作")
+    return {"output": stream.getvalue(), "plugins": list(_plugins.values())}
