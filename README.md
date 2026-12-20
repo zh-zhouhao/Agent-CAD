@@ -2,9 +2,9 @@
 
 基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt 5 Widgets 和 Qt Advanced Docking System 构建可停靠工作区。核心与桌面层采用 Abseil。所有 CAD 宿主均嵌入 CPython，通过 pybind11 调用同一套文档和命令服务。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
 
-**CAD 内置 AI 助手**　按 **Ctrl+Shift+I** 打开。在“模型”页填写自建网关、模型名和密钥并测试连接。仅填写域名时会补全聊天路径。返回“任务”页，取消勾选“仅对话”，输入“在零件层画圆，圆心 (50, 30)，半径 15”，点“发送给模型”。可点“定位预览”检查绿色虚线圆，确认后一次建层并绘圆。无需选择孔位规则。
+**CAD 内置 AI 助手**　按 **Ctrl+Shift+I** 打开。在同一对话中发送“画圆，圆心 (50, 30)，半径 15”，确认后说“把这个圆的半径减半”。点 **定位预览** 核对两个圆，再点 **确认执行**。接着问“它的面积是多少？”。这些短句可直接在本机执行。其他自然语言问答在 **设置 → 模型连接** 配置自建网关。
 
-**孔位复核**　新图按 **Ctrl+Shift+R** 运行 [孔位样图](python/examples/assistant_holes.py)，选择 `EX-FLANGE-08`，点“修正并制表 → 本地预览”，核对两处偏差再确认。本地检查无需配置模型。见 [助手操作与开发说明](docs/09_CAD内置AI助手与知识库.md) 和 [知识库维护说明](knowledge/README.md)。
+**孔位复核**　新图按 **Ctrl+Shift+R** 运行 [孔位样图](python/examples/assistant_holes.py)，在助手的 **设置 → 知识库与规则** 选择 `EX-FLANGE-08`，返回对话发送“修正孔位并制表”，核对两处偏差再确认。本地检查无需配置模型。见 [助手操作与开发说明](docs/09_CAD内置AI助手与知识库.md) 和 [知识库维护说明](knowledge/README.md)。
 
 **Python 案例库**　从 [插件与脚本案例手册](docs/08_Python插件与脚本案例.md) 选一条工作流程。新建图后可直接运行 [阶梯轴脚本](python/examples/stepped_shaft.py)，也可以加载 [法兰](python/plugins/flange/plugin.json) 和 [孔工具](python/plugins/hole_tools/plugin.json)，依次执行 `FLANGE`、`CENTERMARKS`、`HOLETABLE`。框选默认法兰后，后两条命令的筛选孔径都填 14。
 
@@ -99,7 +99,7 @@ ctest --preset vs2022-x64-cad-debug
 | [Python 控制台](coding/app/scripting/python_console.cpp)、[代码编辑](coding/app/ui/python_editor.cpp)、[交互解释](python/cad/_console.py) | 每图一份输入和变量，运行整段或选区，输出与 CAD 命令历史分开 |
 | [录制器](coding/app/recording/recording_window.cpp)、[脚本模板](coding/app/recording/drawing_template.cpp)、[生成器](python/cad/_recording.py)、[命令参数](coding/app/scripting/plugin_command.cpp) | 从编辑记录生成脚本、绑定当前选集、验证回放并发布命令 |
 | [脚本调度](coding/app/scripting/script_controller.cpp)、[绑定](coding/python/engine.cpp)、[Python 包](python/cad) | 解释器、GIL、短期对象代理、注册和失败处理 |
-| [AI 助手](coding/app/assistant)、[模型协议及规则检索](coding/assistant)、[本地工具](python/cad/_assistant.py)、[共享孔位表](python/cad/hole_table.py) | 模型提出受限操作及绘圆参数。宿主检查、生成明细并在用户确认后执行和复核 |
+| [AI 助手](coding/app/assistant)、[模型协议及规则检索](coding/assistant)、[本地工具](python/cad/_assistant.py)、[共享孔位表](python/cad/hole_table.py) | [本机短句与追问](python/cad/_assistant_intents.py) 和模型共用 [几何工具](python/cad/_assistant_geometry.py)。宿主核对目标，用户确认后在事务内执行与复核 |
 | [桌面集成测试](coding/app/tests)、[数据库测试](coding/oda/tests) | 可运行的验收场景与边界情况 |
 
 ## 原图字节审计

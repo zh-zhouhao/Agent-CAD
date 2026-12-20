@@ -8,7 +8,7 @@
 
 | 工作场景 | 入口 | 结果 |
 | --- | --- | --- |
-| 助手复核 | [assistant_holes.py](examples/assistant_holes.py) → Ctrl+Shift+I → EX-FLANGE-08 | 本地预览，确认后修正两个孔和原表三格，一次撤销 |
+| 助手复核 | [assistant_holes.py](examples/assistant_holes.py) → Ctrl+Shift+I → 设置 → 知识库与规则 → EX-FLANGE-08 | 本地预览，确认后修正两个孔和原表三格，一次撤销 |
 | 法兰孔系 | [FLANGE](plugins/flange/plugin.json) → [CENTERMARKS、HOLETABLE](plugins/hole_tools/plugin.json) | 框选默认法兰，后两条命令分别填孔径 14，得到 8 组十字和 8 行孔位 |
 | 机械出图 | [stepped_shaft.py](examples/stepped_shaft.py) → [sheet_frame.py](examples/sheet_frame.py) | 五段阶梯轴、左端视图、尺寸、A3 横向图框和标题栏 |
 | 办公家具 | [office_plan.py](examples/office_plan.py) → [BLOCKCOUNT、BLOCKTAG](plugins/block_tools/plugin.json) | 统计 4 个工位和 6 把会议椅，框选后按空间顺序编号 |
@@ -17,9 +17,11 @@
 
 ## 助手如何复用 Python
 
-[内部工具](cad/_assistant.py) 将读取、规则检查和确认执行分开。绘圆复用 doc.layers.ensure 和 cad.draw.circle，新增图层和圆在同一事务中提交。孔径走已有的 RADIUS 命令，孔心使用实体属性，表格与 HOLETABLE 插件共用 [hole_table.py](cad/hole_table.py)。每次调用只在本次宿主命令里持有图元代理。最终写入前重新计算方案，事务内回读核对。
+[本机短句和追问](cad/_assistant_intents.py) 能识别“画个圆”“圆心 (50,30)”“直径 30”等连续输入。[调度器](cad/_assistant.py) 分开处理读图、预览和确认执行。[几何工具](cad/_assistant_geometry.py) 负责定位对象、测量、校验和事务复核。网关可提出预定义动作和结构化参数，不能直接执行脚本或指定句柄。
 
-工具入口供宿主编排使用。脚本和插件使用公开的 cad API，模型可以提出预定义动作和说明，绘圆时还可传入圆心、尺寸和图层。宿主只接受校验后的结构化参数。配置自建网关、回环测试和企业规则替换见 [CAD 内置 AI 助手与知识库](../docs/09_CAD内置AI助手与知识库.md)。
+绘图复用 `cad.draw`，编辑可调用 `cad.ops.execute` 的 `RADIUS`、`MOVE` 和 `COPY`。孔位表与 HOLETABLE 插件共用 [hole_table.py](cad/hole_table.py)。对象代理只在当前宿主命令内有效。连续对话保留的是宿主验证过的图纸版本和对象标识，每次操作重新读取几何。最终写入前重算方案，在事务内回读核对。
+
+工具入口供宿主编排使用。脚本和插件使用公开的 `cad` API。网关配置和测试见 [CAD 内置 AI 助手与知识库](../docs/09_CAD内置AI助手与知识库.md)。
 
 ## 在图纸里直接输入
 
