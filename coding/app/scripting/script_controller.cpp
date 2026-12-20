@@ -1,4 +1,4 @@
-#include "script_controller.h"
+#include "scripting/script_controller.h"
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QThread>

@@ -1,5 +1,5 @@
 #pragma once
-#include "drawing_template.h"
+#include "recording/drawing_template.h"
 #include <QPointer>
 #include <QWidget>
 #include <functional>

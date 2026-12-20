@@ -1,6 +1,6 @@
-#include "python_console.h"
+#include "scripting/python_console.h"
 #include "ui/icons.h"
-#include "workspace.h"
+#include "workspace/workspace.h"
 #include <DockAreaWidget.h>
 #include <DockManager.h>
 #include <DockSplitter.h>

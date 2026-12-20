@@ -1,7 +1,7 @@
-#include "python_console.h"
-#include "recording_window.h"
+#include "scripting/python_console.h"
+#include "recording/recording_window.h"
 #include "ui/icons.h"
-#include "workspace.h"
+#include "workspace/workspace.h"
 // MSVC 在实例化 Abseil 的哈希探测模板时误报不可达分支，仅在第三方头文件内调整。
 #pragma warning(push)
 #pragma warning(disable : 4702)

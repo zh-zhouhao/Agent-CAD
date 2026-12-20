@@ -1,4 +1,4 @@
-#include "snap_index.h"
+#include "drawing/snap_index.h"
 #include <cmath>
 
 namespace pythonoda

@@ -3,14 +3,47 @@ find_package(Qt5Widgets CONFIG REQUIRED)
 find_package(qtadvanceddocking-qt5 CONFIG REQUIRED)
 set(VCPKG_APPLOCAL_DEPS OFF)
 add_library(cad_workspace STATIC
-    drafting_dialogs.cpp workspace.h workspace.cpp workspace_actions.cpp workspace_files.cpp workspace_docks.cpp workspace_panels.cpp
-    ui/icons.h ui/icons.cpp ui/theme.h ui/theme.cpp
-    ui/drafting_guides.h ui/drafting_guides.cpp
-    snap_index.cpp snap_index.h recovery.cpp recovery.h
-    plugin_command.cpp
-    drawing_template.cpp drawing_template.h recording_window.cpp recording_window.h
-    python_console.cpp python_console.h ui/python_editor.cpp ui/python_editor.h
-    script_controller.cpp script_controller.h canvas.h canvas.cpp)
+    # workspace
+    workspace/command_line.cpp
+    workspace/inspector.cpp
+    workspace/recovery.cpp
+    workspace/recovery.h
+    workspace/workspace.cpp
+    workspace/workspace.h
+    workspace/workspace_actions.cpp
+    workspace/workspace_docks.cpp
+    workspace/workspace_files.cpp
+    workspace/workspace_panels.cpp
+    # drawing
+    drawing/canvas.cpp
+    drawing/canvas.h
+    drawing/drafting_dialogs.cpp
+    drawing/snap_index.cpp
+    drawing/snap_index.h
+    # recording
+    recording/drawing_template.cpp
+    recording/drawing_template.h
+    recording/recording_window.cpp
+    recording/recording_window.h
+    # scripting
+    scripting/plugin_command.cpp
+    scripting/plugin_manager.cpp
+    scripting/python_console.cpp
+    scripting/python_console.h
+    scripting/script_controller.cpp
+    scripting/script_controller.h
+    # ui
+    ui/drafting_guides.cpp
+    ui/drafting_guides.h
+    ui/icons.cpp
+    ui/icons.h
+    ui/python_editor.cpp
+    ui/python_editor.h
+    ui/theme.cpp
+    ui/theme.h
+)
+get_target_property(workspace_sources cad_workspace SOURCES)
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${workspace_sources})
 target_link_libraries(cad_workspace
     PUBLIC PythonOda::Commands Qt5::Widgets
     PRIVATE ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings)

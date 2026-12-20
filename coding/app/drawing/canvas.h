@@ -1,6 +1,6 @@
 #pragma once
-#include "recovery.h"
-#include "snap_index.h"
+#include "workspace/recovery.h"
+#include "drawing/snap_index.h"
 #include <QTimer>
 #include <QUuid>
 #include <QWidget>

@@ -1,5 +1,5 @@
 #include "ui/theme.h"
-#include "workspace.h"
+#include "workspace/workspace.h"
 #include <DockAreaWidget.h>
 #include <DockManager.h>
 #include <DockWidget.h>

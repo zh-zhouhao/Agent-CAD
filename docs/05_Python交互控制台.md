@@ -69,9 +69,9 @@ cad.ops.execute("ZOOM_EXTENTS")
 
 | 工程内路径 | 阅读重点 |
 | --- | --- |
-| `coding/app/workspace_docks.cpp`、`workspace_actions.cpp` | 注册独立的 `cad.python` 面板，处理菜单、快捷键、浮动和布局恢复 |
-| `coding/app/python_console.cpp`、`coding/app/ui/python_editor.cpp` | 每图的输入与输出、粘贴分流、行号、高亮、缩进和运行选区 |
-| `coding/app/script_controller.cpp`、`coding/python/engine.cpp` | 提交前绑定当前文档和选择，通过原生命令事务接收结果与错误 |
+| `coding/app/workspace/workspace_docks.cpp`、`workspace_actions.cpp` | 注册独立的 `cad.python` 面板，处理菜单、快捷键、浮动和布局恢复 |
+| `coding/app/scripting/python_console.cpp`、`coding/app/ui/python_editor.cpp` | 每图的输入与输出、粘贴分流、行号、高亮、缩进和运行选区 |
+| `coding/app/scripting/script_controller.cpp`、`coding/python/engine.cpp` | 提交前绑定当前文档和选择，通过原生命令事务接收结果与错误 |
 | `python/cad/_console.py`、`python/cad/_host.py` | 按图纸实例保存变量，捕获输出，保留异常位置，关闭图纸时清理 |
 | `coding/app/tests/python_cases.cpp` | `PythonHost.Console*` 覆盖窗口分离、粘贴、选区、文件脚本、切图、回滚、DWG 重开和布局恢复 |
 

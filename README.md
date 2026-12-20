@@ -65,7 +65,7 @@ git submodule update --init --recursive
 ## 用 VS Code 调试桌面程序
 
 1. 在 VS Code 打开仓库根目录，确保已安装 Microsoft C/C++ 扩展。按 **F5** 启动 **PythonOda · 调试 CAD**。首次会构建两个目标，后续按源文件变动增量构建。
-2. 例如在 [ScriptController::execute](coding/app/script_controller.cpp#L83) 的 `auto &session = canvas.session;` 设置断点。进入 CAD 后按 **Ctrl+Shift+R**，选择 [inspect_current.py](python/examples/inspect_current.py)。这个断点在选择脚本后触发，程序启动时不会自动执行脚本。
+2. 例如在 [ScriptController::execute](coding/app/scripting/script_controller.cpp#L83) 的 `auto &session = canvas.session;` 设置断点。进入 CAD 后按 **Ctrl+Shift+R**，选择 [inspect_current.py](python/examples/inspect_current.py)。这个断点在选择脚本后触发，程序启动时不会自动执行脚本。
 3. 按 **F10** 执行当前行后查看 `session`，按 **F5** 继续。也可以在界面、命令、几何和 Python 绑定的 C++ 源文件中设置断点。
 
 调试器只附加到 Debug 版桌面进程。它通过本机匿名管道调用独立的 Release 进程，后者使用原有 ODA 适配层和真实数据库。请勿将调试器附加到试用版 SDK 进程。位于 `coding/oda/src` 的 SDK 适配代码及在该进程内执行的文件存储代码不会命中桌面进程的断点。正常 Release 构建和 `Start-Oda.ps1` 仍使用单进程。
@@ -86,15 +86,15 @@ ctest --preset vs2022-x64-cad-debug
 | [ODA 登记](package_tools/zhpkg/README.md) | 原地登记、运行库校验、配置隔离 |
 | [运行时](coding/oda/src/runtime.cpp)、[文档](coding/oda/src/drawing.cpp)、[编辑](coding/oda/src/editing.cpp) | 初始化、数据库所有权、读写与事务撤销 |
 | [核心](coding/core) 和 [文件保护](coding/storage) | 空间几何、快照差异、原件保护、基线与备份 |
-| [停靠布局](coding/app/workspace_docks.cpp)、[面板](coding/app/workspace_panels.cpp)、[动作](coding/app/workspace_actions.cpp) | ADS 持久化、面板交互、Abseil 动作注册与状态联动 |
+| [停靠布局](coding/app/workspace/workspace_docks.cpp)、[面板](coding/app/workspace/workspace_panels.cpp)、[动作](coding/app/workspace/workspace_actions.cpp) | ADS 持久化、面板交互、Abseil 动作注册与状态联动 |
 | [界面绘制](coding/app/ui) | 深色主题、高 DPI 矢量图标、模型栅格与方向标记 |
-| [工作图和设置](coding/app/workspace_files.cpp)、[恢复目录](coding/app/recovery.cpp) | 工作路径、保存点、正常关闭和异常退出 |
-| [捕捉](coding/app/snap_index.cpp) | 逻辑像素索引、端点和圆心 |
-| [视口](coding/oda/src/viewport.cpp) 和 [画布](coding/app/canvas.cpp) | ODA WinBitmap、投影、平移缩放、拾取与预览 |
-| [会话](coding/commands/src/session.cpp) 和 [主窗口](coding/app/workspace.cpp) | 文档级选择、精确输入、命令、交互、关闭确认 |
-| [Python 控制台](coding/app/python_console.cpp)、[代码编辑](coding/app/ui/python_editor.cpp)、[交互解释](python/cad/_console.py) | 每图一份输入和变量，运行整段或选区，输出与 CAD 命令历史分开 |
-| [录制器](coding/app/recording_window.cpp)、[脚本模板](coding/app/drawing_template.cpp)、[生成器](python/cad/_recording.py)、[命令参数](coding/app/plugin_command.cpp) | 从编辑记录生成脚本、绑定当前选集、验证回放并发布命令 |
-| [脚本调度](coding/app/script_controller.cpp)、[绑定](coding/python/engine.cpp)、[Python 包](python/cad) | 解释器、GIL、短期对象代理、注册和失败处理 |
+| [工作图和设置](coding/app/workspace/workspace_files.cpp)、[恢复目录](coding/app/workspace/recovery.cpp) | 工作路径、保存点、正常关闭和异常退出 |
+| [捕捉](coding/app/drawing/snap_index.cpp) | 逻辑像素索引、端点和圆心 |
+| [视口](coding/oda/src/viewport.cpp) 和 [画布](coding/app/drawing/canvas.cpp) | ODA WinBitmap、投影、平移缩放、拾取与预览 |
+| [会话](coding/commands/src/session.cpp) 和 [主窗口](coding/app/workspace/workspace.cpp) | 文档级选择、精确输入、命令、交互、关闭确认 |
+| [Python 控制台](coding/app/scripting/python_console.cpp)、[代码编辑](coding/app/ui/python_editor.cpp)、[交互解释](python/cad/_console.py) | 每图一份输入和变量，运行整段或选区，输出与 CAD 命令历史分开 |
+| [录制器](coding/app/recording/recording_window.cpp)、[脚本模板](coding/app/recording/drawing_template.cpp)、[生成器](python/cad/_recording.py)、[命令参数](coding/app/scripting/plugin_command.cpp) | 从编辑记录生成脚本、绑定当前选集、验证回放并发布命令 |
+| [脚本调度](coding/app/scripting/script_controller.cpp)、[绑定](coding/python/engine.cpp)、[Python 包](python/cad) | 解释器、GIL、短期对象代理、注册和失败处理 |
 | [桌面集成测试](coding/app/tests)、[数据库测试](coding/oda/tests) | 可运行的验收场景与边界情况 |
 
 ## 原图字节审计

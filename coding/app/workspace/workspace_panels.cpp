@@ -1,5 +1,5 @@
 #include "ui/icons.h"
-#include "workspace.h"
+#include "workspace/workspace.h"
 #include <QAction>
 #include <QHeaderView>
 #include <QInputDialog>

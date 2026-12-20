@@ -1,5 +1,5 @@
-#include "python_console.h"
-#include "script_controller.h"
+#include "scripting/python_console.h"
+#include "scripting/script_controller.h"
 #include "ui/icons.h"
 #include "ui/python_editor.h"
 #include <QLabel>

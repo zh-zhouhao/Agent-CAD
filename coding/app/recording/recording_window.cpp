@@ -1,7 +1,7 @@
-#include "recording_window.h"
+#include "recording/recording_window.h"
 #include "ui/icons.h"
 #include "ui/python_editor.h"
-#include "workspace.h"
+#include "workspace/workspace.h"
 #include <QApplication>
 #include <QComboBox>
 #include <QFileDialog>

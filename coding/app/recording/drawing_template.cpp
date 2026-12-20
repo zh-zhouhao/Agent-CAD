@@ -1,5 +1,5 @@
-#include "drawing_template.h"
-#include "script_controller.h"
+#include "recording/drawing_template.h"
+#include "scripting/script_controller.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>

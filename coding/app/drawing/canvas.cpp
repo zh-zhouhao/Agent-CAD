@@ -1,4 +1,4 @@
-#include "canvas.h"
+#include "drawing/canvas.h"
 #include "ui/drafting_guides.h"
 #include <QKeyEvent>
 #include <QMouseEvent>

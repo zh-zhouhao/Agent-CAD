@@ -103,10 +103,10 @@ if __name__ == "__main__":
 | 位置 | 责任 |
 | --- | --- |
 | `coding/commands/src/session.cpp` | 成功写入后捕获编辑，按事务提交，跟随撤销、重做和历史分支 |
-| `coding/app/drawing_template.cpp` | 将录制对象转换成局部编号，生成预览，安全写入 UTF-8 文件，整目录发布插件 |
+| `coding/app/recording/drawing_template.cpp` | 将录制对象转换成局部编号，生成预览，安全写入 UTF-8 文件，整目录发布插件 |
 | `python/cad/_recording.py` | 生成只调用公开 CAD API 的 Python 函数，校验参数和对象，编译检查 |
-| `coding/app/recording_window.cpp` | 录制状态、目标图、参数输入、人工匹配、预览、回放和导出 |
-| `coding/app/plugin_command.cpp`、`python/cad/_host.py` | 执行前采集并复核命令参数。保留既有零参数插件函数调用方式 |
+| `coding/app/recording/recording_window.cpp` | 录制状态、目标图、参数输入、人工匹配、预览、回放和导出 |
+| `coding/app/scripting/plugin_command.cpp`、`python/cad/_host.py` | 执行前采集并复核命令参数。保留既有零参数插件函数调用方式 |
 | `coding/app/tests/recording_test.cpp` | 对照真实 ODA 图纸验证脚本、插件、锁层回滚、撤销、跨图匹配、鼠标绘图和高 DPI 界面 |
 
 本机验收材料位于 `build/acceptance/2026-12-20-recording-xy/`，包含 DWG、脚本、插件、界面截图和测试日志。构建目录可能被清理，长期保留的样例以工程里的 Python 文件和本文截图为准。

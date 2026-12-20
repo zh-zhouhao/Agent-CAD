@@ -1,6 +1,6 @@
-#include "python_console.h"
-#include "recording_window.h"
-#include "workspace.h"
+#include "scripting/python_console.h"
+#include "recording/recording_window.h"
+#include "workspace/workspace.h"
 #include <QAction>
 #include <QCloseEvent>
 #include <QDateTime>

@@ -1,5 +1,5 @@
-#include "python_console.h"
-#include "workspace.h"
+#include "scripting/python_console.h"
+#include "workspace/workspace.h"
 #include <DockManager.h>
 #include <DockWidget.h>
 #include <FloatingDockContainer.h>

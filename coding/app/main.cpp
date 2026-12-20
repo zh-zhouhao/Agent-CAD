@@ -1,5 +1,5 @@
 #include "ui/theme.h"
-#include "workspace.h"
+#include "workspace/workspace.h"
 #include <QApplication>
 #include <QMessageBox>
 #include <QScreen>

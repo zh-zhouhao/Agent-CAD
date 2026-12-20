@@ -1,6 +1,6 @@
 #pragma once
-#include "canvas.h"
-#include "script_controller.h"
+#include "drawing/canvas.h"
+#include "scripting/script_controller.h"
 #include <QMainWindow>
 
 class QComboBox;

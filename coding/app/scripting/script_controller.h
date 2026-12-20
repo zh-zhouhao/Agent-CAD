@@ -1,6 +1,6 @@
 #pragma once
-#include "../python/bridge.h"
-#include "canvas.h"
+#include "../../python/bridge.h"
+#include "drawing/canvas.h"
 #include <QLibrary>
 
 namespace pythonoda

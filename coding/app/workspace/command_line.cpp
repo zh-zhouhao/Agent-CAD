@@ -1,0 +1,69 @@
+#include "workspace/workspace.h"
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QScrollBar>
+#include <QStatusBar>
+
+namespace pythonoda
+{
+void Workspace::log(const QString &text)
+{
+    history_->appendPlainText(text);
+    // 紧凑窗口可能只容纳两条历史。让本次命令结果可见，用户正在复制时保留选区。
+    if (!history_->textCursor().hasSelection())
+        history_->verticalScrollBar()->setValue(history_->verticalScrollBar()->maximum());
+    if (isVisible() && !history_->isVisible())
+        statusBar()->showMessage(text.section('\n', 0, 0), 5000);
+}
+
+bool Workspace::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == input_ && event->type() == QEvent::KeyPress)
+    {
+        const auto key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Escape)
+        {
+            input_->clear();
+            historyIndex_ = commands_.size();
+            if (current())
+                current()->activate(Canvas::Tool::Select);
+            return true;
+        }
+        if ((key == Qt::Key_Up || key == Qt::Key_Down) && !commands_.isEmpty())
+        {
+            if (historyIndex_ == commands_.size())
+                draft_ = input_->text();
+            historyIndex_ = qBound(0, historyIndex_ + (key == Qt::Key_Up ? -1 : 1), commands_.size());
+            input_->setText(historyIndex_ == commands_.size() ? draft_ : commands_.at(historyIndex_));
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(object, event);
+}
+
+void Workspace::command(const QString &line)
+{
+    if (!current())
+    {
+        log("请先新建或打开图纸");
+        return;
+    }
+    try
+    {
+        if (scripts.registered(line))
+        {
+            if (!runPlugin(line.trimmed().toUpper()))
+                return;
+        }
+        else
+            current()->execute(line);
+        log(">  " + line);
+    }
+    catch (const std::exception &e)
+    {
+        log(QString::fromUtf8(e.what()));
+    }
+}
+
+} // namespace pythonoda

@@ -1,5 +1,5 @@
-#include "drawing_template.h"
-#include "workspace.h"
+#include "recording/drawing_template.h"
+#include "workspace/workspace.h"
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
