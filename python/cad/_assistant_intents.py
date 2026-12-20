@@ -1,0 +1,68 @@
+"""能精确匹配的常用短句在本地处理，其他自然语言交给网关，二者共用同一预览和确认。"""
+import re
+
+
+_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+_POINT = rf"\(({_NUMBER}),({_NUMBER})\)"
+_OBJECT = r"(?:这个圆|该圆|这个对象|它|刚才的圆|刚画的圆|此圆|这个|圆)"
+_PREFIX = rf"(?:把|将)?(?:{_OBJECT}的?)?再?"
+
+
+def route(text):
+    # 只匹配整句。带否定、条件或复合要求时不能抽出其中的一个动词直接操作。
+    compact = re.sub(r"\s+", "", text.translate(str.maketrans("（），？", "(),?"))).rstrip("。！!")
+    s = re.sub(r"^(?:麻烦|请)?(?:帮我|给我)?", "", compact)
+    q = s.rstrip("?")
+    if q in ("图纸概况", "当前图纸", "图纸统计", "图里有什么", "当前图纸有哪些对象", "当前图有多少个圆"):
+        return "describe", {"topic": "drawing"}
+    if q in ("有哪些图层", "图层列表", "列出图层", "列出所有图层", "当前图纸有哪些图层"):
+        return "describe", {"topic": "layers"}
+    if q in ("当前选集", "我选中了什么", "选中了什么", "查看选集", "选中对象的信息"):
+        return "describe", {"topic": "selection"}
+    if q in ("查看对象", "对象信息", "这个对象的属性", "它的属性", "这是什么", "它有多长"):
+        return "describe", {"topic": "object"}
+    if re.fullmatch(rf"(?:查看|查询|告诉我|测量|算一下)?(?:{_OBJECT}的?)?(?:现在的?|当前的?)?"
+                    r"(?:半径|直径|面积|周长|圆心|圆心坐标|尺寸|长度|图层|属性)(?:是?多少|是多少了|多大|在哪|在哪里|呢|是什么)?", q):
+        return "describe", {"topic": "circle" if re.search("半径|直径|圆心|圆的", q) else "object"}
+    if q in ("检查孔位", "检查当前图的孔位", "检查法兰孔位", "生成孔位表", "重新生成孔位表", "修正孔位", "修正孔位并制表"):
+        return {"生成孔位表": "table", "重新生成孔位表": "table", "修正孔位": "repair",
+                "修正孔位并制表": "repair_table"}.get(q, "check"), {}
+    if s.endswith("?"):
+        return None
+    if re.fullmatch(_PREFIX + r"(?:半径|直径)?(?:减半|缩小一半|缩小到一半|变成一半|缩小50%)", s):
+        return "resize_circle", {"factor": 0.5}
+    if re.fullmatch(_PREFIX + r"(?:半径|直径)?(?:翻倍|加倍|放大一倍|变成两倍)", s):
+        return "resize_circle", {"factor": 2}
+    match = re.fullmatch(_PREFIX + rf"(半径|直径)(改为|改成|设为|设置为|变成|调到|增加|加|减少|减)({_NUMBER})", s)
+    if match:
+        what, verb, value = match.groups()
+        n = float(value)
+        if verb in ("增加", "加", "减少", "减"):
+            return "resize_circle", {"delta": n * (-1 if verb in ("减少", "减") else 1) / (2 if what == "直径" else 1)}
+        return "resize_circle", {"radius" if what == "半径" else "diameter": n}
+    match = re.fullmatch(_PREFIX + rf"(?:半径|直径)?(?:缩放到|改为原来的|放大到|缩小到)({_NUMBER})(倍|%)", s)
+    if match:
+        return "resize_circle", {"factor": float(match[1]) / (100 if match[2] == "%" else 1)}
+    match = re.fullmatch(_PREFIX + r"圆心(?:移动到|移到|改成|设为|改为)" + _POINT, s)
+    if match:
+        return "set_center", dict(x=float(match[1]), y=float(match[2]))
+    match = re.fullmatch(_PREFIX + rf"(?:向|往)([上下左右])(?:平移|移动|移|复制)({_NUMBER})(?:个单位)?", s)
+    if match:
+        direction, amount = match.groups()
+        d = float(amount) * (-1 if direction in "左下" else 1)
+        return ("copy" if "复制" in s else "move"), dict(dx=d if direction in "左右" else 0,
+                                                         dy=d if direction in "上下" else 0,
+                                                         target="circle" if "圆" in s else "auto")
+    # 层名保留内部空格，避免将不同层名合并。
+    match = re.fullmatch(r"(?:请|帮我)?(新建图层|创建图层|把它移到图层|改到图层|移至图层)\s*[“「]?([\w .-]+)[”」]?[。！!]?", text.strip())
+    if match:
+        return "create_layer" if match[1] in ("新建图层", "创建图层") else "set_layer", dict(layer=match[2].strip())
+    match = re.fullmatch(r"(?:画|绘制)(?:一个|一条)?(直线|矩形),?(?:从|起点)?" + _POINT + r"(?:到|至|,|和)" + _POINT, s)
+    if match:
+        return ("draw_line" if match[1] == "直线" else "draw_rectangle"), dict(
+            zip(("x1", "y1", "x2", "y2"), map(float, match.groups()[1:])))
+    match = re.fullmatch(r"(?:画|绘制)(?:一个)?圆,?圆心" + _POINT + rf",?(半径|直径)({_NUMBER})", s)
+    if match:
+        return "draw_circle", dict(x=float(match[1]), y=float(match[2]),
+                                   radius=float(match[4]) / (2 if match[3] == "直径" else 1), layer="0")
+    return None

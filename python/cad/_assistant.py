@@ -1,10 +1,12 @@
-"""助手本地工具。模型可建议操作和绘圆参数，图纸校验、方案、执行与复核留在宿主。"""
+"""助手本地工具。模型可建议操作和制图参数，图纸校验、方案、执行与复核留在宿主。"""
 from collections import Counter
 from itertools import combinations
 import json
 from math import cos, dist, isfinite, radians, sin, tau
 
 import cad
+from . import _assistant_geometry as geometry
+from . import _assistant_intents as intents
 from . import hole_table
 
 
@@ -150,51 +152,19 @@ def _plan(doc, rule, intent):
     return dict(summary=summary, detail="\n".join(notes), stamp=stamp), changes, updates, rows
 
 
-def _circle(doc, action, data):
-    # 只接收协议层归一化后的参数。校验与复核共用这份数据，不解析模型的描述文字。
-    args = data.get("args")
-    if not isinstance(args, dict) or set(args) != {"x", "y", "radius", "layer"}:
-        raise ValueError("绘圆参数不完整或包含多余字段")
-    x, y, radius, name = (args[key] for key in ("x", "y", "radius", "layer"))
-    # 与宿主制图表单采用相同的数值范围，并避开几何内核的退化容差。
-    if any(type(v) not in (int, float) or not isfinite(v) or abs(v) > 1e9 for v in (x, y, radius)):
-        raise ValueError("绘圆坐标和半径必须是绝对值不超过 10 亿的有限数字")
-    if radius <= 1e-9 or any(v + radius == v or v - radius == v for v in (x, y)):
-        raise ValueError("半径太小，无法在该圆心位置可靠绘制")
-    if (not isinstance(name, str) or not name or name != name.strip() or not name.isprintable()
-            or len(name.encode("utf-16-le")) > 510 or any(c in name for c in '<>/\\":;?*|=,')):
-        raise ValueError("图层名无效，请使用普通图层名称")
-    layer = doc.layers.get(name)
-    if layer is not None:
-        name = layer.name
-        if layer.locked or not layer.visible:
-            raise ValueError(f"图层“{name}”已锁定、隐藏或冻结，请先核对图层状态")
-    # 已有层和待建层是不同的写入范围。确认前重查，不能静默变更建层计划。
-    stamp = _json(["draw_circle", args, name, layer is None])
-    geometry = f"圆心 ({x:.15g}, {y:.15g})  ·  半径 {radius:.15g}  ·  直径 {2 * radius:.15g}"
-    if action == "assistant_plan":
-        verb = "新建" if layer is None else "使用已有"
-        return dict(stamp=stamp, detail=f"{geometry}\n{verb}图层“{name}”，在模型空间新增 1 个圆。")
-    if action != "assistant_apply" or data.get("stamp") != stamp:
-        raise ValueError("绘圆方案已变化，请重新预览")
-
-    with doc.transaction("AI 绘制圆"):
-        doc.layers.ensure(name)
-        circle = cad.draw.circle((x, y), radius, layer=name)
-        actual = doc.entity(circle.id)
-        if (actual.type != "CIRCLE" or not actual.planar or actual.layer != name
-                or actual.center != (x, y) or actual.radius != radius):
-            raise RuntimeError("绘圆复核失败，已撤销本次建层和绘圆")
-        cad.ops.execute("ZOOM_EXTENTS")
-    return dict(detail=f"已在图层“{name}”绘制并复核 1 个圆。\n{geometry}\n一次 UNDO 可撤销本次全部写入。")
-
-
 def dispatch(action, data):
     doc = cad.context.active_document
     if action == "assistant_read":
+        # 本地短句只返回受约束的意图，不附带真实对象信息，也不进入网络历史。
+        route = intents.route(data.get("task", ""))
+        if route:
+            intent, args = route
+            if any(type(v) is float and not isfinite(v) for v in args.values()):
+                raise ValueError("数字超出范围，请检查输入。")
+            return dict(detail="", intent=intent, args=args)
         return _inspect(doc)
-    if data.get("intent") == "draw_circle":
-        return _circle(doc, action, data)
+    if data.get("intent") in geometry.ACTIONS:
+        return geometry.dispatch(doc, action, data)
     rule, intent = data["rule"], data["intent"]
     report, changes, updates, rows = _plan(doc, rule, intent)
     if action == "assistant_plan":
