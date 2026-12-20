@@ -4,15 +4,22 @@
 
 ## 按工作场景选择案例
 
-[插件与脚本案例手册](../docs/08_Python插件与脚本案例.md) 收录 10 个脚本和 7 个插件的操作步骤、参数说明和实际出图。加载清单后，插件命令在底部 CAD 命令栏运行。`.py` 文件用 **Ctrl+Shift+R** 运行。
+[插件与脚本案例手册](../docs/08_Python插件与脚本案例.md) 收录 11 个脚本和 7 个插件的操作步骤、参数说明和实际出图。加载清单后，插件命令在底部 CAD 命令栏运行。`.py` 文件用 **Ctrl+Shift+R** 运行。
 
 | 工作场景 | 入口 | 结果 |
 | --- | --- | --- |
+| 助手复核 | [assistant_holes.py](examples/assistant_holes.py) → Ctrl+Shift+I → EX-FLANGE-08 | 本地预览，确认后修正两个孔和原表三格，一次撤销 |
 | 法兰孔系 | [FLANGE](plugins/flange/plugin.json) → [CENTERMARKS、HOLETABLE](plugins/hole_tools/plugin.json) | 框选默认法兰，后两条命令分别填孔径 14，得到 8 组十字和 8 行孔位 |
 | 机械出图 | [stepped_shaft.py](examples/stepped_shaft.py) → [sheet_frame.py](examples/sheet_frame.py) | 五段阶梯轴、左端视图、尺寸、A3 横向图框和标题栏 |
 | 办公家具 | [office_plan.py](examples/office_plan.py) → [BLOCKCOUNT、BLOCKTAG](plugins/block_tools/plugin.json) | 统计 4 个工位和 6 把会议椅，框选后按空间顺序编号 |
 | 建筑柱网 | [COLUMNGRID](plugins/column_grid/plugin.json) | 自定义行列、间距和矩形柱宽（W）、柱高（H） |
 | 图纸检查 | [curve_lengths.py](examples/curve_lengths.py)、[check_geometry.py](examples/check_geometry.py) | 按图层汇总长度，检查重合圆、重合线和短线，只读输出 |
+
+## 助手如何复用 Python
+
+[内部工具](cad/_assistant.py) 将读取、规则检查和确认执行分开。孔径走已有的 RADIUS 命令，孔心使用实体属性，表格与 HOLETABLE 插件共用 [hole_table.py](cad/hole_table.py)。每次调用只在本次宿主命令里持有图元代理。最终写入前重新计算方案，事务内回读核对。
+
+工具入口供宿主编排使用。脚本和插件使用公开的 cad API，模型只返回预先定义的动作和说明。配置自建网关、回环测试和企业规则替换见 [CAD 内置 AI 助手与知识库](../docs/09_CAD内置AI助手与知识库.md)。
 
 ## 在图纸里直接输入
 

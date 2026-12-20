@@ -2,6 +2,8 @@
 
 基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt 5 Widgets 和 Qt Advanced Docking System 构建可停靠工作区。核心与桌面层采用 Abseil。所有 CAD 宿主均嵌入 CPython，通过 pybind11 调用同一套文档和命令服务。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
 
+**CAD 内置 AI 助手**　按 **Ctrl+Shift+I** 打开。新图按 **Ctrl+Shift+R** 运行 [孔位样图](python/examples/assistant_holes.py)，选择 `EX-FLANGE-08`，点“修正并制表 → 本地预览”，核对两处偏差再确认。需要自然语言任务时，在“模型”页手动填写自建网关、模型名和密钥。见 [助手操作与开发说明](docs/09_CAD内置AI助手与知识库.md) 和 [知识库维护说明](knowledge/README.md)。
+
 **Python 案例库**　从 [插件与脚本案例手册](docs/08_Python插件与脚本案例.md) 选一条工作流程。新建图后可直接运行 [阶梯轴脚本](python/examples/stepped_shaft.py)，也可以加载 [法兰](python/plugins/flange/plugin.json) 和 [孔工具](python/plugins/hole_tools/plugin.json)，依次执行 `FLANGE`、`CENTERMARKS`、`HOLETABLE`。框选默认法兰后，后两条命令的筛选孔径都填 14。
 
 **二维工程制图**　从“标注”“块”和“编辑”菜单使用文字、尺寸标注、块管理、镜像、矩形和环形阵列、延伸及圆角。新建图后按 Ctrl+Shift+R 运行 [带标注的四孔板](python/examples/dimensioned_plate.py)，详见 [二维工程制图与 Python 接口](docs/07_二维工程制图与Python接口.md)。
@@ -65,7 +67,7 @@ git submodule update --init --recursive
 ## 用 VS Code 调试桌面程序
 
 1. 在 VS Code 打开仓库根目录，确保已安装 Microsoft C/C++ 扩展。按 **F5** 启动 **PythonOda · 调试 CAD**。首次会构建两个目标，后续按源文件变动增量构建。
-2. 例如在 [ScriptController::execute](coding/app/scripting/script_controller.cpp#L83) 的 `auto &session = canvas.session;` 设置断点。进入 CAD 后按 **Ctrl+Shift+R**，选择 [inspect_current.py](python/examples/inspect_current.py)。这个断点在选择脚本后触发，程序启动时不会自动执行脚本。
+2. 例如在 [ScriptController::execute](coding/app/scripting/script_controller.cpp#L84) 的 `auto &session = canvas.session;` 设置断点。进入 CAD 后按 **Ctrl+Shift+R**，选择 [inspect_current.py](python/examples/inspect_current.py)。这个断点在选择脚本后触发，程序启动时不会自动执行脚本。
 3. 按 **F10** 执行当前行后查看 `session`，按 **F5** 继续。也可以在界面、命令、几何和 Python 绑定的 C++ 源文件中设置断点。
 
 调试器只附加到 Debug 版桌面进程。它通过本机匿名管道调用独立的 Release 进程，后者使用原有 ODA 适配层和真实数据库。请勿将调试器附加到试用版 SDK 进程。位于 `coding/oda/src` 的 SDK 适配代码及在该进程内执行的文件存储代码不会命中桌面进程的断点。正常 Release 构建和 `Start-Oda.ps1` 仍使用单进程。
@@ -95,6 +97,7 @@ ctest --preset vs2022-x64-cad-debug
 | [Python 控制台](coding/app/scripting/python_console.cpp)、[代码编辑](coding/app/ui/python_editor.cpp)、[交互解释](python/cad/_console.py) | 每图一份输入和变量，运行整段或选区，输出与 CAD 命令历史分开 |
 | [录制器](coding/app/recording/recording_window.cpp)、[脚本模板](coding/app/recording/drawing_template.cpp)、[生成器](python/cad/_recording.py)、[命令参数](coding/app/scripting/plugin_command.cpp) | 从编辑记录生成脚本、绑定当前选集、验证回放并发布命令 |
 | [脚本调度](coding/app/scripting/script_controller.cpp)、[绑定](coding/python/engine.cpp)、[Python 包](python/cad) | 解释器、GIL、短期对象代理、注册和失败处理 |
+| [AI 助手](coding/app/assistant)、[模型协议及规则检索](coding/assistant)、[本地工具](python/cad/_assistant.py)、[共享孔位表](python/cad/hole_table.py) | 模型只选择已开放的意图。宿主检查、生成明细并在用户确认后执行和复核 |
 | [桌面集成测试](coding/app/tests)、[数据库测试](coding/oda/tests) | 可运行的验收场景与边界情况 |
 
 ## 原图字节审计

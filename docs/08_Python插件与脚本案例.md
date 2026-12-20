@@ -110,6 +110,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 
 | 场景 | 脚本或清单 | 值得看的接口 |
 | --- | --- | --- |
+| 孔位检查与修正 | [assistant_holes.py](../python/examples/assistant_holes.py) | 空白图运行，按 Ctrl+Shift+I 打开[助手](../docs/09_CAD内置AI助手与知识库.md)，选择 EX-FLANGE-08，预览或确认修正两孔并更新旧表 |
 | 打印图纸信息 | [inspect_current.py](../python/examples/inspect_current.py) | `doc.layers`、`doc.model_space`、`cad.context.selection` |
 | 圆批量归层或改半径 | [MOVE_HOLES](../python/plugins/holes/plugin.json)、[resize_holes.py](../python/examples/resize_holes.py) | `CHPROP`、`RADIUS`、批量操作和撤销 |
 | 轮廓和长圆孔 | [PLATE](../python/plugins/plate/plugin.json)、[drafting_tools.py](../python/examples/drafting_tools.py) | 偏移、复制、旋转、修剪与捕捉 |
@@ -119,7 +120,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 ## 8　使用边界与回归测试
 
 - 每个绘制案例只修改当前图纸。取消参数框不执行插件，异常会回滚本次图形修改。目标层锁定、隐藏或冻结时，新案例停止写入。脚本不会自动保存或发送图纸。
-- 孔位表、中心线与块编号都是独立几何或文字，源对象移动、改径或删除后不会同步更新。表格内句柄仅用于核对当前 DWG。实际出图前请复核尺寸、文字位置和单位。
+- 孔位表、中心线与块编号都是独立几何或文字，源对象移动、改径或删除后不会自动更新。助手可按明确选择的同一组孔更新结构完整的单张孔位表。表格内句柄仅用于核对当前 DWG。实际出图前请复核尺寸、文字位置和单位。
 - 新图中重复运行绘制脚本或 `FLANGE`、`COLUMNGRID`、`HOLETABLE` 会继续添加图元。需要改变参数时，先撤销旧结果或换一张新图。
 - [集成测试源码](../coding/app/tests/examples_test.cpp) 直接加载案例文件和清单。`PythonExamples.*` 覆盖参数对话框、多命令插件的停用和重新启用、混合选集、错误回滚、撤销、DWG 保存重开和图形比对。常规窗口和 150% 缩放都运行这些用例。
 - 继续开发可参考 [宿主内 Python 开发](../python/README.md) 和 [API 类型提示](../python/cad/__init__.pyi)。新增命令时在函数内读取 `cad.context`，避免在插件全局保存文档和实体代理。
