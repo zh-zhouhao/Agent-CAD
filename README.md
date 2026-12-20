@@ -1,122 +1,314 @@
-# PythonOda
+# ![Agent-ODA · 可编程的二维 DWG 制图平台](docs/assets/readme/agent-oda.png)
 
-基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt 5 Widgets 和 Qt Advanced Docking System 构建可停靠工作区。核心与桌面层采用 Abseil。所有 CAD 宿主均嵌入 CPython，通过 pybind11 调用同一套文档和命令服务。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
+<p align="center">
+  <a href="#quickstart"><strong>快速上手</strong></a> ·
+  <a href="#build"><strong>源码构建</strong></a> ·
+  <a href="#python">Python 控制台</a> ·
+  <a href="#recorder">绘图录制</a> ·
+  <a href="#assistant">AI 助手</a> ·
+  <a href="#architecture">架构</a> ·
+  <a href="#guides">文档</a>
+</p>
 
-**CAD 内置 AI 助手**　按 **Ctrl+Shift+I** 打开。在同一对话中发送“画圆，圆心 (50, 30)，半径 15”，确认后说“把这个圆的半径减半”。点 **定位预览** 核对两个圆，再点 **确认执行**。接着问“它的面积是多少？”。这些短句可直接在本机执行。其他自然语言问答在 **设置 → 模型连接** 配置自建网关。点 **保存配置和密钥** 后，下次启动可自动沿用本机 Windows 凭据管理器中的密钥，联网授权仍需重新勾选。
+**Agent-ODA** 是一款支持 Python 二次开发的 Windows 桌面 CAD。你可以在同一张 DWG 中手工绘图、运行脚本、检查孔位，还能把绘图过程录成 Python 模板，调好参数后发布为一条 CAD 命令。
 
-**孔位复核**　新图按 **Ctrl+Shift+R** 运行 [孔位样图](python/examples/assistant_holes.py)，在助手的 **设置 → 知识库与规则** 选择 `EX-FLANGE-08`，返回对话发送“修正孔位并制表”，核对两处偏差再确认。本地检查无需配置模型。见 [助手操作与开发说明](docs/09_CAD内置AI助手与知识库.md) 和 [知识库维护说明](knowledge/README.md)。
+下图用两个 Python 插件绘制八孔法兰、标记孔中心并生成孔位表。每个圆、每条中心线和表格文字都可继续编辑。
 
-**Python 案例库**　从 [插件与脚本案例手册](docs/08_Python插件与脚本案例.md) 选一条工作流程。新建图后可直接运行 [阶梯轴脚本](python/examples/stepped_shaft.py)，也可以加载 [法兰](python/plugins/flange/plugin.json) 和 [孔工具](python/plugins/hole_tools/plugin.json)，依次执行 `FLANGE`、`CENTERMARKS`、`HOLETABLE`。框选默认法兰后，后两条命令的筛选孔径都填 14。
+![在 Agent-ODA 中输入 FLANGE 绘制法兰，框选后用 CENTERMARKS 标记八个孔，再运行 HOLETABLE 生成孔位表](docs/assets/readme/flange-workflow.gif)
 
-**二维工程制图**　从“标注”“块”和“编辑”菜单使用文字、尺寸标注、块管理、镜像、矩形和环形阵列、延伸及圆角。新建图后按 Ctrl+Shift+R 运行 [带标注的四孔板](python/examples/dimensioned_plate.py)，详见 [二维工程制图与 Python 接口](docs/07_二维工程制图与Python接口.md)。
+> [!IMPORTANT]
+> **仓库不含 ODA Drawings C++ SDK。** 构建完整 CAD 需要自行从 [ODA 官方网站](https://www.opendesign.com/products/drawings) 获取开发包并完成授权，也可[申请官方试用](https://www.opendesign.com/free-trial)。构建还依赖两个 Git 子模块，请先核对[访问条件](#dependencies)。
+>
+> 当前版本面向技术评估，聚焦二维模型空间，暂未提供生产安装包。建议先用仓库样例或图纸副本验证自己的工作流程。
 
-**工作区操作**　拖动图层、属性或命令行的标题可改变停靠位置。关闭后可在“视图”菜单找回，Ctrl+9 直接唤起命令行。F7 控制栅格和 XY 方向，F9 单独控制对象捕捉。详见 [工程工作区操作与界面架构](docs/03_工程工作区操作与界面架构.md)。
+## 功能概览
 
-**Python 控制台**　按 **Ctrl+Shift+P** 打开独立窗口。单行输入 `len(cad.context.active_document.model_space)` 后按 Enter。多行代码可以直接粘贴，按 Ctrl+Enter 运行全部或选区。详见 [Python 交互控制台](docs/05_Python交互控制台.md)。
-
-**绘图录制器**　按 **Ctrl+Shift+M** 打开录制器，点“开始录制”，绘制完成后点状态栏的“停止录制”。预览 Python、调整参数并在新图回放。要反复使用，成功回放后发布插件，每次执行 CAD 命令时填写尺寸。见 [绘图录制与 Python 模板](docs/06_绘图录制与Python模板.md)。
-
-## 在已配置的开发机上运行
-
-1. 双击 [start_cad.bat](build_tools/start_cad.bat)，也可以把 DWG 拖到这个入口。启动脚本检查登记的运行库并为当前进程准备依赖路径。直接从资源管理器双击构建目录里的 exe 可能找不到 DLL。
-2. 在工具栏点“插件”，再点“加载清单”，选择 [四孔板清单](python/plugins/plate/plugin.json)，关闭插件管理器。
-3. 在底部命令栏输入 `PLATE` 并回车。预期为 160 × 90 的轮廓、4 个半径为 5 的孔，以及每个孔的十字中心线。点选圆周查看圆心、半径、法向与图层。
-4. 点“保存副本”，指定新的 DWG 文件。再点“打开”检查副本。保存副本保持当前工作路径和修改标记。切回原标签，输入 `UNDO` 一次撤销整板，`REDO` 恢复。
-5. 点“运行脚本”选择 [inspect_current.py](python/examples/inspect_current.py)，在 Python 控制台查看模型空间统计。更多示例见 [Python 开发说明](python/README.md)。
-
-脚本在当前用户权限下同步执行。只运行已审查的可信脚本和插件。激活器、开发包、本机配置、生成的图纸都不进入 Git。
-
-## 原生操作
-
-| 入口 | 行为 |
+| 工作场景 | 可用功能 |
 | --- | --- |
-| 新建、打开、标签页 | 每份图纸分别持有数据库、选择、绘制目标层和撤销历史。打开失败保留原标签 |
-| 鼠标操作 | 中键拖动平移，滚轮以光标为锚点缩放，F3 全图。左至右框选包含对象，右至左框选相交对象，Shift 加选，Ctrl 移除 |
-| 直线、圆 | 依次选取两点，Esc 或右键取消。命令栏可精确输入 `LINE 0,0 120,0`、`CIRCLE 60,30 12` |
-| 图层和属性 | `LAYER 轮廓` 新建绘制目标层，`CHPROP 轮廓` 批量改层。右侧列表指定后续绘制目标，不改变图纸中已有的 CLAYER |
-| 编辑 | `MOVE 10,-5` 和 `ERASE` 对选择集执行一次批量操作。`UNDO`、`REDO` 管理编辑历史。`ZOOM_EXTENTS` 显示全图 |
-| 保存与另存 | Ctrl+S 保存，Ctrl+Shift+S 另存为，保存副本保持工作路径与修改状态。工作图限本会话另存产生的本地固定 NTFS 文件，关闭再打开后按外部原件保护 |
-| 恢复 | 每 5 分钟为发生变化的未保存图纸建立恢复副本，每张保留两版。文件菜单支持手动创建和检查恢复图 |
-| 精确绘制 | F9 开关端点与圆心捕捉。输入 `LINE` 或 `CIRCLE`，可混合点击、输入坐标和输入半径。命令栏 ↑ ↓ 翻阅历史 |
-| 图层与属性 | 图层列表支持查找、锁定、解锁、隐藏和显示。选中单个对象后双击绿色属性值，在命令栏编辑并回车。选中多个圆可输入 `RADIUS 6` |
-| 工作区 | 最多记录 10 个最近打开的 DWG，同一路径切回已有标签。退出时记住布局、栅格和捕捉开关。视图菜单可重置布局 |
+| 二维绘图 | 直线、多段线、矩形、圆、三点圆弧，支持精确坐标、正交约束和对象捕捉 |
+| 图形编辑 | 移动、复制、旋转、镜像、偏移、修剪、延伸、圆角、矩形阵列与环形阵列 |
+| 工程表达 | 单行文字，水平、垂直、对齐、半径和直径标注，块定义、插入与参照管理 |
+| 图纸管理 | 多文档标签、独立选集和撤销历史，可停靠的图层、属性与命令面板，DWG 另存、备份与恢复 |
+| Python 扩展 | 独立控制台、脚本文件、带参数的插件命令，读取当前文档、图层、模型空间与选集 |
+| 录制与复用 | 将已提交的绘图操作转成可读的 Python，调整模板参数，跨图回放并发布命令 |
+| 智能辅助 | 查询几何、预览修改、确认执行，按本地知识库检查孔径与孔位，复核并更新孔位表 |
+
+<a name="quickstart"></a>
+
+## 快速上手
+
+首次使用请先完成[源码构建](#build)。已配置的开发机可双击 [start_cad.bat](build_tools/start_cad.bat) 启动，也可以将 DWG 拖到这个文件上。
+
+### 用三条命令绘制八孔法兰
+
+1. 新建空白图，打开 **Python → 插件 → 加载清单**，依次加载 [法兰插件](python/plugins/flange/plugin.json) 和 [孔工具插件](python/plugins/hole_tools/plugin.json)。关闭插件管理器。
+2. 按 **Ctrl+9** 打开 CAD 命令栏，输入 `FLANGE` 并回车。保留默认值，点击 **执行命令**。外径为 160，内径为 64，8 个 Ø14 孔均布在直径为 120 的分度圆上。
+3. 从左向右框住整个法兰。输入 `CENTERMARKS`，将**筛选孔径设为 14**，得到 8 组十字中心线。
+4. 保持选集，输入 `HOLETABLE`，**再次填写 14**。按 **F3** 查看全图，右侧应有 8 行孔位数据。筛选值为 0 时，内孔和外轮廓也会计入。
+5. 按一次 **Ctrl+Z** 撤销孔位表，按 **Ctrl+Y** 恢复。使用 **保存副本** 输出新 DWG，重新打开即可检查各个图元。
+
+插件只在本次进程中启用。管理器支持查看名称、版本、路径和状态，也可以停用或重新启用插件。
+
+### 换一张图试试
+
+| 机械制图 | 建筑与室内 |
+| :---: | :---: |
+| ![五段阶梯轴的主视图、端视图与 A3 横向图框](docs/assets/example-shaft.png) | ![办公平面中的工位、会议桌椅与家具编号](docs/assets/example-tagged.png) |
+| 先运行 [阶梯轴](python/examples/stepped_shaft.py)，再叠加 [A3 图框与标题栏](python/examples/sheet_frame.py) | 运行 [办公平面](python/examples/office_plan.py)，加载 [块工具](python/plugins/block_tools/plugin.json) 后框选家具，用 `BLOCKTAG` 编号 |
+
+仓库提供 [11 个脚本](python/examples) 和 [7 个插件](python/plugins)，插件共包含 9 条示例命令。按 **Ctrl+Shift+R** 运行脚本文件，插件则通过清单加载。更多案例包括[带标注的安装板](python/examples/dimensioned_plate.py)、[柱网](python/plugins/column_grid/plugin.json)与[重复图元检查](python/examples/check_geometry.py)。
+
+<details>
+<summary><strong>工作区快捷键与选择方式</strong></summary>
+
+| 操作 | 入口 |
+| --- | --- |
+| 平移、缩放、显示全图 | 中键拖动、滚轮缩放、F3 |
+| 栅格、正交、对象捕捉 | F7、F8、F9 |
+| 框选与调整选集 | 向右拖框选完全包含的对象，向左拖框也选相交对象。Shift 加选，Ctrl 移除 |
+| CAD 命令栏 | Ctrl+9。可输入 `LINE 0,0 120,0` 或 `CIRCLE 60,30 12`，↑ / ↓ 翻阅历史 |
+| 取消交互 | Esc 或右键取消尚未提交的预览 |
+| 图层和属性 | 右侧指定绘制目标层。双击绿色属性值可在命令栏编辑。多选圆后用 `RADIUS 6` 批量修改 |
+| 保存与另存为 | Ctrl+S、Ctrl+Shift+S |
+| 找回窗口 | 在 **视图** 菜单重新打开面板或重置工作区布局 |
+
+</details>
+
+<a name="python"></a>
+
+## 在图纸里运行 Python
+
+按 **Ctrl+Shift+P** 打开独立的 Python 控制台。单行输入按 **Enter** 执行，多行编辑器按 **Ctrl+Enter** 运行选区或整段。每张图纸都有自己的输入和变量，Python 输出与 CAD 命令历史分开显示。
+
+在一张新图中粘贴下面的代码。矩形和四个孔在一个事务中创建，运行后控制台应输出 `对象数量 5`。
+
+```python
+import cad
+
+doc = cad.context.active_document
+with doc.transaction("四孔板"):
+    cad.draw.rectangle((0, 0), (120, 70))
+    for x in (15, 105):
+        for y in (15, 55):
+            cad.draw.circle((x, y), 6)
+
+cad.ops.execute("ZOOM_EXTENTS")
+print("对象数量", len(doc.model_space))
+```
+
+![多行编辑器绘制四孔板，单行输入添加文字，分两次撤销文字和整块板](docs/assets/readme/python-console.gif)
+
+再在单行框输入 `cad.draw.text((38, 33), 'PLATE  120 x 70', height=4)`。回到画布按两次 **Ctrl+Z**，第一次移除文字，第二次撤销整块板。
+
+`cad` 由桌面宿主提供，依赖内置模块 `_cad_native`。在普通 Python 终端中运行这些脚本无法访问图纸。开发时可以查阅 [Python SDK 使用说明](python/README.md)、[类型声明](python/cad/__init__.pyi) 和[插件命令源码](python/plugins/flange/main.py)。
+
+<a name="recorder"></a>
+
+## 把手工绘图变成可复用命令
+
+按 **Ctrl+Shift+M** 打开绘图录制器，点击 **开始录制**。在图中建层、画外框和安装孔，再从状态栏停止录制。录制器会根据成功提交的编辑生成 Python 源码，可直接预览或导出 `.py`。
+
+![录制一个 120 × 80 的四孔板，查看生成的 Python，将长度 W 改为 180 后在新图回放](docs/assets/readme/drawing-recorder.gif)
+
+模板最多提取四个参数，分别是**插入点 X、插入点 Y、长度 W、高度 H**。示例把 W 从 120 改成 180，孔心的横向位置按比例变化，半径仍为 5。若设计要求孔到边缘的距离固定，可在导出的脚本中改写孔心计算。
+
+选择 **新图回放** 核对结果。回放中途失败时，本次图形变更会整批回滚。回放成功后输入命令名，点击 **发布插件**，再加载生成的 `plugin.json`。下次在 CAD 命令栏输入该命令，就能填写尺寸重新绘制。可直接查看[生成的脚本](python/examples/recorded_plate.py)和 [PLATE4 插件样例](python/plugins/recording_PLATE4)。
+
+录制从点击开始时生效，已有 DWG 无法还原此前的绘图顺序。偏移、修剪等操作暂不支持生成脚本，详见[录制范围与跨图对象匹配](docs/06_绘图录制与Python模板.md)。
+
+<a name="assistant"></a>
+
+## 通过对话读图与改图
+
+按 **Ctrl+Shift+I** 打开 AI 助手。新图中先用 CAD 命令 `CIRCLE 50,30 15` 画一个圆，按 **F3** 显示全图。接下来这段对话可完全在本机运行。
+
+| 发送给助手 | 在图中核对 |
+| --- | --- |
+| 这个圆的半径是多少？ | 读取图元，返回 15 |
+| 把这个圆的半径减半 | 点 **定位预览** 对比原圆和绿色虚线。核对圆心后点 **确认执行** |
+| 它的面积是多少？ | 重新读取修改后的圆，得到约 176.71 平方图形单位 |
+
+![左侧画布预览圆的半径从 15 变为 7.5，右侧对话确认修改并复核面积](docs/assets/readme/ai-assistant.gif)
+
+**按规范复核孔位**也可以在本机完成。另开一张空白图，运行 [assistant_holes.py](python/examples/assistant_holes.py)，在 **设置 → 知识库与规则** 选择 `EX-FLANGE-08`，发送「修正孔位并制表」。样图中有一个孔径偏小、一个孔心偏移。确认后会修正两个孔并更新原表的三个单元格，整次改动可一步撤销。[示例规则](knowledge/hole_rules.json) 用于演示，企业规范可按[知识库维护说明](knowledge/README.md)另行配置。
+
+**连接自建网关**时，在 **设置 → 模型连接** 填写地址、模型名与 API 密钥。支持 Chat Completions 和 Responses。点击 **保存配置和密钥** 后，密钥由当前用户的 Windows 凭据管理器保存，联网发送需在每次启动后重新授权。模型只能提出受支持的操作，宿主核对目标并等待用户确认后才写图。[查看连接配置与数据发送范围](docs/09_CAD内置AI助手与知识库.md)
+
+<a name="build"></a>
 
 ## 从源码构建
 
-在仓库根目录使用 PowerShell 7、VS2022 的 C++ 桌面工作负载、Windows SDK、CMake 3.25 及以上版本和 Git。构建宿主还需要 x64 CPython 3.13 的解释器、标准库、开发头文件与导入库。pybind11 头文件由 vcpkg 自定义端口统一提供。使用试用包请按本机评估条件运行 Release，避免附加调试器。
+以下命令在仓库根目录的 **PowerShell 7** 中运行。完整桌面版始终包含 Python，基础库可独立构建。
+
+### 1. 准备开发环境
+
+| 依赖 | 要求 |
+| --- | --- |
+| 系统与工具链 | Windows x64，Visual Studio 2022，安装“使用 C++ 的桌面开发”、MSVC v143 与 Windows SDK |
+| 构建工具 | Git、CMake 3.25 或更高版本、PowerShell 7，确保 `git`、`cmake`、`ctest`、`pwsh` 可从终端运行 |
+| Python | 常规 x64 CPython 3.13 安装，包含标准库、`python313.dll`、`Python.h` 和 `python313.lib` |
+| vcpkg | 由[项目清单](package_tools/vcpkg.json)管理 Qt 5、Qt Advanced Docking System、Abseil、pybind11 头文件与 GoogleTest |
+| DWG 引擎 | 自行取得 ODA Drawings C++ SDK。当前验证环境为 27.10 试用版，使用 `vc16_amd64dll` 目录结构 |
+
+<a name="dependencies"></a>
+
+### 2. 初始化依赖
+
+通过 Git 检出源码后执行以下命令。第一次配置时 CMake 会自动引导 vcpkg 并安装清单依赖，需要网络访问和足够的构建空间。
 
 ```powershell
 git submodule update --init --recursive
-# 本机开发包已经登记。新设备应先按 package_tools/zhpkg/README.md 在许可范围内登记。
-.\build_tools\cmake_configure.bat
-.\build_tools\cmake_build.bat
-.\build_tools\cmake_test.bat
+git submodule status
+```
+
+[.gitmodules](.gitmodules) 使用 SSH 地址。请确认本机 Git 已配置 SSH，且账号能访问 `package_tools/vcpkg` 和 `package_tools/vcpkg-overlay` 对应的仓库。**后者可能需要额外的读取权限**，其中包含 `x64-windows-md-zh` 和 Qt 5 版停靠库的自定义端口。若提示 `Repository not found`，请先向维护者确认访问权限或获取匹配的授权镜像。仅下载主仓库 ZIP 会缺少这些内容。
+
+### 3. 获取并登记 ODA
+
+从 [ODA Drawings](https://www.opendesign.com/products/drawings) 获取有权使用的 **C++ 开发包**。使用[试用版](https://www.opendesign.com/free-trial)时，按官方流程完成申请、下载和激活，再把下方路径换成实际安装目录。该目录下应直接包含 `Kernel`、`Drawing`、`lib` 和 `exe`。
+
+```powershell
+$sdk = 'C:\SDK\ODA\ODAToolkit'
+.\package_tools\zhpkg\Register-OdaTrial.ps1 -SdkRoot $sdk
+```
+
+[登记工具](package_tools/zhpkg/README.md) 在 `3rd/zhpkg` 生成本机配置，记录头文件、链接库和运行模块的位置及校验信息。SDK 保留在原安装目录。更换安装包时先核对来源和版本，再用 `-Replace` 更新登记。其他获授权的动态开发包请按[通用登记脚本](package_tools/zhpkg/Register-OdaDrawings.ps1)配置。
+
+### 4. 编译、测试并启动
+
+依次运行，前一步成功后再继续。完整桌面版使用 `vs2022-x64-oda-release` 预设。
+
+```powershell
+.\build_tools\cmake_configure.bat vs2022-x64-oda-release
+.\build_tools\cmake_build.bat vs2022-x64-oda-release
+.\build_tools\cmake_test.bat vs2022-x64-oda-release
 .\build_tools\Start-Oda.ps1
 ```
 
-| 预设 | 用途 |
-| --- | --- |
-| `vs2022-x64-debug`、`vs2022-x64-release`、`vs2022-x64-relwithdebinfo` | 仅构建基础库、测试和工具，不生成 CAD 宿主 |
-| `vs2022-x64-cad-debug` | 调试完整的 `PythonOda.exe` 和 `cad_python.dll`，真实图纸和视口由 Release 版 `oda_worker.exe` 提供 |
-| `vs2022-x64-oda-release` | 三个批处理的默认预设。构建 Qt/ODA 宿主、`cad_python.dll` 和 `python/cad`，运行桌面、脚本、插件与真实 DWG 集成测试 |
+生成目录为 `build/x64-windows-md-zh/out/vs2022-x64-oda-release/`，其中包括 `Agent-ODA.sln` 和 `bin/Release/Agent-ODA.exe`。推荐使用[启动脚本](build_tools/Start-Oda.ps1)，它会校验登记的运行库并为当前进程准备 ODA、Qt 和 Python 搜索路径。
 
-从旧工程切换时，重新执行上面三条构建和测试命令，并在 VS 中打开 `vs2022-x64-oda-release` 下的解决方案。启动器从 `python-home.txt` 读取配置时选定的 CPython 目录。宿主在打开图纸前初始化解释器并导入 `cad._host`。组件缺失、版本不匹配或导入失败时停止启动并报告原因。第三方脚本和插件仍需用户明确选择。
+<details>
+<summary><strong>没有 ODA 时可构建哪些目标？</strong></summary>
 
-要在隐藏窗口检查启动，可执行 `.\build_tools\Start-Oda.ps1 -Arguments @('--check-startup')`。自检返回 0 表示工作区就绪，1 表示初始化失败，2 表示指定图纸打开失败，3 表示视口未就绪。
-
-生成的解决方案位于 `build/x64-windows-md-zh/out/<预设>/PythonOda.sln`。同一目录下的 `Testing/Temporary/LastTest.log` 包含内部 GoogleTest 用例。`app/` 保存界面截图和本次测试生成的独立 DWG。`build/acceptance/2026-12-20-ui/` 是本机留存的工作区截图、样图与测试记录，清理构建目录前可自行保留生成物。
-
-## 用 VS Code 调试桌面程序
-
-1. 在 VS Code 打开仓库根目录，确保已安装 Microsoft C/C++ 扩展。按 **F5** 启动 **PythonOda · 调试 CAD**。首次会构建两个目标，后续按源文件变动增量构建。
-2. 例如在 [ScriptController::execute](coding/app/scripting/script_controller.cpp#L84) 的 `auto &session = canvas.session;` 设置断点。进入 CAD 后按 **Ctrl+Shift+R**，选择 [inspect_current.py](python/examples/inspect_current.py)。这个断点在选择脚本后触发，程序启动时不会自动执行脚本。
-3. 按 **F10** 执行当前行后查看 `session`，按 **F5** 继续。也可以在界面、命令、几何和 Python 绑定的 C++ 源文件中设置断点。
-
-调试器只附加到 Debug 版桌面进程。它通过本机匿名管道调用独立的 Release 进程，后者使用原有 ODA 适配层和真实数据库。请勿将调试器附加到试用版 SDK 进程。位于 `coding/oda/src` 的 SDK 适配代码及在该进程内执行的文件存储代码不会命中桌面进程的断点。正常 Release 构建和 `Start-Oda.ps1` 仍使用单进程。
-
-可在根目录用 `./build_tools/Build-CadDebug.ps1 -Configure` 重新配置并构建。要验证两个进程之间的调用，构建后执行以下命令。
+初始化两个子模块后，可先构建几何、文件保护、字节审计工具及对应测试。此路径不生成 CAD 窗口，也无法在宿主中运行脚本。
 
 ```powershell
-Set-Location coding
-cmake --build --preset vs2022-x64-cad-debug --target oda_integration_tests workspace_tests
-ctest --preset vs2022-x64-cad-debug
+.\build_tools\cmake_configure.bat vs2022-x64-release
+.\build_tools\cmake_build.bat vs2022-x64-release
+.\build_tools\cmake_test.bat vs2022-x64-release
 ```
 
-## 源码阅读顺序
+基础库还提供 `vs2022-x64-debug` 和 `vs2022-x64-relwithdebinfo`。全部预设见 [CMakePresets.json](coding/CMakePresets.json)。
 
-| 文件或目录 | 重点 |
+</details>
+
+<details>
+<summary><strong>如何用 VS Code 调试？</strong></summary>
+
+完成 SDK 登记，使用 VS Code 打开仓库根目录并安装 Microsoft C/C++ 扩展。按 **F5** 选择 **Agent-ODA · 调试 CAD**。在 [ScriptController::execute](coding/app/scripting/script_controller.cpp) 设置断点，再按 **Ctrl+Shift+R** 运行 [inspect_current.py](python/examples/inspect_current.py)。
+
+Debug 宿主与 `cad_python.dll` 在调试器中运行，通过本机匿名管道访问独立的 Release 进程 `oda_worker.exe`。SDK 适配层的断点不会在桌面进程中命中。使用试用包时请勿将调试器附加至加载 SDK 的进程。
+
+```powershell
+.\build_tools\Build-CadDebug.ps1 -Configure
+Push-Location coding
+try {
+    cmake --build --preset vs2022-x64-cad-debug --target oda_integration_tests workspace_tests
+    ctest --preset vs2022-x64-cad-debug
+} finally {
+    Pop-Location
+}
+```
+
+</details>
+
+<details>
+<summary><strong>找不到 DLL、无法启动或测试失败时如何定位？</strong></summary>
+
+```powershell
+.\build_tools\Start-Oda.ps1 -Target oda_sdk_probe
+.\build_tools\Start-Oda.ps1 -Arguments @('--check-startup')
+$LASTEXITCODE
+```
+
+- **SDK 探针**用于检查实际加载的数据库 DLL 是否与登记一致。运行模块缺失或摘要变化时，先检查安装目录和登记信息。
+- **试用授权**出现 `Trial error` 或 `401 Unauthorized` 时，请在 ODA 官方激活器中重新登录并核对试用状态。登记成功只代表本机能找到开发包。
+- **启动自检**成功返回 0。返回 1 表示初始化失败，2 表示指定图纸未能打开，3 表示视口未就绪。Python 导入失败时请检查输出目录的 `python-home.txt`、`cad_python.dll` 和 `python/cad`。
+- **测试日志**位于对应预设目录的 `Testing/Temporary/LastTest.log`。真实 DWG 测试需要可正常初始化的 SDK 环境。
+
+</details>
+
+<a name="architecture"></a>
+
+## 工程架构
+
+Release 桌面版在一个进程内运行。Qt 负责交互，CPython 通过 pybind11 访问宿主提供的文档与命令服务。脚本、插件和助手复用同一套图纸操作，ODA 适配层负责数据库和视口。
+
+```mermaid
+flowchart TD
+    UI["Qt 工作区 · CAD 命令栏"] --> Session["文档会话 · 选择集 · 事务与撤销"]
+    Scripts["Python 控制台 · 脚本 · 插件"] --> SDK["cad Python SDK · pybind11"]
+    Assistant["AI 助手 · 本地规则 · 可选模型网关"] --> Tools["工具校验 · 预览与确认"]
+    Tools --> SDK
+    SDK --> Session
+    Session --> ODA["ODA Drawings 适配层"]
+    ODA --> View["DWG 数据库 · 视口"]
+    ODA --> Storage["文件保护 · 保存校验 · 备份"]
+    Session --> Recorder["绘图录制器"]
+    Recorder --> Export["Python 源码 · 插件清单"]
+```
+
+| 模块 | 从这里读起 |
 | --- | --- |
-| [构建入口](coding/CMakeLists.txt) 和 [包工具](package_tools) | 沿用 ZhFramework 的 vcpkg 子模块、清单基线和 `x64-windows-md-zh`。原工程业务代码未移入 |
-| [ODA 登记](package_tools/zhpkg/README.md) | 原地登记、运行库校验、配置隔离 |
-| [运行时](coding/oda/src/runtime.cpp)、[文档](coding/oda/src/drawing.cpp)、[编辑](coding/oda/src/editing.cpp) | 初始化、数据库所有权、读写与事务撤销 |
-| [核心](coding/core) 和 [文件保护](coding/storage) | 空间几何、快照差异、原件保护、基线与备份 |
-| [停靠布局](coding/app/workspace/workspace_docks.cpp)、[面板](coding/app/workspace/workspace_panels.cpp)、[动作](coding/app/workspace/workspace_actions.cpp) | ADS 持久化、面板交互、Abseil 动作注册与状态联动 |
-| [界面绘制](coding/app/ui) | 深色主题、高 DPI 矢量图标、模型栅格与方向标记 |
-| [工作图和设置](coding/app/workspace/workspace_files.cpp)、[恢复目录](coding/app/workspace/recovery.cpp) | 工作路径、保存点、正常关闭和异常退出 |
-| [捕捉](coding/app/drawing/snap_index.cpp) | 逻辑像素索引、端点和圆心 |
-| [视口](coding/oda/src/viewport.cpp) 和 [画布](coding/app/drawing/canvas.cpp) | ODA WinBitmap、投影、平移缩放、拾取与预览 |
-| [会话](coding/commands/src/session.cpp) 和 [主窗口](coding/app/workspace/workspace.cpp) | 文档级选择、精确输入、命令、交互、关闭确认 |
-| [Python 控制台](coding/app/scripting/python_console.cpp)、[代码编辑](coding/app/ui/python_editor.cpp)、[交互解释](python/cad/_console.py) | 每图一份输入和变量，运行整段或选区，输出与 CAD 命令历史分开 |
-| [录制器](coding/app/recording/recording_window.cpp)、[脚本模板](coding/app/recording/drawing_template.cpp)、[生成器](python/cad/_recording.py)、[命令参数](coding/app/scripting/plugin_command.cpp) | 从编辑记录生成脚本、绑定当前选集、验证回放并发布命令 |
-| [脚本调度](coding/app/scripting/script_controller.cpp)、[绑定](coding/python/engine.cpp)、[Python 包](python/cad) | 解释器、GIL、短期对象代理、注册和失败处理 |
-| [AI 助手](coding/app/assistant)、[模型协议及规则检索](coding/assistant)、[本地工具](python/cad/_assistant.py)、[共享孔位表](python/cad/hole_table.py) | [本机短句与追问](python/cad/_assistant_intents.py) 和模型共用 [几何工具](python/cad/_assistant_geometry.py)。宿主核对目标，用户确认后在事务内执行与复核 |
-| [桌面集成测试](coding/app/tests)、[数据库测试](coding/oda/tests) | 可运行的验收场景与边界情况 |
+| [桌面工作区](coding/app/workspace) · [绘制交互](coding/app/drawing) | 停靠面板、命令输入、拾取、捕捉、绘制预览与异常恢复 |
+| [核心](coding/core) · [命令](coding/commands) | 几何、模型快照、文档级选择、编辑历史和同步命令 |
+| [ODA 适配](coding/oda) · [文件保护](coding/storage) | 运行时、数据库所有权、视口、原件身份检查与安全写盘 |
+| [Python 绑定](coding/python) · [公开接口](python/cad) | 解释器、对象代理、命令注册和脚本执行 |
+| [录制器](coding/app/recording) · [源码生成](python/cad/_recording.py) | 提交记录、参数提取、回放验证与插件发布 |
+| [助手界面](coding/app/assistant) · [网关与规则](coding/assistant) · [本地工具](python/cad/_assistant.py) | 多轮对话、结构化动作、知识检索与事务复核 |
+| [桌面集成测试](coding/app/tests) · [数据库测试](coding/oda/tests) | 真实图纸读写、交互、插件、回放、模型协议与高 DPI 验证 |
 
-## 原图字节审计
+## 图纸与脚本安全
+
+- **外部 DWG 受原件保护。** 首次保存请用 **另存为** 指定新文件名。当前会话中另存到本机固定 NTFS 磁盘的工作图可以连续保存，并保留前一版备份。关闭后重新打开仍按外部原件处理。
+- **保存副本**会生成独立 DWG，保留当前路径和修改标记。默认每 5 分钟检查未保存的变更，每张图保留两版恢复副本。恢复后请核对内容并另存。
+- **脚本和插件使用当前用户权限。** 只运行可信代码。图形事务可撤销图纸编辑，外部文件写入和网络请求不在撤销范围内。
+
+<details>
+<summary><strong>如何检查原图文件是否发生变化？</strong></summary>
+
+`dwg_audit` 读取文件头并计算 SHA-256。将示例路径替换为自己的样图，先记录指纹，完成操作后再执行最后一条命令。
 
 ```powershell
 $tool = '.\build\x64-windows-md-zh\out\vs2022-x64-oda-release\bin\Release\dwg_audit.exe'
-$source = '.\build\acceptance\2026-12-20\Python四孔板.dwg'
+$source = 'C:\Drawings\sample.dwg'
 $record = & $tool $source | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw $record.error }
+
+# 在 CAD 中完成操作后，对原文件重新检查
 & $tool --expect $record.sha256 $source
 ```
 
-`dwg_audit` 验证文件头和 SHA-256。退出码 0 表示取得或匹配指纹，2 表示参数错误，3 表示源文件错误，4 表示摘要不同，5 表示输出失败。数据库语义由 ODA 重新读取后独立检查。
+退出码 0 表示读取成功或摘要匹配，2 表示参数错误，3 表示源文件错误，4 表示摘要不同，5 表示输出失败。图形语义需另行打开 DWG 核对。
 
-## 许可与开发纪律
+</details>
 
-采用 `type(scope): 中文摘要` 分步提交，私有制品留在忽略的 `3rd/`、`build/`。商用、企业内分发、运行库与第三方脚本接口的授权均需单独确认。当前版本没有生产安装包。
+<a name="guides"></a>
+
+## 文档导航
+
+| 主题 | 进一步阅读 |
+| --- | --- |
+| 桌面使用 | [文件保存与恢复](docs/02_宿主操作与验证记录.md) · [工作区布局](docs/03_工程工作区操作与界面架构.md) |
+| 工程绘图 | [几何与编辑](docs/04_二维绘图编辑与Python接口.md) · [标注、块与阵列](docs/07_二维工程制图与Python接口.md) |
+| Python 开发 | [交互控制台](docs/05_Python交互控制台.md) · [绘图录制与模板](docs/06_绘图录制与Python模板.md) · [插件与脚本案例](docs/08_Python插件与脚本案例.md) |
+| 智能辅助 | [助手与网关](docs/09_CAD内置AI助手与知识库.md) · [知识库维护](knowledge/README.md) |
+| 构建依赖 | [ODA 开发包登记与校验](package_tools/zhpkg/README.md) · [vcpkg 清单](package_tools/vcpkg.json) |
+
+## 许可与第三方组件
+
+本仓库未附带 ODA SDK、激活器、许可文件或运行库。使用、部署和分发 ODA 及其他第三方组件前，请核对相应授权范围。仓库当前未声明独立的开源许可证。
 
 This application incorporates Open Design Alliance software pursuant to a license agreement with Open Design Alliance.
+
 Open Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.

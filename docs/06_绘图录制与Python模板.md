@@ -56,7 +56,7 @@ CIRCLE 108,68 5
 
 ### 可直接运行的样例
 
-工程目录 `PythonOda` 下的 [独立脚本](../python/examples/recorded_plate.py) 和 [插件清单](../python/plugins/recording_PLATE4/plugin.json) 来自另一次真实回放。两者默认绘制 200 × 120 的四孔板，左下角在 `(200, 100)`，孔径 12，右上孔圆心为 `(380, 200)`。插件入口见 [main.py](../python/plugins/recording_PLATE4/main.py)。
+仓库中的 [独立脚本](../python/examples/recorded_plate.py) 和 [插件清单](../python/plugins/recording_PLATE4/plugin.json) 来自另一次真实回放。两者默认绘制 200 × 120 的四孔板，左下角在 `(200, 100)`，孔径 12，右上孔圆心为 `(380, 200)`。插件入口见 [main.py](../python/plugins/recording_PLATE4/main.py)。
 
 如需批量绘图，可在独立脚本末尾替换默认的调用。下面两块板在同一次脚本执行中完成，一次撤销即可全部移除。
 

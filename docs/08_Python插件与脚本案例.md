@@ -4,7 +4,7 @@
 
 ## 1　运行入口
 
-用 [启动器](../build_tools/start_cad.bat) 打开 PythonOda。案例只依赖宿主提供的 `cad` 和 Python 标准库。请在宿主里运行，普通 Python 终端无法访问当前 DWG。
+用 [启动器](../build_tools/start_cad.bat) 打开 Agent-ODA。案例只依赖宿主提供的 `cad` 和 Python 标准库。请在宿主里运行，普通 Python 终端无法访问当前 DWG。
 
 | 要做什么 | 操作 | 到哪里看结果 |
 | --- | --- | --- |

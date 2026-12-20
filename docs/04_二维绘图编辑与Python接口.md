@@ -1,6 +1,6 @@
 # 04　二维绘图、编辑与 Python 接口
 
-2026 年 12 月 20 日 · PythonOda · Windows x64 · Qt 5 · ODA Drawings 27.10 试用环境
+2026 年 12 月 20 日 · Agent-ODA · Windows x64 · Qt 5 · ODA Drawings 27.10 试用环境
 
 ## 1　先画一块带长圆孔的安装板
 
