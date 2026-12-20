@@ -21,11 +21,55 @@ struct LayerInfo
     bool frozen = false;
 };
 
+// 角度统一用弧度。文字和块保留原始法向与比例，外部三维对象不投影为平面对象。
+struct TextLabel
+{
+    Point3d position;
+    std::wstring content;
+    double height = 0, rotation = 0;
+    Vector3d normal{0, 0, 1};
+};
+
+enum class DimensionKind
+{
+    Aligned,
+    Linear,
+    Radius,
+    Diameter
+};
+
+struct Dimension
+{
+    DimensionKind kind = DimensionKind::Aligned;
+    // 线性尺寸为两个尺寸界线原点和尺寸线位置。圆尺寸为圆心、弦点和引线长度。
+    Point3d first, second, location;
+    double rotation = 0, leader = 0;
+    Vector3d normal{0, 0, 1};
+    double measurement() const;
+};
+
+struct BlockInstance
+{
+    std::wstring name;
+    Point3d position;
+    Vector3d scale{1, 1, 1};
+    double rotation = 0;
+    Vector3d normal{0, 0, 1};
+};
+
+struct BlockInfo
+{
+    Handle handle = 0;
+    Point3d origin;
+    int references = 0;
+    bool attributes = false;
+};
+
 struct EntityInfo
 {
     std::wstring type;
     std::wstring layer;
-    std::variant<std::monostate, Line, Circle, Arc, Polyline> geometry;
+    std::variant<std::monostate, Line, Circle, Arc, Polyline, TextLabel, Dimension, BlockInstance> geometry;
     double thickness = 0;
     bool visible = true;
     bool planar() const;
@@ -40,6 +84,7 @@ struct ModelSnapshot
     std::wstring currentLayer;
     std::map<std::wstring, LayerInfo> layers;
     std::map<Handle, EntityInfo> entities;
+    std::map<std::wstring, BlockInfo> blocks;
 
     // 视口选集、捕捉与绘制预览共用同一可见性规则。锁定层仍允许查看和捕捉。
     bool visible(Handle handle) const;

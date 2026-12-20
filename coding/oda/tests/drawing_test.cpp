@@ -11,6 +11,48 @@ namespace
 {
 const std::vector<Edit> drawingBatch{CreateLayer{L"轮廓"}, AddLine{{{0, 0}, {120, 0}}, L"轮廓"}, AddCircle{{{60, 30}, 12.5}, L"轮廓"}};
 
+TEST(OdaDrawing, AnnotationsAndNamedBlocksSurviveDwgAndHistory)
+{
+    Runtime runtime;
+    QTemporaryDir dir;
+    const auto file = dir.filePath("尺寸块.dwg").toStdWString();
+    auto d = Drawing::create(runtime);
+    const auto ids = d->apply({AddLine{{{10, 20}, {40, 60}}, L"0"}, AddText{{{10, 25}, L"零件 A", 3, 0}, L"0"},
+                               AddDimension{{DimensionKind::Aligned, {10, 20}, {40, 60}, {50, 60}}, L"0"},
+                               AddDimension{{DimensionKind::Linear, {10, 20}, {40, 60}, {20, 5}}, L"0"},
+                               AddDimension{{DimensionKind::Radius, {60, 30}, {65, 30}, {}, 0, 4}, L"0"},
+                               AddDimension{{DimensionKind::Diameter, {70, 50}, {75, 50}, {}, 0, 5}, L"0"}});
+    const auto initial = d->snapshot();
+    EXPECT_EQ(initial.entities.size(), 6u);
+    EXPECT_EQ(std::get<Dimension>(initial.entities.at(ids[2]).geometry).measurement(), 50);
+    EXPECT_EQ(std::get<Dimension>(initial.entities.at(ids[3]).geometry).measurement(), 30);
+    EXPECT_EQ(std::get<Dimension>(initial.entities.at(ids[5]).geometry).measurement(), 10);
+    EXPECT_THROW(d->apply({OffsetEntity{ids[1], 2}}), std::invalid_argument);
+    EXPECT_THROW(d->apply({AddDimension{{DimensionKind::Aligned, {}, {}, {}}, L"0"}}), std::invalid_argument);
+    d->apply({SetText{ids[1], L"样件 B", 4, 0.2}});
+    d->apply({DefineBlock{L"组件", {10, 20}, {ids[0], ids[1]}}});
+    const auto ref = d->apply({InsertBlock{L"组件", {120, 20}, 2, pi / 2, L"0"}}).front();
+    d->apply({RenameBlock{L"组件", L"组件A"}});
+    auto model = d->snapshot();
+    EXPECT_EQ(model.blocks.at(L"组件A").references, 1);
+    const auto &b = std::get<BlockInstance>(model.entities.at(ref).geometry);
+    EXPECT_EQ(b.name, L"组件A");
+    EXPECT_EQ(b.scale.y, 2);
+    EXPECT_EQ(std::get<TextLabel>(model.entities.at(ids[1]).geometry).content, L"样件 B");
+    EXPECT_THROW(d->apply({DeleteBlock{L"组件A"}}), std::invalid_argument);
+    ASSERT_TRUE(d->undo());
+    EXPECT_EQ(d->snapshot().blocks.count(L"组件"), 1u);
+    ASSERT_TRUE(d->redo());
+    EXPECT_EQ(firstDifference(model, d->snapshot()), "");
+    d->saveCopy(file);
+    d.reset();
+    d = Drawing::open(runtime, file);
+    EXPECT_EQ(firstDifference(model, d->snapshot()), "");
+    d->apply({EraseEntity{ref}});
+    d->apply({DeleteBlock{L"组件A"}});
+    EXPECT_TRUE(d->snapshot().blocks.empty());
+}
+
 TEST(OdaDrawing, WritesReadsEditsAndReopensWithoutChangingOriginal)
 {
     Runtime runtime;

@@ -1,3 +1,4 @@
+#include "annotations.h"
 #include "curve_operations.h"
 
 #include <DbArc.h>
@@ -52,6 +53,7 @@ ModelSnapshot inspect(OdDbDatabase *db)
         OdDbLayerTableRecordPtr layer = it->getRecordId().safeOpenObject();
         result.layers.emplace(static_cast<const wchar_t *>(layer->getName()), LayerInfo{layer->isLocked(), layer->isOff(), layer->isFrozen()});
     }
+    detail::inspectBlocks(db, result);
     OdDbBlockTableRecordPtr model = db->getModelSpaceId().safeOpenObject();
     for (auto it = model->newIterator(); !it->done(); it->step())
     {
@@ -63,6 +65,13 @@ ModelSnapshot inspect(OdDbDatabase *db)
         info.type = static_cast<const wchar_t *>(entity->isA()->name());
         info.layer = static_cast<const wchar_t *>(entity->layer());
         detail::readGeometry(entity, info);
+        // 仅统计当前模型的直接参照。ODA 的强制引用重建可能要求写权限，快照必须只读。
+        if (auto *ref = std::get_if<BlockInstance>(&info.geometry))
+        {
+            auto b = result.blocks.find(ref->name);
+            if (b != result.blocks.end())
+                ++b->second.references;
+        }
         if (!result.entities.emplace(static_cast<Handle>(entity->handle()), std::move(info)).second)
             throw std::runtime_error("Duplicate model space handle");
     }
@@ -117,6 +126,8 @@ void detail::readGeometry(const OdDbEntity *entity, EntityInfo &info)
         info.geometry = std::move(path);
         info.thickness = poly->thickness();
     }
+    else
+        detail::inspectAnnotation(entity, info);
 }
 
 Drawing::Drawing(std::unique_ptr<Impl> impl) : impl_(std::move(impl))

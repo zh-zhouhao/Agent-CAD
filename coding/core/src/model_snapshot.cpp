@@ -46,7 +46,27 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
                std::equal(path->bulges.begin(), path->bulges.end(), other.bulges.begin(), other.bulges.end(), near) &&
                std::equal(path->widths.begin(), path->widths.end(), other.widths.begin(), other.widths.end(), near);
     }
-    // 未解析的实体只比对类型、句柄和所属图层，不能据此判定块、文字和代理对象完全保真。
+    auto angle = [](double x, double y) { return near(std::remainder(x - y, 2 * pi), 0); };
+    if (const auto *t = std::get_if<TextLabel>(&a.geometry))
+    {
+        const auto &o = std::get<TextLabel>(b.geometry);
+        return t->content == o.content && near(t->height, o.height) && angle(t->rotation, o.rotation) && sameCoordinates(t->position, o.position) &&
+               sameCoordinates(t->normal, o.normal);
+    }
+    if (const auto *t = std::get_if<Dimension>(&a.geometry))
+    {
+        const auto &o = std::get<Dimension>(b.geometry);
+        return t->kind == o.kind && sameCoordinates(t->first, o.first) && sameCoordinates(t->second, o.second) &&
+               sameCoordinates(t->location, o.location) && angle(t->rotation, o.rotation) && near(t->leader, o.leader) &&
+               sameCoordinates(t->normal, o.normal);
+    }
+    if (const auto *t = std::get_if<BlockInstance>(&a.geometry))
+    {
+        const auto &o = std::get<BlockInstance>(b.geometry);
+        return t->name == o.name && sameCoordinates(t->position, o.position) && sameCoordinates(t->scale, o.scale) &&
+               angle(t->rotation, o.rotation) && sameCoordinates(t->normal, o.normal);
+    }
+    // 未解析实体只比较类型、句柄和所属图层。
     return true;
 }
 } // namespace
@@ -54,6 +74,14 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
 std::string formatHandle(Handle handle)
 {
     return absl::AsciiStrToUpper(absl::StrCat(absl::Hex(handle)));
+}
+
+double Dimension::measurement() const
+{
+    const double dx = second.x - first.x, dy = second.y - first.y;
+    if (kind == DimensionKind::Linear)
+        return std::abs(dx * std::cos(rotation) + dy * std::sin(rotation));
+    return std::hypot(dx, dy) * (kind == DimensionKind::Diameter ? 2 : 1);
 }
 
 std::wstring EntityInfo::scriptType() const
@@ -66,6 +94,12 @@ std::wstring EntityInfo::scriptType() const
         return L"POLYLINE";
     if (std::holds_alternative<Arc>(geometry))
         return L"ARC";
+    if (std::holds_alternative<TextLabel>(geometry))
+        return L"TEXT";
+    if (std::holds_alternative<Dimension>(geometry))
+        return L"DIMENSION";
+    if (std::holds_alternative<BlockInstance>(geometry))
+        return L"INSERT";
     return type;
 }
 
@@ -83,6 +117,12 @@ bool EntityInfo::planar() const
     if (auto *path = std::get_if<Polyline>(&geometry))
         return upright(path->normal) && path->bulges.empty() && path->widths.empty() &&
                std::all_of(path->points.begin(), path->points.end(), [](auto p) { return p.z == 0; });
+    if (auto *t = std::get_if<TextLabel>(&geometry))
+        return t->position.z == 0 && upright(t->normal);
+    if (auto *t = std::get_if<Dimension>(&geometry))
+        return t->first.z == 0 && t->second.z == 0 && t->location.z == 0 && upright(t->normal);
+    if (auto *t = std::get_if<BlockInstance>(&geometry))
+        return t->position.z == 0 && upright(t->normal);
     return false;
 }
 
@@ -111,6 +151,15 @@ std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &
         const auto &other = found->second;
         if (layer.locked != other.locked || layer.off != other.off || layer.frozen != other.frozen)
             return "Layer flags changed";
+    }
+    if (expected.blocks.size() != actual.blocks.size())
+        return "Block count changed";
+    for (const auto &[name, b] : expected.blocks)
+    {
+        auto it = actual.blocks.find(name);
+        if (it == actual.blocks.end() || b.handle != it->second.handle || b.references != it->second.references ||
+            b.attributes != it->second.attributes || !sameCoordinates(b.origin, it->second.origin))
+            return absl::StrCat("Block changed 0x", formatHandle(b.handle));
     }
     if (expected.entities.size() != actual.entities.size())
         return absl::StrCat("Model space entity count changed from ", expected.entities.size(), " to ", actual.entities.size());

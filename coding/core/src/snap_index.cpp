@@ -96,6 +96,16 @@ SnapIndex::SnapIndex(const ModelSnapshot &model)
             circular({circle->center, circle->radius, 0, 2 * pi});
         else if (auto *arc = std::get_if<Arc>(&info.geometry))
             circular(*arc);
+        else if (auto *t = std::get_if<TextLabel>(&info.geometry))
+            points_.push_back({t->position, SnapKind::Endpoint});
+        else if (auto *b = std::get_if<BlockInstance>(&info.geometry))
+            points_.push_back({b->position, SnapKind::Endpoint});
+        else if (auto *d = std::get_if<Dimension>(&info.geometry))
+        {
+            points_.push_back(
+                {d->first, d->kind == DimensionKind::Diameter || d->kind == DimensionKind::Radius ? SnapKind::Center : SnapKind::Endpoint});
+            points_.push_back({d->second, SnapKind::Endpoint});
+        }
         else if (auto *path = std::get_if<Polyline>(&info.geometry))
         {
             for (std::size_t i = 1; i < path->points.size(); ++i)

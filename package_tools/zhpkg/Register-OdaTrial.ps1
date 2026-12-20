@@ -26,6 +26,8 @@ $modules = @(
     "$bin/TD_Zlib.dll"
     "$bin/TD_DbIO_$($version)_16.tx"
     "$bin/TD_DbEntities_$($version)_16.tx"
+    "$bin/RecomputeDimBlock_$($version)_16.tx"
+    "$bin/TD_FtFontEngine_$($version)_16.tx"
     "$bin/OdCurveFunctions_$($version)_16.tx"
     "$bin/ExEntityIntersection_$($version)_16.tx"
     "$bin/WinBitmap_$($version)_16.txv"

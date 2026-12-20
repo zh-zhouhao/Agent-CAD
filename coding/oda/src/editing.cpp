@@ -1,3 +1,4 @@
+#include "annotations.h"
 #include "curve_operations.h"
 #include <DbArc.h>
 #include <DbBlockTableRecord.h>
@@ -13,7 +14,7 @@
 
 namespace pythonoda::oda
 {
-namespace
+namespace detail
 {
 OdString layerName(const std::wstring &name)
 {
@@ -62,7 +63,7 @@ void assignLayer(OdDbEntity *entity, const OdDbObjectId &id)
         throw OdError(status);
 }
 
-OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode, bool boundary = false)
+OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode, bool boundary)
 {
     const auto id = db->getOdDbObjectId(OdDbHandle(handle), false);
     if (id.isNull() || id.isErased())
@@ -70,8 +71,8 @@ OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode, boo
     auto entity = OdDbEntity::cast(id.safeOpenObject(mode));
     if (entity.isNull() || entity->ownerId() != db->getModelSpaceId() ||
         (entity->isA() != OdDbLine::desc() && entity->isA() != OdDbCircle::desc() && entity->isA() != OdDbArc::desc() &&
-         entity->isA() != OdDbPolyline::desc()))
-        throw std::invalid_argument("请选择模型空间内的直线、圆、圆弧或轻量多段线");
+         entity->isA() != OdDbPolyline::desc() && !annotation(entity)))
+        throw std::invalid_argument("请选择支持编辑的模型空间对象");
     if (!boundary)
         checkWritable(entity->layerId());
     else
@@ -83,8 +84,12 @@ OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode, boo
     return entity;
 }
 
-void checkPlanarEntity(OdDbEntity *entity, Vector3d delta = {})
+void checkPlanarEntity(OdDbEntity *entity, Vector3d delta)
 {
+    if (!entity)
+        throw std::invalid_argument("请选择直线、圆、圆弧或多段线");
+    if (!std::isfinite(delta.x) || !std::isfinite(delta.y))
+        throw std::invalid_argument("位移必须为有限值");
     if (delta.z != 0)
         throw std::invalid_argument("Only planar translations are supported");
     const auto shifted = [&](OdGePoint3d p) { return Point3d{p.x + delta.x, p.y + delta.y, p.z}; };
@@ -127,7 +132,12 @@ void checkPlanarEntity(OdDbEntity *entity, Vector3d delta = {})
         validatePlanar(Circle{shifted(circle->center()), circle->radius(), {n.x, n.y, n.z}});
     }
     else
-        throw std::invalid_argument("不支持该曲线类型");
+    {
+        EntityInfo info;
+        inspectAnnotation(entity, info);
+        if (!info.planar())
+            throw std::invalid_argument("仅支持平面文字、尺寸或块参照");
+    }
 }
 
 void checkGeometry(OdDbEntity *entity, const SetGeometry &edit)
@@ -193,6 +203,15 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                     if (pending.contains(key) || layers->has(layerName(op.name)))
                         throw std::invalid_argument("Duplicate layer");
                     pending.insert(key);
+                }
+                else if constexpr (std::is_same_v<T, DefineBlock> || std::is_same_v<T, RenameBlock> || std::is_same_v<T, DeleteBlock> ||
+                                   std::is_same_v<T, SetText> || std::is_same_v<T, AddText> || std::is_same_v<T, AddDimension> ||
+                                   std::is_same_v<T, InsertBlock>)
+                {
+                    if constexpr (std::is_same_v<T, AddText> || std::is_same_v<T, AddDimension> || std::is_same_v<T, InsertBlock>)
+                        if (!pending.contains(QString::fromStdWString(op.layer).toCaseFolded()))
+                            targetLayer(db, op.layer);
+                    validateAnnotation(db, op);
                 }
                 else if constexpr (std::is_same_v<T, SetLayerFlag>)
                     flagTarget(db, op);
@@ -394,7 +413,9 @@ Handle perform(OdDbDatabase *db, const EraseEntity &edit)
         throw OdError(status);
     return edit.handle;
 }
-} // namespace
+} // namespace detail
+
+using namespace detail;
 
 std::vector<EntityInfo> Drawing::previewCurve(const Edit &change) const
 {

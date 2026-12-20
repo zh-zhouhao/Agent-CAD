@@ -110,8 +110,53 @@ struct EraseEntity
     Handle handle;
 };
 
-using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, OffsetEntity,
-                          TrimEntity, EraseEntity, SetLayerFlag, SetGeometry>;
+struct AddText
+{
+    TextLabel text;
+    std::wstring layer;
+};
+
+struct SetText
+{
+    Handle handle;
+    std::wstring content;
+    double height, rotation;
+};
+
+struct AddDimension
+{
+    Dimension dimension;
+    std::wstring layer;
+};
+
+struct DefineBlock
+{
+    std::wstring name;
+    Point3d base;
+    std::vector<Handle> members;
+};
+
+struct InsertBlock
+{
+    std::wstring name;
+    Point3d position;
+    double scale = 1, rotation = 0;
+    std::wstring layer;
+};
+
+struct RenameBlock
+{
+    std::wstring name, newName;
+};
+
+struct DeleteBlock
+{
+    std::wstring name;
+};
+
+using Edit =
+    std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, OffsetEntity, TrimEntity,
+                 EraseEntity, SetLayerFlag, SetGeometry, AddText, SetText, AddDimension, DefineBlock, InsertBlock, RenameBlock, DeleteBlock>;
 
 class Drawing final
 {

@@ -7,7 +7,7 @@
 namespace pythonoda::oda::ipc
 {
 // 仅在同一工作树内的 Debug 宿主和 Release 工作进程之间传值，不能跨 CRT 传 STL 或 SDK 对象。
-constexpr quint32 version = 1;
+constexpr quint32 version = 2;
 constexpr quint32 maxPacket = 512u * 1024 * 1024;
 
 enum class Op : quint8
@@ -155,6 +155,28 @@ private:
             (*this)(v.center, v.radius, v.start, v.sweep, v.normal);
         else if constexpr (std::is_same_v<T, Polyline>)
             (*this)(v.points, v.closed, v.normal, v.bulges, v.widths);
+        else if constexpr (std::is_same_v<T, TextLabel>)
+            (*this)(v.position, v.content, v.height, v.rotation, v.normal);
+        else if constexpr (std::is_same_v<T, Dimension>)
+            (*this)(v.kind, v.first, v.second, v.location, v.rotation, v.leader, v.normal);
+        else if constexpr (std::is_same_v<T, BlockInstance>)
+            (*this)(v.name, v.position, v.scale, v.rotation, v.normal);
+        else if constexpr (std::is_same_v<T, BlockInfo>)
+            (*this)(v.handle, v.origin, v.references, v.attributes);
+        else if constexpr (std::is_same_v<T, AddText>)
+            (*this)(v.text, v.layer);
+        else if constexpr (std::is_same_v<T, SetText>)
+            (*this)(v.handle, v.content, v.height, v.rotation);
+        else if constexpr (std::is_same_v<T, AddDimension>)
+            (*this)(v.dimension, v.layer);
+        else if constexpr (std::is_same_v<T, DefineBlock>)
+            (*this)(v.name, v.base, v.members);
+        else if constexpr (std::is_same_v<T, InsertBlock>)
+            (*this)(v.name, v.position, v.scale, v.rotation, v.layer);
+        else if constexpr (std::is_same_v<T, RenameBlock>)
+            (*this)(v.name, v.newName);
+        else if constexpr (std::is_same_v<T, DeleteBlock>)
+            field(v.name);
         else if constexpr (std::is_same_v<T, LayerInfo>)
             (*this)(v.locked, v.off, v.frozen);
         else if constexpr (std::is_same_v<T, EntityInfo>)
@@ -164,6 +186,7 @@ private:
             (*this)(v.insertionUnits, v.currentLayer);
             mapping(v.layers);
             mapping(v.entities);
+            mapping(v.blocks);
         }
         else if constexpr (std::is_same_v<T, CreateLayer>)
             field(v.name);

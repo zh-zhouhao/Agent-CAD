@@ -283,6 +283,43 @@ void Session::execute(const QString &command)
         apply({oda::AddPolyline{rectangle(input::point(parts[1]), input::point(parts[2])), layer_}});
     else if (op == "ARC" && parts.size() == 4)
         apply({oda::AddArc{threePointArc(input::point(parts[1]), input::point(parts[2]), input::point(parts[3])), layer_}});
+    else if (op == "TEXT" && parts.size() >= 5)
+    {
+        // 正文保留内部空格，避免工程编号或列对齐被简化。
+        const auto content = input.section(QRegularExpression("\\s+"), 4).toStdWString();
+        apply({oda::AddText{{input::point(parts[1]), content, input::number(parts[2]), input::number(parts[3]) * (pi / 180)}, layer_}});
+    }
+    else if (op == "TEXTEDIT" && parts.size() >= 4)
+    {
+        if (selection_.size() != 1)
+            throw std::invalid_argument("请先选一条单行文字");
+        apply({oda::SetText{*selection_.begin(), input.section(QRegularExpression("\\s+"), 3).toStdWString(), input::number(parts[1]),
+                            input::number(parts[2]) * (pi / 180)}});
+    }
+    else if ((op == "DIMALIGNED" || op == "DIMLINEAR" || op == "DIMVERTICAL") && parts.size() == 4)
+    {
+        Dimension d{op == "DIMALIGNED" ? DimensionKind::Aligned : DimensionKind::Linear, input::point(parts[1]), input::point(parts[2]),
+                    input::point(parts[3])};
+        if (op == "DIMVERTICAL")
+            d.rotation = pi / 2;
+        apply({oda::AddDimension{d, layer_}});
+    }
+    else if ((op == "DIMRADIUS" || op == "DIMDIAMETER") && (parts.size() == 3 || parts.size() == 4))
+    {
+        Dimension d{op == "DIMRADIUS" ? DimensionKind::Radius : DimensionKind::Diameter, input::point(parts[1]), input::point(parts[2]), {}};
+        if (parts.size() == 4)
+            d.leader = input::number(parts[3]);
+        apply({oda::AddDimension{d, layer_}});
+    }
+    else if (op == "BLOCK" && parts.size() == 3)
+        apply({oda::DefineBlock{parts[1].toStdWString(), input::point(parts[2]), {selection_.begin(), selection_.end()}}});
+    else if (op == "INSERT" && parts.size() >= 3 && parts.size() <= 5)
+        apply({oda::InsertBlock{parts[1].toStdWString(), input::point(parts[2]), parts.size() >= 4 ? input::number(parts[3]) : 1,
+                                parts.size() == 5 ? input::number(parts[4]) * (pi / 180) : 0, layer_}});
+    else if (op == "RENAMEBLOCK" && parts.size() == 3)
+        apply({oda::RenameBlock{parts[1].toStdWString(), parts[2].toStdWString()}});
+    else if (op == "DELETEBLOCK" && parts.size() == 2)
+        apply({oda::DeleteBlock{parts[1].toStdWString()}});
     else if (op == "OFFSET" && (parts.size() == 2 || parts.size() == 3))
     {
         if (selection_.size() != 1)
