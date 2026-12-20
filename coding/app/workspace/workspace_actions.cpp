@@ -186,6 +186,7 @@ void Workspace::buildActions()
     dialogAction(spatial, "extrude", Glyph::Extrude, "拉伸所选轮廓…", "EXTRUDE");
     dialogAction(spatial, "rotate3d", Glyph::Rotate, "绕空间轴旋转…", "ROTATE3D");
     spatial->addSeparator();
+    dialogAction(spatial, "interfere", Glyph::Hidden, "干涉检查", "INTERFERE");
     dialogAction(spatial, "unite", Glyph::Add, "并集…", "UNION");
     dialogAction(spatial, "subtract", Glyph::Trim, "差集 / 切孔…", "SUBTRACT");
     dialogAction(spatial, "intersect", Glyph::Mirror, "交集…", "INTERSECT");
@@ -284,7 +285,8 @@ void Workspace::buildActions()
                    "选对象后 MIRROR 指定轴线。ARRAY 2 3 40 20 矩形阵列，ARRAYPOLAR 0,0 6 环形阵列。\n"
                    "EXTEND 先选边界再点直线端。FILLET 输入半径再点两条直线的保留侧。\n"
                    "三维    BOX 0,0,0 100 60 10    CYLINDER 10,10,-1 3 12    SPHERE 0,0,15 5\n"
-                   "选圆或闭合多段线后 EXTRUDE 10。选两个实体后用三维菜单执行并集、差集或交集。\n"
+                   "选轮廓后 EXTRUDE 10。选一个实体后 ROTATE3D 0,0,0 1,0,0 90。\n"
+                   "选两个实体后 INTERFERE 检查干涉，三维菜单可执行并集、差集或交集。\n"
                    "VISO 等轴测，VTOP 俯视，VFRONT 正视，VRIGHT 右视。Shift + 中键拖动旋转视图。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
@@ -416,7 +418,7 @@ void Workspace::syncActions()
     const bool pair = selected && page->session.selection().size() == 2 &&
                       std::all_of(page->session.selection().begin(), page->session.selection().end(),
                                   [&](Handle id) { return std::holds_alternative<SolidInfo>(page->session.model().entities.at(id).geometry); });
-    for (auto id : {"unite", "subtract", "intersect"})
+    for (auto id : {"unite", "subtract", "intersect", "interfere"})
         actions_->get(id)->setEnabled(pair);
     actions_->get("offset")->setEnabled(selected && page->session.selection().size() == 1);
     actions_->get("erase")->setEnabled(selected);

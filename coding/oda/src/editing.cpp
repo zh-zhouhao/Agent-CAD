@@ -85,7 +85,7 @@ OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode, boo
     {
         OdDbLayerTableRecordPtr layer = entity->layerId().safeOpenObject();
         if (layer->isOff() || layer->isFrozen() || entity->visibility() != OdDb::kVisible)
-            throw std::invalid_argument("修剪边界必须可见");
+            throw std::invalid_argument("作为参考的图元必须可见");
     }
     return entity;
 }
@@ -240,7 +240,9 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                 {
                     if (erased.contains(op.target) || erased.contains(op.tool))
                         throw std::invalid_argument("操作数已移除");
-                    validateOperands(db, op);
+                    // 前序操作可能改变操作数的位置，后续布尔运算要等到执行点再检验体积干涉。
+                    if (&change == &changes.front())
+                        validateOperands(db, op);
                     erased.insert(op.tool);
                 }
                 else if constexpr (std::is_same_v<T, SetLayerFlag>)
@@ -520,6 +522,12 @@ Handle perform(OdDbDatabase *db, const EraseEntity &edit)
 
 using namespace detail;
 
+bool Drawing::interferes(Handle first, Handle second) const
+{
+    impl_->check();
+    return detail::invokeSdk([&] { return detail::interferes(impl_->db, first, second); });
+}
+
 std::vector<EntityInfo> Drawing::previewCurve(const Edit &change) const
 {
     impl_->check();
@@ -639,7 +647,12 @@ std::vector<Handle> Drawing::apply(const std::vector<Edit> &changes)
                                     curves.clear();
                                 }
                                 else
+                                {
+                                    if constexpr (std::is_same_v<T, CombineSolids>)
+                                        if (&change != &changes.front())
+                                            validateOperands(db, op);
                                     result.push_back(perform(db, op));
+                                }
                             },
                             change);
                 });

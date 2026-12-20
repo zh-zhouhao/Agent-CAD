@@ -586,6 +586,20 @@ void Canvas::execute(const QString &command)
         setView(angles_, false, token == "HIDE");
         return;
     }
+    if (token == "INTERFERE")
+    {
+        cancelPreview();
+        const auto &ids = session.selection();
+        if (ids.size() != 2)
+            throw std::invalid_argument("请按住 Shift 选择两个三维实体再检查干涉");
+        const auto first = *ids.begin(), second = *ids.rbegin();
+        const bool overlap = session.drawing().interferes(first, second);
+        if (note)
+            note(QString("干涉检查  %1 和 %2    %3")
+                     .arg(QString::fromStdString(formatHandle(first)), QString::fromStdString(formatHandle(second)),
+                          overlap ? "存在重叠体积" : "未发现重叠体积"));
+        return;
+    }
     if (draftingDialog(token))
         return;
     static const std::pair<const char *, Tool> tools[] = {{"MIRROR", Tool::Mirror},

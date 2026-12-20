@@ -78,6 +78,14 @@ class Entity(_Reference):
     def delete(self):
         _write(_native.erase, [self.id])
 
+    def interferes(self, other):
+        """只读检查两个可见实体是否存在重叠体积，允许查询锁定层。"""
+        if not isinstance(other, Entity) or self.type != "3DSOLID" or other.type != "3DSOLID":
+            raise ValueError("干涉检查需要两个三维实体")
+        if self.id == other.id:
+            raise ValueError("干涉检查需要两个不同的实体")
+        return _native.interferes(self.id, other.id)
+
     def _field(self, name):
         info = self._data()
         if name not in info:

@@ -196,6 +196,11 @@ ModelSnapshot Drawing::snapshot() const
     return impl_->runtime->call<ModelSnapshot>(Op::Snapshot, impl_->id);
 }
 
+bool Drawing::interferes(Handle first, Handle second) const
+{
+    return impl_->runtime->call<bool>(Op::Interfere, impl_->id, first, second);
+}
+
 std::vector<Handle> Drawing::apply(const std::vector<Edit> &edits)
 {
     return impl_->runtime->call<std::vector<Handle>>(Op::Apply, impl_->id, edits);

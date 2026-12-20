@@ -212,6 +212,8 @@ public:
     ~Drawing();
 
     [[nodiscard]] ModelSnapshot snapshot() const;
+    // 只读检查真实体积干涉，不生成交集实体，不修改撤销记录。
+    [[nodiscard]] bool interferes(Handle first, Handle second) const;
     // 每个批次最多形成一条撤销记录。任何一个操作失败都要回滚前面已完成的写入。
     std::vector<Handle> apply(const std::vector<Edit> &changes);
     // 返回偏移或修剪完成后的曲线几何，不分配句柄，也不创建数据库撤销记录。

@@ -85,6 +85,11 @@ TEST(Workspace, DraftingSolidMenusAndPlanarTools)
     page->session.select({box, cylinder}, false, false);
     page->changed();
     EXPECT_TRUE(item("subtract")->isEnabled());
+    ASSERT_TRUE(item("interfere") && item("interfere")->isEnabled());
+    const auto beforeCheck = page->session.revision();
+    item("interfere")->trigger();
+    EXPECT_EQ(page->session.revision(), beforeCheck);
+    EXPECT_EQ(page->session.selection().size(), 2u);
     QTimer::singleShot(0,
                        [&]
                        {

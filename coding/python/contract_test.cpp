@@ -10,7 +10,7 @@ TEST(PythonContract, SpatialScriptAndConsole)
 {
     QLibrary library(CAD_BINDING_PATH);
     library.setLoadHints(QLibrary::PreventUnloadHint);
-    const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV6"));
+    const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV7"));
     ASSERT_TRUE(create) << library.errorString().toStdString();
     auto close = [](Engine *engine) { engine->release(); };
     auto root = QFileInfo(CAD_BINDING_PATH).absolutePath().toStdWString() + L"/python";
@@ -22,6 +22,12 @@ TEST(PythonContract, SpatialScriptAndConsole)
     host.view = [&](const std::string &name) { view = name; };
     host.model = [&]() -> const ModelSnapshot & { return snapshot; };
     std::vector<oda::Edit> log;
+    std::vector<Handle> checked;
+    host.interferes = [&](Handle first, Handle second)
+    {
+        checked = {first, second};
+        return true;
+    };
     host.edit = [&](const std::vector<oda::Edit> &batch)
     {
         std::vector<Handle> results;
@@ -73,12 +79,17 @@ TEST(PythonContract, SpatialScriptAndConsole)
 b = cad.draw.box((1,2,3), 4,5,6)
 assert b.type == "3DSOLID" and b.bounds3d == ((1,2,3),(5,7,9)) and b.volume is None
 s = cad.ops.execute("SPHERE", center=(2,3,4), radius=3).entity
+assert b.interferes(s) is True
 assert cad.ops.execute("UNION", target=b, tool=s).entity.id == b.id
 cad.ops.execute("VRIGHT")
 )PY");
     ASSERT_TRUE(console.ok) << console.output;
     EXPECT_EQ(view, "VRIGHT");
+    EXPECT_EQ(checked, (std::vector<Handle>{13, 14}));
     EXPECT_FALSE(run(L"s.id").ok);
+    EXPECT_FALSE(run(L"b.interferes(b)").ok);
+    EXPECT_FALSE(run(L"b.interferes(s)").ok);
+    EXPECT_FALSE(run(L"b.interferes(None)").ok);
     EXPECT_FALSE(run(L"cad.draw.sphere((0,0,float('nan')), 1)").ok);
     EXPECT_FALSE(run(L"cad.ops.execute('SUBTRACT', target=b)").ok);
     EXPECT_EQ(log.size(), 15u);

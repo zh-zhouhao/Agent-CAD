@@ -72,14 +72,17 @@ protected:
         page->session.select(ids, false, false);
     }
 
-    void checkDrawing(const QString &name)
+    void checkDrawing(const QString &name, const std::function<void(oda::Drawing &)> &verify = {})
     {
         auto &session = page->session;
         QTemporaryDir output(QDir::currentPath() + "/example-XXXXXX");
         ASSERT_TRUE(output.isValid());
         const auto path = output.filePath(name + ".dwg").toStdWString();
         session.saveCopy(path);
-        EXPECT_EQ(firstDifference(session.model(), oda::Drawing::open(*runtime, path)->snapshot()), "");
+        auto reopened = oda::Drawing::open(*runtime, path);
+        EXPECT_EQ(firstDifference(session.model(), reopened->snapshot()), "");
+        if (verify)
+            verify(*reopened);
         output.setAutoRemove(false);
         session.select({}, false, false);
         page->refresh();
@@ -102,7 +105,23 @@ assert plate.type == "3DSOLID" and not plate.planar
 assert abs(plate.bounds3d[1][2] - 10) < 1e-6
 assert plate.volume is None or abs(plate.volume - (96000 - 640 * __import__("math").pi)) < 1e-4
 )PY");
-    checkDrawing("mounting_plate_3d");
+    checkDrawing("mounting_plate_3d",
+                 [](oda::Drawing &reopened)
+                 {
+                     // 仅在重开后的内存副本上放入探针，不保存。没有质量属性时仍可核对每个通孔。
+                     const auto model = reopened.snapshot();
+                     ASSERT_EQ(model.entities.size(), 1u);
+                     const auto plate = model.entities.begin()->first;
+                     auto probe = [&](double x, double y)
+                     {
+                         const auto tool = reopened.apply({oda::AddSolid{Cylinder{{x, y, -1}, 3.9, 12}, L"0"}}).front();
+                         return reopened.interferes(plate, tool);
+                     };
+                     EXPECT_TRUE(probe(60, 40));
+                     for (double x : {12.0, 108.0})
+                         for (double y : {12.0, 68.0})
+                             EXPECT_FALSE(probe(x, y)) << "x=" << x << " y=" << y;
+                 });
     page->execute("UNDO");
     EXPECT_EQ(firstDifference(blank, s.model()), "");
     page->execute("REDO");

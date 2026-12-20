@@ -107,6 +107,12 @@ private:
             break;
         case Op::Snapshot:
             return success(drawings.at(id)->snapshot());
+        case Op::Interfere:
+        {
+            const auto first = input.get<Handle>();
+            const auto second = input.get<Handle>();
+            return success(drawings.at(id)->interferes(first, second));
+        }
         case Op::Apply:
             return success(drawings.at(id)->apply(input.get<std::vector<Edit>>()));
         case Op::Preview:

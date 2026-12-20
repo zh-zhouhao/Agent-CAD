@@ -27,6 +27,9 @@ TEST(OdaDrawing, SolidModelingRoundtripAndRollback)
     EXPECT_NEAR(solid(ids[1]).extents->minimum.x, 1, 1e-6);
     EXPECT_NEAR(solid(ids[2]).extents->minimum.z, 2, 1e-6);
     EXPECT_NEAR(solid(ids[3]).extents->maximum.z, 3, 1e-6);
+    EXPECT_TRUE(doc->interferes(ids[1], ids[2]));
+    EXPECT_FALSE(doc->interferes(ids[1], ids[3]));
+    EXPECT_THROW((void)doc->interferes(ids[1], ids[1]), std::invalid_argument);
     EXPECT_THROW(doc->apply({CombineSolids{ids[1], ids[1], BooleanKind::Subtract}}), std::invalid_argument);
     EXPECT_THROW(doc->apply({CombineSolids{ids[1], ids[3], BooleanKind::Subtract}}), std::invalid_argument);
     EXPECT_TRUE(firstDifference(initial, doc->snapshot()).empty());
@@ -36,6 +39,8 @@ TEST(OdaDrawing, SolidModelingRoundtripAndRollback)
         EXPECT_NEAR(*volume, 12000 - 90 * pi, 1e-5);
     ASSERT_TRUE(doc->undo());
     EXPECT_EQ(firstDifference(initial, doc->snapshot()), "");
+    EXPECT_TRUE(doc->interferes(ids[1], ids[2]));
+    EXPECT_THROW(doc->apply({CombineSolids{ids[1], ids[3], BooleanKind::Subtract}}), std::invalid_argument);
     ASSERT_TRUE(doc->redo());
     auto cut = doc->snapshot();
     EXPECT_THROW(doc->atomic(
@@ -55,7 +60,41 @@ TEST(OdaDrawing, SolidModelingRoundtripAndRollback)
     EXPECT_NEAR(rotated.extents->maximum.z, 58, 1e-6);
     EXPECT_NEAR(rotated.extents->minimum.y, -8, 1e-6);
     doc->saveCopy(file);
-    EXPECT_EQ(firstDifference(doc->snapshot(), Drawing::open(runtime, file)->snapshot()), "");
+    auto reopened = Drawing::open(runtime, file);
+    EXPECT_EQ(firstDifference(doc->snapshot(), reopened->snapshot()), "");
+    // 切孔前后外包尺寸完全相同，部分建模器不提供体积。用两根探针检查孔内和板材实体内。
+    const auto probes = reopened->apply({AddSolid{Cylinder{{10, 10, 2}, 2.9, 12}, L"0"}, AddSolid{Cylinder{{25, 10, 2}, 2.9, 12}, L"0"}});
+    EXPECT_FALSE(reopened->interferes(ids[1], probes[0]));
+    EXPECT_TRUE(reopened->interferes(ids[1], probes[1]));
+    reopened->apply({SetLayerFlag{L"零件", LayerFlag::Locked, true}});
+    EXPECT_TRUE(reopened->interferes(ids[1], probes[1]));
+    EXPECT_THROW(reopened->apply({CombineSolids{ids[1], probes[1], BooleanKind::Subtract}}), std::invalid_argument);
+}
+
+TEST(OdaDrawing, UnionAndIntersectionRespectPreviousBatchEdits)
+{
+    Runtime runtime;
+    auto doc = Drawing::create(runtime);
+    const auto ids = doc->apply({AddSolid{Box{{0, 0, 0}, 10, 10, 10}, L"0"}, AddSolid{Box{{15, 2, 2}, 10, 5, 5}, L"0"}});
+    ASSERT_FALSE(doc->interferes(ids[0], ids[1]));
+    doc->apply({MoveEntity{ids[1], {-10, 0, 0}}, CombineSolids{ids[0], ids[1], BooleanKind::Intersect}});
+    auto model = doc->snapshot();
+    ASSERT_EQ(model.entities.size(), 1u);
+    auto result = std::get<SolidInfo>(model.entities.at(ids[0]).geometry);
+    ASSERT_TRUE(result.extents);
+    EXPECT_NEAR(result.extents->minimum.x, 5, 1e-6);
+    EXPECT_NEAR(result.extents->maximum.x, 10, 1e-6);
+    if (result.volume)
+        EXPECT_NEAR(*result.volume, 125, 1e-5);
+    ASSERT_TRUE(doc->undo());
+    doc->apply({MoveEntity{ids[1], {-10, 0, 0}}, CombineSolids{ids[0], ids[1], BooleanKind::Unite}});
+    model = doc->snapshot();
+    ASSERT_EQ(model.entities.size(), 1u);
+    result = std::get<SolidInfo>(model.entities.at(ids[0]).geometry);
+    ASSERT_TRUE(result.extents);
+    EXPECT_NEAR(result.extents->maximum.x, 15, 1e-6);
+    if (result.volume)
+        EXPECT_NEAR(*result.volume, 1125, 1e-5);
 }
 
 TEST(OdaDrawing, ExtrusionPreservesProfileAndRespectsWorldHeight)

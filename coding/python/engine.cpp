@@ -176,6 +176,7 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
           { return context().edit({oda::AddSolid{Sphere{point(center), radius}, layer}}).at(0); });
     m.def("extrude", [](Handle profile, double height, const std::wstring &layer)
           { return context().edit({oda::ExtrudeProfile{profile, height, layer}}).at(0); });
+    m.def("interferes", [](Handle first, Handle second) { return context().interferes(first, second); });
     m.def("combine",
           [](const std::string &name, Handle target, Handle tool)
           {
@@ -407,7 +408,7 @@ private:
 };
 } // namespace
 
-extern "C" __declspec(dllexport) Engine *createCadPythonV6(const std::wstring &packageRoot)
+extern "C" __declspec(dllexport) Engine *createCadPythonV7(const std::wstring &packageRoot)
 {
     return new Interpreter(packageRoot);
 }

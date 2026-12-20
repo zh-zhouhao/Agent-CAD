@@ -6,6 +6,7 @@ _Point = Sequence[float]
 _Command = Callable[[], None]
 
 class Entity:
+    def interferes(self, other: Entity) -> bool: ...
     @property
     def bounds3d(self) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None: ...
     @property

@@ -7,7 +7,7 @@
 namespace pythonoda::oda::ipc
 {
 // 仅在同一工作树内的 Debug 宿主和 Release 工作进程之间传值，不能跨 CRT 传 STL 或 SDK 对象。
-constexpr quint32 version = 5;
+constexpr quint32 version = 6;
 constexpr quint32 maxPacket = 512u * 1024 * 1024;
 
 enum class Op : quint8
@@ -40,7 +40,8 @@ enum class Op : quint8
     Project,
     OnPlane,
     Select,
-    Orient
+    Orient,
+    Interfere
 };
 enum class Status : quint8
 {

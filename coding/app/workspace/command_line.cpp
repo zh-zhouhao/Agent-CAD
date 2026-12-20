@@ -51,6 +51,7 @@ void Workspace::command(const QString &line)
     }
     try
     {
+        const int historyRevision = history_->document()->revision();
         if (scripts.registered(line))
         {
             if (!runPlugin(line.trimmed().toUpper()))
@@ -58,7 +59,11 @@ void Workspace::command(const QString &line)
         }
         else
             current()->execute(line);
-        log(">  " + line);
+        // 命令栏收起时，干涉检查等命令的结果会显示在状态栏，避免被命令回显立即覆盖。
+        if (history_->isVisible() || history_->document()->revision() == historyRevision)
+            log(">  " + line);
+        else
+            history_->appendPlainText(">  " + line);
     }
     catch (const std::exception &e)
     {

@@ -20,6 +20,7 @@ struct Context
     bool workingFile;
     std::function<void(const std::string &)> view;
     std::function<std::optional<SnapHit>(Point3d, double, std::optional<Point3d>)> nearest;
+    std::function<bool(Handle, Handle)> interferes;
 };
 
 struct Plugin

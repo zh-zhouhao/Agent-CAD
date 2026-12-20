@@ -39,12 +39,21 @@ OdDbEntityPtr profile(OdDbDatabase *db, Handle id)
     return source;
 }
 
-OdDb3dSolidPtr body(OdDbDatabase *db, Handle id, OdDb::OpenMode mode)
+OdDb3dSolidPtr body(OdDbDatabase *db, Handle id, OdDb::OpenMode mode, bool queryOnly = false)
 {
-    auto solid = OdDb3dSolid::cast(editable(db, id, mode));
+    auto solid = OdDb3dSolid::cast(editable(db, id, mode, queryOnly));
     if (solid.isNull() || solid->isNull())
         throw std::invalid_argument("请选择有效的三维实体");
     return solid;
+}
+
+bool overlap(const OdDb3dSolid *first, const OdDb3dSolid *second)
+{
+    OdDb3dSolidPtr common;
+    bool intersects = false;
+    // 不要求内核创建公共实体。包围盒相交也可能是刀具位于已有通孔之内。
+    requireResult(first->checkInterference(second, false, intersects, common));
+    return intersects;
 }
 
 OdDb::BoolOperType nativeOperation(BooleanKind kind)
@@ -101,13 +110,25 @@ void validateProfile(OdDbDatabase *db, const ExtrudeProfile &op)
     profile(db, op.profile);
 }
 
+bool interferes(OdDbDatabase *db, Handle first, Handle second)
+{
+    if (first == second)
+        throw std::invalid_argument("请指定两个不同的三维实体");
+    auto a = body(db, first, OdDb::kForRead, true);
+    auto b = body(db, second, OdDb::kForRead, true);
+    return overlap(a, b);
+}
+
 void validateOperands(OdDbDatabase *db, const CombineSolids &op)
 {
     if (op.target == op.tool)
         throw std::invalid_argument("主体和工具体不能是同一个对象");
     nativeOperation(op.kind);
-    body(db, op.target, OdDb::kForRead);
-    body(db, op.tool, OdDb::kForRead);
+    auto target = body(db, op.target, OdDb::kForRead);
+    auto tool = body(db, op.tool, OdDb::kForRead);
+    // 单次差集应在打开撤销记录前拒绝无效切割，保留尚未重做的历史。
+    if (op.kind != BooleanKind::Unite && !overlap(target, tool))
+        throw std::invalid_argument("主体与工具体没有重叠体积，已保留两个实体");
 }
 
 Handle perform(OdDbDatabase *db, const AddSolid &op)
@@ -162,16 +183,6 @@ Handle perform(OdDbDatabase *db, const CombineSolids &op)
 {
     auto target = body(db, op.target, OdDb::kForWrite);
     auto tool = body(db, op.tool, OdDb::kForWrite);
-    // 一些建模器把不相交的差集视为成功的空操作。先查真实的体积干涉，
-    // 防止切孔未生效却消耗了刀具。并集允许多块分离的实体。
-    if (op.kind != BooleanKind::Unite)
-    {
-        OdDb3dSolidPtr common;
-        bool intersects = false;
-        requireResult(target->checkInterference(tool, false, intersects, common));
-        if (!intersects)
-            throw std::invalid_argument("主体与工具体没有重叠体积，已保留两个实体");
-    }
     // 内核可能消耗第二个操作数。交给内核的是副本，成功后才在同一事务里移除工具体。
     auto operand = OdDb3dSolid::cast(tool->clone());
     if (operand.isNull())
