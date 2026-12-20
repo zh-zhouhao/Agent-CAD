@@ -45,11 +45,6 @@ public:
         return item;
     }
 
-    bool contains(const char *id) const
-    {
-        return items_.contains(id);
-    }
-
     QAction *get(const char *id) const
     {
         return items_.at(id);
@@ -174,23 +169,21 @@ void Workspace::buildActions()
                 log(enabled ? "已开启端点和圆心捕捉" : "已关闭对象捕捉");
             });
     addPanelMenu(view);
-    if (scripts.available())
-    {
-        auto *scriptsMenu = menuBar()->addMenu("Python(&P)");
-        action(scriptsMenu, "run", Glyph::Run, "运行脚本", QKeySequence("Ctrl+Shift+R"),
-               [this]
-               {
-                   if (!current())
-                       return;
-                   const auto file = QFileDialog::getOpenFileName(this, "仅运行可信的本地脚本", {}, "Python (*.py)");
-                   if (file.isEmpty())
-                       return;
-                   current()->cancelPreview();
-                   const auto output = scripts.execute(*current(), "script", file);
-                   log(output.isEmpty() ? "脚本执行完成" : output);
-               });
-        action(scriptsMenu, "plugins", Glyph::Plugin, "插件", {}, [this] { managePlugins(); });
-    }
+    auto *scriptsMenu = menuBar()->addMenu("Python(&P)");
+    scriptsMenu->setObjectName("pythonMenu");
+    action(scriptsMenu, "run", Glyph::Run, "运行脚本", QKeySequence("Ctrl+Shift+R"),
+           [this]
+           {
+               if (!current())
+                   return;
+               const auto file = QFileDialog::getOpenFileName(this, "仅运行可信的本地脚本", {}, "Python (*.py)");
+               if (file.isEmpty())
+                   return;
+               current()->cancelPreview();
+               const auto output = scripts.execute(*current(), "script", file);
+               log(output.isEmpty() ? "脚本执行完成" : output);
+           });
+    action(scriptsMenu, "plugins", Glyph::Plugin, "插件", {}, [this] { managePlugins(); });
     auto *help = menuBar()->addMenu("帮助(&H)");
     action(help, "help", Glyph::Help, "帮助", Qt::Key_F1,
            [this]
@@ -227,8 +220,7 @@ void Workspace::buildActions()
     group({"select", "line", "circle"});
     group({"move", "erase"});
     group({"extents"});
-    if (actions_->contains("run"))
-        group({"run", "plugins"});
+    group({"run", "plugins"});
 
     auto *space = new QWidget;
     space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -276,7 +268,7 @@ void Workspace::resizeEvent(QResizeEvent *event)
 void Workspace::updateToolDensity()
 {
     // 直接收紧整组按钮，避免窄屏下“保存副本”等文字被截断、图层标签与下拉框分离。
-    const bool compact = width() < (actions_->contains("run") ? 1240 : 1080);
+    const bool compact = width() < 1240;
     const auto style = compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon;
     if (toolsBar_->toolButtonStyle() == style)
         return;
@@ -290,10 +282,8 @@ void Workspace::syncActions()
 {
     auto *page = current();
     const bool selected = page && !page->session.selection().empty();
-    for (const auto *id : {"save", "saveAs", "copy", "close", "select", "line", "circle", "extents"})
+    for (const auto *id : {"save", "saveAs", "copy", "close", "select", "line", "circle", "extents", "run"})
         actions_->get(id)->setEnabled(page != nullptr);
-    if (actions_->contains("run"))
-        actions_->get("run")->setEnabled(page != nullptr);
     actions_->get("move")->setEnabled(selected);
     actions_->get("erase")->setEnabled(selected);
     actions_->get("undo")->setEnabled(page && page->session.canUndo());

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 set "preset=%~1"
-if not defined preset set "preset=vs2022-x64-debug"
+if not defined preset set "preset=vs2022-x64-oda-release"
 pushd "%~dp0..\coding" || exit /b 1
 cmake --preset "%preset%"
 set "result=%errorlevel%"

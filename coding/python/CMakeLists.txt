@@ -1,4 +1,4 @@
-# 解释器只由可选 DLL 动态接入，宿主本身没有 Python 导入表。
+# 宿主必须加载此模块。将 CPython 依赖限制在绑定层，保持核心与 ODA 适配层独立。
 find_path(PYBIND_HEADERS pybind11/embed.h PATHS
     "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include" NO_DEFAULT_PATH REQUIRED)
 add_library(cad_python MODULE engine.cpp bridge.h)
@@ -11,11 +11,4 @@ add_custom_target(cad_script_package ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PYTHONODA_ROOT}/python/cad" "$<TARGET_FILE_DIR:cad_python>/python/cad"
     VERBATIM)
 add_dependencies(cad_python cad_script_package)
-add_dependencies(PythonOda cad_python)
-target_compile_definitions(cad_workspace PRIVATE PYTHONODA_WITH_PYTHON)
-if(BUILD_TESTING)
-    add_dependencies(workspace_tests cad_python)
-    target_compile_definitions(workspace_tests PRIVATE PYTHONODA_TEST_SCRIPTS=L"${PYTHONODA_ROOT}/python")
-    target_sources(workspace_tests PRIVATE ../app/tests/python_cases.cpp)
-endif()
 set_target_properties(cad_script_package PROPERTIES FOLDER "PythonOda/Python")

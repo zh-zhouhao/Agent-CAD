@@ -51,13 +51,6 @@
       "cacheVariables": {
         "PYTHONODA_WITH_ODA": "ON"
       }
-    },
-    {
-      "name": "vs2022-x64-oda-python-release",
-      "inherits": "vs2022-x64-oda-release",
-      "cacheVariables": {
-        "PYTHONODA_WITH_PYTHON": "ON"
-      }
     }
   ],
   "buildPresets": [
@@ -79,11 +72,6 @@
     {
       "name": "vs2022-x64-oda-release",
       "configurePreset": "vs2022-x64-oda-release",
-      "configuration": "Release"
-    },
-    {
-      "name": "vs2022-x64-oda-python-release",
-      "configurePreset": "vs2022-x64-oda-python-release",
       "configuration": "Release"
     }
   ],
@@ -124,17 +112,6 @@
     {
       "name": "vs2022-x64-oda-release",
       "configurePreset": "vs2022-x64-oda-release",
-      "configuration": "Release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
-    },
-    {
-      "name": "vs2022-x64-oda-python-release",
-      "configurePreset": "vs2022-x64-oda-python-release",
       "configuration": "Release",
       "output": {
         "outputOnFailure": true

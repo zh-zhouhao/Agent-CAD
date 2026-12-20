@@ -36,7 +36,7 @@ TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
     auto *combo = window.findChild<QComboBox *>("currentLayer");
     auto *layers = window.findChild<QListWidget *>("layers");
     ASSERT_TRUE(bar && combo && layers);
-    for (auto id : {"select", "line", "circle", "save", "undo", "redo", "move", "erase"})
+    for (auto id : {"select", "line", "circle", "save", "undo", "redo", "move", "erase", "run"})
     {
         auto *action = item(id);
         ASSERT_TRUE(action);
@@ -44,11 +44,20 @@ TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
         EXPECT_FALSE(action->icon().isNull());
         EXPECT_FALSE(action->isEnabled());
     }
+    // 插件管理无需活动文档；运行脚本则必须绑定当前图纸。
+    auto *menu = window.findChild<QMenu *>("pythonMenu");
+    ASSERT_TRUE(menu && item("plugins"));
+    EXPECT_TRUE(menu->actions().contains(item("run")));
+    EXPECT_TRUE(menu->actions().contains(item("plugins")));
+    EXPECT_TRUE(bar->actions().contains(item("plugins")));
+    EXPECT_TRUE(item("plugins")->isEnabled());
+    EXPECT_EQ(item("run")->shortcut(), QKeySequence("Ctrl+Shift+R"));
     window.addDrawing();
     window.show();
     QApplication::processEvents();
     auto *page = window.current();
     ASSERT_TRUE(page && page->ready());
+    EXPECT_TRUE(item("run")->isEnabled());
     EXPECT_TRUE(item("select")->isChecked());
     EXPECT_TRUE(item("save")->isEnabled());
     EXPECT_FALSE(item("undo")->isEnabled());
@@ -192,10 +201,6 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     QApplication::processEvents();
     auto *page = window.current();
     ASSERT_TRUE(page && page->ready());
-#ifndef PYTHONODA_TEST_SCRIPTS
-    EXPECT_FALSE(window.scripts.available());
-    EXPECT_THROW(window.scripts.manage("load", "unused"), std::logic_error);
-#endif
     auto *input = window.findChild<QLineEdit *>("command");
     ASSERT_NE(input, nullptr);
     auto enter = [&](QString text)

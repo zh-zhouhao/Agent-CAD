@@ -1,6 +1,5 @@
 #include "script_controller.h"
 #include <QCoreApplication>
-#include <QFileInfo>
 #include <QThread>
 #include <algorithm>
 
@@ -8,7 +7,7 @@ namespace pythonoda
 {
 ScriptController::ScriptController() : library_(QCoreApplication::applicationDirPath() + "/cad_python.dll")
 {
-    // 仅从应用目录按需加载。未安装脚本引擎时，原生绘图和 DWG 读写仍可工作。
+    // 固定使用本次构建的模块，避免从其他安装目录加载不匹配的引擎。
     library_.setLoadHints(QLibrary::PreventUnloadHint);
 }
 
@@ -16,15 +15,6 @@ ScriptController::~ScriptController()
 {
     if (engine_)
         engine_->release();
-}
-
-bool ScriptController::available() const
-{
-#ifdef PYTHONODA_WITH_PYTHON
-    return QFileInfo::exists(library_.fileName());
-#else
-    return false;
-#endif
 }
 
 bool ScriptController::registered(const QString &command) const
@@ -36,13 +26,10 @@ bool ScriptController::registered(const QString &command) const
     return false;
 }
 
-#ifdef PYTHONODA_WITH_PYTHON
 QString ScriptController::invoke(const std::string &action, const QString &arg, scripts::Context *ctx)
 {
     if (QThread::currentThread() != QCoreApplication::instance()->thread())
         throw std::logic_error("脚本必须在主线程执行");
-    if (!available())
-        throw std::runtime_error("脚本组件未安装");
     if (!engine_)
     {
         auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV2"));
@@ -92,16 +79,4 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
     canvas.refresh(fit);
     return output;
 }
-#else
-// 纯原生预设从编译期移除模块解析和执行路径，目录里存在同名 DLL 也不会加载。
-QString ScriptController::manage(const std::string &, const QString &)
-{
-    throw std::logic_error("当前构建不包含脚本功能");
-}
-
-QString ScriptController::execute(Canvas &, const std::string &, const QString &)
-{
-    throw std::logic_error("当前构建不包含脚本功能");
-}
-#endif
 } // namespace pythonoda

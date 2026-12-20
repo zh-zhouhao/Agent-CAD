@@ -10,7 +10,6 @@ class ScriptController final
 public:
     ScriptController();
     ~ScriptController();
-    bool available() const;
     bool registered(const QString &command) const;
 
     const std::vector<scripts::Plugin> &plugins() const

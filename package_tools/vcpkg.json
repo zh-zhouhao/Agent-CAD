@@ -7,12 +7,7 @@
     "qt5-base",
     "qt-advanced-docking-system",
     "abseil",
-    "gtest"
-  ],
-  "features": {
-    "scripting": {
-      "description": "Optional in-process Python support",
-      "dependencies": ["pythonoda-pybind11-headers"]
-    }
-  }
+    "gtest",
+    "pythonoda-pybind11-headers"
+  ]
 }

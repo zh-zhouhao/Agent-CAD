@@ -18,11 +18,10 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
     window.show();
     QApplication::processEvents();
     auto &scripts = window.scripts;
-    ASSERT_TRUE(scripts.available());
     auto *page = window.current();
     auto &session = page->session;
     const auto original = session.model();
-    const auto root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPTS);
+    const auto root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT);
     const auto plate = root + "/plugins/plate/plugin.json";
     const auto holes = root + "/plugins/holes/plugin.json";
     QTemporaryDir temp;
