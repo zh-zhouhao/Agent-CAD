@@ -347,7 +347,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
                 notice->setText("已保存配置。" + notice->text());
             });
     layout->addWidget(label("本地短句不联网。其余请求发送本次输入、最近 6 轮联网问答和对象统计，孔位检查最多请求两次。"
-                            "仅对话不带图纸统计。不会自动上传 DWG、图层名、坐标、句柄或规则原文。请勿输入敏感内容。"));
+                            "仅对话不带图纸统计。不会自动上传工程文件、图层名、坐标、句柄或规则原文。请勿输入敏感内容。"));
     consent_ = new QCheckBox("允许向当前网关发送上述内容");
     consent_->setObjectName("ai.consent");
     layout->addWidget(consent_);

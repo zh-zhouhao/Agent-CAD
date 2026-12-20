@@ -38,7 +38,7 @@ void paintDraftingGuides(QPainter &p, QSize size, QPointF origin, QPointF xAxis,
 
     p.save();
     p.setRenderHint(QPainter::Antialiasing, false);
-    // 明亮的 DWG 线条优先，细栅格只提亮背景。所有线都锚定在模型原点。
+    // 明亮的图元线条优先，细栅格只提亮背景。所有线都锚定在模型原点。
     p.setCompositionMode(QPainter::CompositionMode_Lighten);
     const auto step = spacing(sx);
     drawGrid(p, size, origin, step, 12);

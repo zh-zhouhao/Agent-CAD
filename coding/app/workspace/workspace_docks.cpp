@@ -224,7 +224,7 @@ QByteArray Workspace::saveDockLayout() const
 
 bool Workspace::restoreDockLayout(const QByteArray &state)
 {
-    // 损坏或不兼容的布局不应影响 DWG、最近文件和捕捉偏好。
+    // 损坏或不兼容的布局不应影响工程文件、最近文件和捕捉偏好。
     const bool validHeader = state.size() <= 256 * 1024 && state.startsWith("<?xml");
     // ADS 恢复前要求所有已保存的面板都已注册。布局里只保留位置和可见性，不存储脚本。
     if (validHeader && state.contains("cad.assistant"))
