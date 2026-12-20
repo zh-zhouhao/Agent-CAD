@@ -39,6 +39,16 @@ public:
         return layer_;
     }
 
+    bool canUndo() const
+    {
+        return cursor_ > 0;
+    }
+
+    bool canRedo() const
+    {
+        return cursor_ + 1 < history_.size();
+    }
+
     bool modified() const
     {
         return history_[cursor_] != saved_;

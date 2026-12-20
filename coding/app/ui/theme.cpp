@@ -4,6 +4,7 @@
 #include <IconProvider.h>
 #include <QApplication>
 #include <QProxyStyle>
+#include <QStyleOption>
 
 namespace pythonoda::ui
 {
@@ -14,6 +15,16 @@ class DesktopStyle final : public QProxyStyle
 public:
     DesktopStyle() : QProxyStyle("Fusion")
     {
+    }
+
+    void drawPrimitive(PrimitiveElement type, const QStyleOption *opt, QPainter *painter, const QWidget *widget) const override
+    {
+        if (type == PE_IndicatorTabClose)
+        {
+            icon(Glyph::Close).paint(painter, opt->rect);
+            return;
+        }
+        QProxyStyle::drawPrimitive(type, opt, painter, widget);
     }
 
     QIcon standardIcon(StandardPixmap type, const QStyleOption *opt, const QWidget *widget) const override
@@ -99,7 +110,7 @@ QLineEdit, QComboBox { background:#182331; border:1px solid #3a4c60; padding:5px
 QLineEdit:focus, QComboBox:focus { border-color:#5cbaff; }
 QComboBox QAbstractItemView { outline:none; border:1px solid #425369; selection-background-color:#285581; }
 QListWidget, QTableWidget { background:#1e2936; alternate-background-color:#253240; border:1px solid #344355; outline:none; }
-QListWidget::item { padding:5px 6px; }
+QListWidget::item { padding:4px 6px; }
 QListWidget::item:hover, QTableWidget::item:hover { background:#30455b; }
 QListWidget::item:selected, QTableWidget::item:selected { background:#24527b; color:white; }
 QTableWidget::item { padding:0 5px; }

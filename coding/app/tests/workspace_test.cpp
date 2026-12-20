@@ -6,6 +6,7 @@
 #include <FloatingDockContainer.h>
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -18,11 +19,77 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QToolBar>
 #include <cstdio>
 #include <gtest/gtest.h>
 
 namespace pythonoda
 {
+TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(920, 620);
+    auto item = [&](const char *id) { return window.findChild<QAction *>(QString("action.") + id); };
+    auto *bar = window.findChild<QToolBar *>("cadTools");
+    auto *combo = window.findChild<QComboBox *>("currentLayer");
+    auto *layers = window.findChild<QListWidget *>("layers");
+    ASSERT_TRUE(bar && combo && layers);
+    for (auto id : {"select", "line", "circle", "save", "undo", "redo", "move", "erase"})
+    {
+        auto *action = item(id);
+        ASSERT_TRUE(action);
+        EXPECT_TRUE(bar->actions().contains(action));
+        EXPECT_FALSE(action->icon().isNull());
+        EXPECT_FALSE(action->isEnabled());
+    }
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    ASSERT_TRUE(page && page->ready());
+    EXPECT_TRUE(item("select")->isChecked());
+    EXPECT_TRUE(item("save")->isEnabled());
+    EXPECT_FALSE(item("undo")->isEnabled());
+    item("line")->trigger();
+    EXPECT_EQ(page->tool(), Canvas::Tool::Line);
+    EXPECT_TRUE(item("line")->isChecked());
+    QTest::keyClick(page, Qt::Key_Escape);
+    EXPECT_TRUE(item("select")->isChecked());
+    page->execute("CIRCLE");
+    EXPECT_TRUE(item("circle")->isChecked());
+    page->execute("LAYER 轮廓");
+    page->execute("CIRCLE 10,10 4");
+    page->execute("ZOOM_EXTENTS");
+    EXPECT_TRUE(item("select")->isChecked());
+    EXPECT_EQ(combo->currentText(), "轮廓");
+    const int zero = combo->findText("0");
+    ASSERT_GE(zero, 0);
+    combo->activated(zero);
+    EXPECT_EQ(page->session.layer(), L"0");
+    layers->setCurrentRow(combo->findText("轮廓"));
+    EXPECT_EQ(combo->currentText(), "轮廓");
+    EXPECT_TRUE(item("undo")->isEnabled());
+    item("undo")->trigger();
+    EXPECT_TRUE(item("redo")->isEnabled());
+    item("redo")->trigger();
+    EXPECT_FALSE(item("redo")->isEnabled());
+    window.addDrawing();
+    EXPECT_FALSE(item("undo")->isEnabled());
+    EXPECT_EQ(combo->currentText(), "0");
+    EXPECT_FALSE(item("move")->isEnabled());
+    QApplication::processEvents();
+    EXPECT_GE(window.current()->height(), 250);
+    EXPECT_GE(window.current()->width(), 500);
+    ASSERT_TRUE(window.grab().save("compact.png"));
+    auto *tabs = window.findChild<QTabWidget *>("documents");
+    tabs->setCurrentIndex(0);
+    EXPECT_TRUE(item("undo")->isEnabled());
+    EXPECT_EQ(page, window.current());
+    EXPECT_EQ(combo->currentText(), "轮廓");
+}
+
 TEST(Workspace, RestoresDockTabsAndRecoversFromInvalidLayout)
 {
     QTemporaryDir dir;

@@ -3,6 +3,7 @@
 #include "script_controller.h"
 #include <QMainWindow>
 
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -19,6 +20,7 @@ class CDockWidget;
 namespace pythonoda
 {
 class DesktopDocks;
+class ActionRegistry;
 
 class Workspace final : public QMainWindow
 {
@@ -38,6 +40,11 @@ protected:
 
 private:
     void buildActions();
+    void syncActions();
+    ActionRegistry *actions_;
+    QComboBox *currentLayer_;
+    QPushButton *assignLayer_;
+    QPushButton *addLayer_;
     void buildPanels();
     QWidget *createLayers();
     QWidget *createProperties();

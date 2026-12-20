@@ -1,20 +1,17 @@
 #include "workspace.h"
 #include "ui/icons.h"
 #include <QAction>
-#include <QCloseEvent>
-#include <QDateTime>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -24,7 +21,6 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
-#include <QToolBar>
 #include <QVBoxLayout>
 #include <cmath>
 
@@ -47,174 +43,15 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
 {
     recoveryRoot_ =
         QDir(recoveryRoot.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/recovery" : recoveryRoot);
-    setWindowTitle("PythonOda   ·   DWG 工作区   /   本机评估版");
+    auto *timer = new QTimer(this);
+    timer->setInterval(5 * 60 * 1000);
+    connect(timer, &QTimer::timeout, this, &Workspace::checkpoint);
+    timer->start();
     resize(1280, 820);
     buildPanels();
     buildActions();
     sync();
     log("中键平移  ·  滚轮缩放  ·  Esc 取消  ·  F1 命令帮助");
-}
-
-void Workspace::buildActions()
-{
-    auto *bar = addToolBar("绘图");
-    bar->setMovable(false);
-    auto *brand = new QLabel("PythonOda");
-    brand->setObjectName("brand");
-    bar->addWidget(brand);
-    auto *files = menuBar()->addMenu("文件(&F)");
-    auto *group = files;
-    auto action = [&](QString label, const QKeySequence &key, auto handler)
-    {
-        auto *a = bar->addAction(label);
-        group->addAction(a);
-        a->setShortcut(key);
-        connect(a, &QAction::triggered, this,
-                [this, handler]
-                {
-                    try
-                    {
-                        handler();
-                    }
-                    catch (const std::exception &e)
-                    {
-                        log(QString::fromUtf8(e.what()));
-                    }
-                });
-    };
-    action("新建", QKeySequence::New, [this] { addDrawing(); });
-    action("打开", QKeySequence::Open, [this] { open(); });
-    recentMenu_ = files->addMenu("最近打开");
-    recentMenu_->setObjectName("recentFiles");
-    connect(recentMenu_, &QMenu::aboutToShow, this, &Workspace::populateRecent);
-    files->addSeparator();
-    auto saveAction = [&](const QString &text, SaveMode mode, const QKeySequence &keys)
-    {
-        auto *a = files->addAction(text);
-        a->setShortcut(keys);
-        connect(a, &QAction::triggered, this,
-                [this, mode]
-                {
-                    if (current())
-                        save(*current(), mode);
-                });
-        return a;
-    };
-    bar->addAction(saveAction("保存", SaveMode::Save, QKeySequence::Save));
-    saveAction("另存为…", SaveMode::SaveAs, QKeySequence("Ctrl+Shift+S"));
-    bar->addAction(saveAction("保存副本", SaveMode::Copy, {}));
-    files->addSeparator();
-    connect(files->addAction("立即创建恢复副本"), &QAction::triggered, this, &Workspace::checkpoint);
-    connect(files->addAction("检查未恢复图纸…"), &QAction::triggered, this,
-            [this]
-            {
-                if (RecoverySlot::pending(recoveryRoot_).isEmpty())
-                    log("没有待恢复的图纸");
-                else
-                    offerRecovery();
-            });
-    files->addSeparator();
-    auto *close = files->addAction("关闭当前图纸");
-    close->setShortcut(QKeySequence::Close);
-    connect(close, &QAction::triggered, this,
-            [this]
-            {
-                if (current())
-                    closeTab(tabs_->currentIndex());
-            });
-    auto *timer = new QTimer(this);
-    timer->setInterval(5 * 60 * 1000);
-    connect(timer, &QTimer::timeout, this, &Workspace::checkpoint);
-    timer->start();
-    bar->addSeparator();
-    auto *editMenu = menuBar()->addMenu("编辑(&E)");
-    group = editMenu;
-    action("撤销", QKeySequence::Undo, [this] { command("UNDO"); });
-    action("重做", QKeySequence::Redo, [this] { command("REDO"); });
-    bar->addSeparator();
-    action("选择", {},
-           [this]
-           {
-               if (current())
-                   current()->activate(Canvas::Tool::Select);
-           });
-    group = menuBar()->addMenu("绘图(&D)");
-    action("直线", {},
-           [this]
-           {
-               if (current())
-                   current()->activate(Canvas::Tool::Line);
-           });
-    action("圆", {},
-           [this]
-           {
-               if (current())
-                   current()->activate(Canvas::Tool::Circle);
-           });
-    group = editMenu;
-    action("移动", {},
-           [this]
-           {
-               if (current())
-               {
-                   input_->setText("MOVE ");
-                   focusCommand();
-                   input_->setCursorPosition(5);
-                   log("输入平移量，例如 MOVE 10,-5");
-               }
-           });
-    action("删除", {}, [this] { command("ERASE"); });
-    snap_ = bar->addAction("捕捉");
-    group = menuBar()->addMenu("视图(&V)");
-    group->addAction(snap_);
-    snap_->setCheckable(true);
-    snap_->setChecked(true);
-    snap_->setShortcut(Qt::Key_F9);
-    snap_->setToolTip("捕捉直线端点和圆心 (F9)");
-    connect(snap_, &QAction::toggled, this,
-            [this](bool enabled)
-            {
-                for (int i = 0; i < tabs_->count(); ++i)
-                    static_cast<Canvas *>(tabs_->widget(i))->setSnapping(enabled);
-                log(enabled ? "已开启端点和圆心捕捉" : "已关闭对象捕捉");
-            });
-    action("全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
-    addPanelMenu(group);
-    bar->addSeparator();
-    if (scripts.available())
-    {
-        group = menuBar()->addMenu("Python(&P)");
-        action("运行脚本", {},
-               [this]
-               {
-                   if (!current())
-                       return;
-                   const auto file = QFileDialog::getOpenFileName(this, "仅运行可信的本地脚本", {}, "Python (*.py)");
-                   if (file.isEmpty())
-                       return;
-                   current()->cancelPreview();
-                   const auto output = scripts.execute(*current(), "script", file);
-                   log(output.isEmpty() ? "脚本执行完成" : output);
-               });
-        action("插件", {}, [this] { managePlugins(); });
-        bar->addSeparator();
-    }
-    group = menuBar()->addMenu("帮助(&H)");
-    action("帮助", Qt::Key_F1,
-           [this]
-           {
-               QMessageBox::information(
-                   this, "命令与操作",
-                   "LINE 0,0 120,0    绘制直线\nCIRCLE 60,30 12    绘制圆\nLAYER 轮廓    建层并设为绘制目标\nCHPROP 轮廓    批量改层\n"
-                   "RADIUS 6    统一选中圆的半径，双击属性可修改圆心、半径和线段端点。\n"
-                   "LAYLOCK / LAYUNLOCK / LAYOFF / LAYON 加图层名，锁定、解锁、隐藏和显示图层。\n"
-                   "F9 端点与圆心捕捉，输入 LINE 或 CIRCLE 可逐点输入，↑ ↓ 查看历史。\n"
-                   "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
-                   "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
-                   "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\nThis application incorporates Open "
-                   "Design Alliance software pursuant to a license agreement with "
-                   "Open Design Alliance.\nOpen Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.");
-           });
 }
 
 Canvas *Workspace::current() const
@@ -259,6 +96,7 @@ void Workspace::attach(std::unique_ptr<Canvas> canvas)
         input_->insert(text);
     };
     canvas->note = [this](const auto &message) { log(message); };
+    canvas->toolChanged = [this] { syncActions(); };
     canvas->changed = [this] { sync(); };
     canvas->coordinates = [this](const auto &text) { coords_->setText(text); };
     auto *page = canvas.get();
@@ -286,6 +124,13 @@ void Workspace::syncLayerActions()
 {
     const auto *row = layers_->currentItem();
     const bool active = current() && row && !row->isHidden();
+    assignLayer_->setEnabled(active && !current()->session.selection().empty());
+    if (current())
+    {
+        const auto name = displayName(current()->session.layer());
+        currentLayer_->setCurrentIndex(layers_->currentRow());
+        currentLayer_->setToolTip("绘制图层   " + name);
+    }
     lockLayer_->setEnabled(active);
     hideLayer_->setEnabled(active);
     if (!active)
@@ -302,6 +147,8 @@ void Workspace::syncLayerActions()
 void Workspace::sync()
 {
     const QSignalBlocker block(layers_);
+    syncActions();
+    currentLayer_->clear();
     layers_->clear();
     properties_->setRowCount(0);
     selection_->clear();
@@ -309,25 +156,30 @@ void Workspace::sync()
     syncLayerActions();
     auto *page = current();
     if (!page)
+    {
+        setWindowTitle("PythonOda   ·   本机评估版");
         return;
+    }
     const auto &session = page->session;
     const auto &model = session.model();
     tabs_->setTabText(tabs_->currentIndex(), page->title + (session.modified() ? " *" : ""));
+    setWindowTitle(tabs_->tabText(tabs_->currentIndex()) + "   —   PythonOda   ·   本机评估版");
     for (const auto &[name, state] : model.layers)
     {
         auto *row =
             new QListWidgetItem(displayName(name) + (state.locked ? "   · 锁定" : "") + (state.off || state.frozen ? "   · 隐藏" : ""), layers_);
         row->setData(Qt::UserRole, displayName(name));
         row->setIcon(ui::icon(state.locked ? ui::Glyph::Lock : state.off || state.frozen ? ui::Glyph::Hidden : ui::Glyph::Layer));
+        currentLayer_->addItem(row->icon(), displayName(name));
+        row->setToolTip(row->text());
         if (name == session.layer())
             layers_->setCurrentItem(row);
     }
     filterLayers();
-    summary_->setText(QString("模型空间     %1     实体 %2     图层 %3     绘制层 %4")
+    summary_->setText(QString("模型空间     %1      |      实体  %2      图层  %3")
                           .arg(model.insertionUnits == 4 ? "毫米" : "图纸单位")
                           .arg(model.entities.size())
-                          .arg(model.layers.size())
-                          .arg(displayName(session.layer())));
+                          .arg(model.layers.size()));
     selection_->setText(session.selection().empty() ? "当前图纸" : QString("已选择  %1  个对象").arg(session.selection().size()));
     auto entry = [&](const QString &label, const QString &value, const QString &edit = {})
     {

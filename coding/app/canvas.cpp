@@ -26,6 +26,8 @@ void Canvas::activate(Tool tool)
 {
     cancelPreview();
     tool_ = tool;
+    if (toolChanged)
+        toolChanged();
     setFocus();
     if (note)
         note(tool == Tool::Line     ? "请选择直线起点或输入 x,y"
@@ -47,7 +49,10 @@ void Canvas::cancelPreview()
     hit_.reset();
     box_.reset();
     pan_.reset();
+    const bool notify = drawingTool();
     tool_ = Tool::Select;
+    if (notify && toolChanged)
+        toolChanged();
     update();
 }
 

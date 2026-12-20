@@ -30,6 +30,13 @@ public:
     }
 
     std::function<void()> changed;
+    std::function<void()> toolChanged;
+
+    Tool tool() const
+    {
+        return tool_;
+    }
+
     std::function<void(QString)> note;
     std::function<void(QString)> coordinates;
     std::function<void(QString)> typeCommand;

@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTabWidget>
 
 namespace pythonoda
@@ -60,8 +61,10 @@ void Workspace::buildPanels()
     tabs_ = new QTabWidget;
     tabs_->setObjectName("documents");
     tabs_->setDocumentMode(true);
+    tabs_->setElideMode(Qt::ElideMiddle);
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
+    tabs_->tabBar()->setDrawBase(false);
     tabs_->setMinimumSize(250, 210);
     auto *documents = dock("cad.documents", "图纸", tabs_);
     // 文档只经 closeTab / confirmClose 关闭，面板菜单不能绕过未保存提示。

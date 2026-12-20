@@ -1,0 +1,267 @@
+#include "ui/icons.h"
+#include "workspace.h"
+// MSVC 在实例化 Abseil 的哈希探测模板时误报不可达分支，仅在第三方头文件内调整。
+#pragma warning(push)
+#pragma warning(disable : 4702)
+#include <absl/container/flat_hash_map.h>
+#include <absl/strings/str_cat.h>
+#pragma warning(pop)
+#include <QAction>
+#include <QActionGroup>
+#include <QComboBox>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QToolBar>
+#include <QToolButton>
+
+namespace pythonoda
+{
+using ui::Glyph;
+using ui::icon;
+
+// 同一动作只注册一次。工具栏、菜单、状态栏引用同一个 QAction，快捷键和可用性不会分叉。
+// 稳定 ID 与显示语言解耦，Abseil 容器局限在桌面实现内，不穿过 SDK 或 Python DLL 边界。
+class ActionRegistry final : public QObject
+{
+public:
+    using QObject::QObject;
+
+    QAction *add(QMenu *menu, const char *id, Glyph glyph, const QString &label, const QKeySequence &key = {})
+    {
+        auto *item = menu->addAction(icon(glyph), label);
+        if (!items_.emplace(id, item).second)
+            throw std::logic_error(absl::StrCat("Duplicate desktop action: ", id));
+        item->setObjectName(QString::fromStdString(absl::StrCat("action.", id)));
+        item->setShortcut(key);
+        item->setToolTip(key.isEmpty() ? label : label + "  (" + key.toString(QKeySequence::NativeText) + ")");
+        return item;
+    }
+
+    bool contains(const char *id) const
+    {
+        return items_.contains(id);
+    }
+
+    QAction *get(const char *id) const
+    {
+        return items_.at(id);
+    }
+
+private:
+    absl::flat_hash_map<std::string, QAction *> items_;
+};
+
+void Workspace::buildActions()
+{
+    actions_ = new ActionRegistry(this);
+    auto *brand = new QWidget;
+    auto *brandLayout = new QHBoxLayout(brand);
+    brandLayout->setContentsMargins(6, 0, 4, 0);
+    auto *logo = new QLabel;
+    logo->setPixmap(icon(Glyph::Brand).pixmap(windowHandle(), QSize(21, 21)));
+    auto *title = new QLabel("PythonOda");
+    title->setObjectName("brand");
+    brandLayout->addWidget(logo);
+    brandLayout->addWidget(title);
+    menuBar()->setCornerWidget(brand, Qt::TopLeftCorner);
+
+    auto *files = menuBar()->addMenu("文件(&F)");
+    auto action = [this](QMenu *menu, const char *id, Glyph glyph, const QString &label, const QKeySequence &key, auto handler)
+    {
+        auto *item = actions_->add(menu, id, glyph, label, key);
+        connect(item, &QAction::triggered, this,
+                [this, handler]
+                {
+                    try
+                    {
+                        handler();
+                    }
+                    catch (const std::exception &error)
+                    {
+                        log(QString::fromUtf8(error.what()));
+                    }
+                });
+        return item;
+    };
+    action(files, "new", Glyph::New, "新建", QKeySequence::New, [this] { addDrawing(); });
+    action(files, "open", Glyph::Open, "打开", QKeySequence::Open, [this] { open(); });
+    recentMenu_ = files->addMenu("最近打开");
+    recentMenu_->setObjectName("recentFiles");
+    connect(recentMenu_, &QMenu::aboutToShow, this, &Workspace::populateRecent);
+    files->addSeparator();
+    auto saveAction = [&](const char *id, Glyph glyph, const QString &label, SaveMode mode, const QKeySequence &key)
+    {
+        action(files, id, glyph, label, key,
+               [this, mode]
+               {
+                   if (current())
+                       save(*current(), mode);
+               });
+    };
+    saveAction("save", Glyph::Save, "保存", SaveMode::Save, QKeySequence::Save);
+    saveAction("saveAs", Glyph::Save, "另存为…", SaveMode::SaveAs, QKeySequence("Ctrl+Shift+S"));
+    saveAction("copy", Glyph::Copy, "保存副本", SaveMode::Copy, {});
+    files->addSeparator();
+    connect(files->addAction("立即创建恢复副本"), &QAction::triggered, this, &Workspace::checkpoint);
+    connect(files->addAction("检查未恢复图纸…"), &QAction::triggered, this,
+            [this]
+            {
+                if (RecoverySlot::pending(recoveryRoot_).isEmpty())
+                    log("没有待恢复的图纸");
+                else
+                    offerRecovery();
+            });
+    files->addSeparator();
+
+    action(files, "close", Glyph::Close, "关闭当前图纸", QKeySequence::Close, [this] { closeTab(tabs_->currentIndex()); });
+    auto *edit = menuBar()->addMenu("编辑(&E)");
+    action(edit, "undo", Glyph::Undo, "撤销", QKeySequence::Undo, [this] { command("UNDO"); });
+    action(edit, "redo", Glyph::Redo, "重做", QKeySequence::Redo, [this] { command("REDO"); });
+    edit->addSeparator();
+    auto *draw = menuBar()->addMenu("绘图(&D)");
+    auto *tools = new QActionGroup(this);
+    auto tool = [&](QMenu *menu, const char *id, Glyph glyph, const QString &label, Canvas::Tool mode)
+    {
+        auto *item = action(menu, id, glyph, label, {},
+                            [this, mode]
+                            {
+                                if (current())
+                                    current()->activate(mode);
+                            });
+        item->setCheckable(true);
+        tools->addAction(item);
+    };
+    tool(edit, "select", Glyph::Select, "选择", Canvas::Tool::Select);
+    tool(draw, "line", Glyph::Line, "直线", Canvas::Tool::Line);
+    tool(draw, "circle", Glyph::Circle, "圆", Canvas::Tool::Circle);
+    action(edit, "move", Glyph::Move, "移动", {},
+           [this]
+           {
+               input_->setText("MOVE ");
+               focusCommand();
+               log("输入平移量，例如 MOVE 10,-5");
+           });
+    action(edit, "erase", Glyph::Erase, "删除", {}, [this] { command("ERASE"); });
+    auto *view = menuBar()->addMenu("视图(&V)");
+    action(view, "extents", Glyph::Zoom, "全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
+    snap_ = actions_->add(view, "snap", Glyph::Snap, "对象捕捉", Qt::Key_F9);
+    snap_->setCheckable(true);
+    snap_->setChecked(true);
+    snap_->setToolTip("捕捉直线端点和圆心 (F9)");
+    connect(snap_, &QAction::toggled, this,
+            [this](bool enabled)
+            {
+                for (int i = 0; i < tabs_->count(); ++i)
+                    static_cast<Canvas *>(tabs_->widget(i))->setSnapping(enabled);
+                log(enabled ? "已开启端点和圆心捕捉" : "已关闭对象捕捉");
+            });
+    addPanelMenu(view);
+    if (scripts.available())
+    {
+        auto *scriptsMenu = menuBar()->addMenu("Python(&P)");
+        action(scriptsMenu, "run", Glyph::Run, "运行脚本", QKeySequence("Ctrl+Shift+R"),
+               [this]
+               {
+                   if (!current())
+                       return;
+                   const auto file = QFileDialog::getOpenFileName(this, "仅运行可信的本地脚本", {}, "Python (*.py)");
+                   if (file.isEmpty())
+                       return;
+                   current()->cancelPreview();
+                   const auto output = scripts.execute(*current(), "script", file);
+                   log(output.isEmpty() ? "脚本执行完成" : output);
+               });
+        action(scriptsMenu, "plugins", Glyph::Plugin, "插件", {}, [this] { managePlugins(); });
+    }
+    auto *help = menuBar()->addMenu("帮助(&H)");
+    action(help, "help", Glyph::Help, "帮助", Qt::Key_F1,
+           [this]
+           {
+               QMessageBox::information(
+                   this, "命令与操作",
+                   "LINE 0,0 120,0    绘制直线\nCIRCLE 60,30 12    绘制圆\nLAYER 轮廓    建层并设为绘制目标\nCHPROP 轮廓    批量改层\n"
+                   "RADIUS 6    统一选中圆的半径，双击属性可修改圆心、半径和线段端点。\n"
+                   "LAYLOCK / LAYUNLOCK / LAYOFF / LAYON 加图层名，锁定、解锁、隐藏和显示图层。\n"
+                   "F9 端点与圆心捕捉，输入 LINE 或 CIRCLE 可逐点输入，↑ ↓ 查看历史。\n"
+                   "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
+                   "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
+                   "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\nThis application incorporates Open "
+                   "Design Alliance software pursuant to a license agreement with "
+                   "Open Design Alliance.\nOpen Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.");
+           });
+
+    auto *bar = addToolBar("常用工具");
+    bar->setObjectName("cadTools");
+    bar->setMovable(false);
+    bar->toggleViewAction()->setVisible(false);
+    bar->setIconSize(QSize(24, 24));
+    bar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    auto group = [&](std::initializer_list<const char *> ids)
+    {
+        if (!bar->actions().isEmpty())
+            bar->addSeparator();
+        for (const auto *id : ids)
+            bar->addAction(actions_->get(id));
+    };
+    group({"new", "open", "save", "copy"});
+    group({"undo", "redo"});
+    group({"select", "line", "circle"});
+    group({"move", "erase"});
+    group({"extents"});
+    if (actions_->contains("run"))
+        group({"run", "plugins"});
+
+    auto *space = new QWidget;
+    space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    bar->addWidget(space);
+    auto *layerLabel = new QLabel("绘制层  ");
+    layerLabel->setObjectName("muted");
+    bar->addWidget(layerLabel);
+    currentLayer_ = new QComboBox;
+    currentLayer_->setObjectName("currentLayer");
+    currentLayer_->setAccessibleName("当前绘制图层");
+    currentLayer_->setFixedWidth(164);
+    currentLayer_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    bar->addWidget(currentLayer_);
+    // 工具栏与图层面板共享文档图层顺序。activated 只响应用户操作，刷新列表不会切换目标层。
+    connect(currentLayer_, QOverload<int>::of(&QComboBox::activated), this,
+            [this](int index)
+            {
+                layerFilter_->clear();
+                layers_->setCurrentRow(index);
+            });
+    bar->addSeparator();
+    bar->addAction(actions_->get("help"));
+    auto *snapButton = new QToolButton;
+    snapButton->setDefaultAction(snap_);
+    snapButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    snapButton->setIconSize(QSize(16, 16));
+    statusBar()->addPermanentWidget(snapButton);
+}
+
+void Workspace::syncActions()
+{
+    auto *page = current();
+    const bool selected = page && !page->session.selection().empty();
+    for (const auto *id : {"save", "saveAs", "copy", "close", "select", "line", "circle", "extents"})
+        actions_->get(id)->setEnabled(page != nullptr);
+    if (actions_->contains("run"))
+        actions_->get("run")->setEnabled(page != nullptr);
+    actions_->get("move")->setEnabled(selected);
+    actions_->get("erase")->setEnabled(selected);
+    actions_->get("undo")->setEnabled(page && page->session.canUndo());
+    actions_->get("redo")->setEnabled(page && page->session.canRedo());
+    const auto mode = page ? page->tool() : Canvas::Tool::Select;
+    actions_->get(mode == Canvas::Tool::Line ? "line" : mode == Canvas::Tool::Circle ? "circle" : "select")->setChecked(true);
+    currentLayer_->setEnabled(page != nullptr);
+    addLayer_->setEnabled(page != nullptr);
+}
+} // namespace pythonoda

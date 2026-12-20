@@ -251,14 +251,14 @@ void Session::execute(const QString &command)
     }
     else if (op == "UNDO" && parts.size() == 1)
     {
-        if (!cursor_ || !drawing_->undo())
+        if (!canUndo() || !drawing_->undo())
             throw std::logic_error("没有可撤销的操作");
         --cursor_;
         refresh();
     }
     else if (op == "REDO" && parts.size() == 1)
     {
-        if (cursor_ + 1 >= history_.size() || !drawing_->redo())
+        if (!canRedo() || !drawing_->redo())
             throw std::logic_error("没有可重做的操作");
         ++cursor_;
         refresh();

@@ -68,15 +68,19 @@ QWidget *Workspace::createLayers()
     connect(layerFilter_, &QLineEdit::textChanged, this, &Workspace::filterLayers);
     layers_ = new QListWidget;
     layers_->setObjectName("layers");
+    layers_->setIconSize(QSize(16, 16));
+    layers_->setUniformItemSizes(true);
+    layers_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    layers_->setTextElideMode(Qt::ElideMiddle);
     right->addWidget(layers_, 2);
     auto *buttons = new QHBoxLayout;
-    auto *add = new QPushButton("新建图层");
-    auto *assign = new QPushButton("选集改层");
-    assign->setToolTip("把所选实体移至当前绘制层");
-    add->setIcon(ui::icon(ui::Glyph::Add));
-    assign->setIcon(ui::icon(ui::Glyph::Assign));
-    buttons->addWidget(add);
-    buttons->addWidget(assign);
+    addLayer_ = new QPushButton("新建图层");
+    assignLayer_ = new QPushButton("选集改层");
+    assignLayer_->setToolTip("把所选实体移至当前绘制层");
+    addLayer_->setIcon(ui::icon(ui::Glyph::Add));
+    assignLayer_->setIcon(ui::icon(ui::Glyph::Assign));
+    buttons->addWidget(addLayer_);
+    buttons->addWidget(assignLayer_);
     right->addLayout(buttons);
     auto *flags = new QHBoxLayout;
     lockLayer_ = new QPushButton("锁定");
@@ -97,7 +101,7 @@ QWidget *Workspace::createLayers()
     };
     connect(lockLayer_, &QPushButton::clicked, this, [toggle] { toggle(true); });
     connect(hideLayer_, &QPushButton::clicked, this, [toggle] { toggle(false); });
-    connect(add, &QPushButton::clicked, this,
+    connect(addLayer_, &QPushButton::clicked, this,
             [this]
             {
                 if (!current())
@@ -106,7 +110,7 @@ QWidget *Workspace::createLayers()
                 if (!name.isEmpty())
                     command("LAYER " + name);
             });
-    connect(assign, &QPushButton::clicked, this,
+    connect(assignLayer_, &QPushButton::clicked, this,
             [this]
             {
                 if (current())
