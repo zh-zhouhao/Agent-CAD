@@ -23,6 +23,9 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
     buildPanels();
     buildActions();
     sync();
+#ifdef AGENT_OCCT
+    log("Open CASCADE  ·  工程 .agcad  ·  支持打开和导出 STEP 三维实体");
+#endif
     log("中键平移  ·  滚轮缩放  ·  Esc 取消  ·  F1 命令帮助");
 }
 

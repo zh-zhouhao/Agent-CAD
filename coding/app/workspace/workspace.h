@@ -83,7 +83,8 @@ private:
     {
         Save,
         SaveAs,
-        Copy
+        Copy,
+        Step
     };
     bool save(Canvas &canvas, SaveMode mode = SaveMode::Save);
     bool confirmClose(Canvas &canvas);

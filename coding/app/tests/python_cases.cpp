@@ -95,7 +95,7 @@ TEST(PythonHost, DimensionedPlateExampleReopensWithNativeAnnotations)
     ASSERT_EQ(s.model().blocks.at(L"安装孔_D12").references, 3);
     QTemporaryDir dir(QDir::currentPath() + "/dimensioned-XXXXXX");
     ASSERT_TRUE(dir.isValid());
-    const auto path = dir.filePath("标注安装板.dwg");
+    const auto path = dir.filePath("标注安装板" CAD_FILE_EXT);
     s.saveCopy(path.toStdWString());
     window.addDrawing(path);
     QApplication::processEvents();
@@ -376,7 +376,7 @@ cad.ops.execute("ZOOM_EXTENTS")
     EXPECT_EQ(window.scripts.console(*window.current(), "len(doc.model_space)", false), "2\n");
     QTemporaryDir temp(QDir::currentPath() + "/console-XXXXXX");
     ASSERT_TRUE(temp.isValid());
-    const auto file = temp.filePath("控制台绘制零件.dwg").toStdWString();
+    const auto file = temp.filePath("控制台绘制零件" CAD_FILE_EXT).toStdWString();
     session.saveCopy(file);
     EXPECT_EQ(firstDifference(session.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
     temp.setAutoRemove(false);
@@ -485,7 +485,7 @@ TEST(PythonHost, DraftingCommandsShareTheLiveDatabaseAndUndoBoundary)
     ASSERT_NO_THROW(scripts.execute(*page, "script", root + "/examples/drafting_tools.py"));
     ASSERT_EQ(s.model().entities.size(), 16u);
     EXPECT_TRUE(window.grab().save("drafting-python.png"));
-    const auto file = dir.filePath("长圆孔安装板.dwg").toStdWString();
+    const auto file = dir.filePath("长圆孔安装板" CAD_FILE_EXT).toStdWString();
     s.saveCopy(file);
     EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
     dir.setAutoRemove(false);
@@ -599,7 +599,7 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
     ASSERT_TRUE(window.grab().save("python-workspace.png"));
     QTemporaryDir output(QDir::currentPath() + "/python-plate-XXXXXX");
     ASSERT_TRUE(output.isValid());
-    auto drawing = output.filePath("Python四孔板.dwg");
+    auto drawing = output.filePath("Python四孔板" CAD_FILE_EXT);
     session.saveCopy(drawing.toStdWString());
     auto reopened = oda::Drawing::open(runtime, drawing.toStdWString());
     EXPECT_EQ(firstDifference(session.model(), reopened->snapshot()), "");
@@ -710,7 +710,7 @@ except ValueError:
     const auto unlocked = session.model();
     EXPECT_TRUE(resize().contains("实际修改 2 个"));
     EXPECT_TRUE(resize().contains("实际修改 0 个"));
-    auto working = temp.filePath("孔径校验.dwg");
+    auto working = temp.filePath("孔径校验" CAD_FILE_EXT);
     session.saveAs(working.toStdWString());
     EXPECT_EQ(run("import cad\ndoc = cad.context.active_document\nassert doc.has_working_file\nprint(doc.path)"), working);
     EXPECT_EQ(firstDifference(session.model(), oda::Drawing::open(runtime, working.toStdWString())->snapshot()), "");

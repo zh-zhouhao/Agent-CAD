@@ -77,7 +77,7 @@ protected:
         auto &session = page->session;
         QTemporaryDir output(QDir::currentPath() + "/example-XXXXXX");
         ASSERT_TRUE(output.isValid());
-        const auto path = output.filePath(name + ".dwg").toStdWString();
+        const auto path = output.filePath(name + CAD_FILE_EXT).toStdWString();
         session.saveCopy(path);
         auto reopened = oda::Drawing::open(*runtime, path);
         EXPECT_EQ(firstDifference(session.model(), reopened->snapshot()), "");

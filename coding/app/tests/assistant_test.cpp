@@ -144,7 +144,7 @@ assert [e.text for e in items if e.type=="TEXT"].count("14.000")==8
     EXPECT_TRUE(output->toPlainText().contains("没有需要写入"));
     QTemporaryDir out(QDir::currentPath() + "/assistant-XXXXXX");
     ASSERT_TRUE(out.isValid());
-    const auto file = out.filePath("复核后.dwg").toStdWString();
+    const auto file = out.filePath("复核后" CAD_FILE_EXT).toStdWString();
     s.saveCopy(file);
     EXPECT_EQ(firstDifference(corrected, oda::Drawing::open(*runtime, file)->snapshot()), "");
     out.setAutoRemove(false);
@@ -859,7 +859,7 @@ TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoableDwg
     EXPECT_DOUBLE_EQ(circle->center.x, 50);
     EXPECT_DOUBLE_EQ(circle->center.y, 30);
     EXPECT_DOUBLE_EQ(circle->radius, 15);
-    const auto file = dir.filePath("助手绘圆.dwg").toStdWString();
+    const auto file = dir.filePath("助手绘圆" CAD_FILE_EXT).toStdWString();
     s.saveCopy(file);
     EXPECT_EQ(firstDifference(drawn, oda::Drawing::open(*runtime, file)->snapshot()), "");
     page->execute("UNDO");
@@ -980,7 +980,7 @@ TEST_F(CadAssistant, DialogueHalvesTheOnlyCircleAndFollowsUpWithoutAGateway)
     EXPECT_TRUE(output->toPlainText().contains("半径 7.5 → 3.75"));
     button("cancel")->click();
     EXPECT_EQ(firstDifference(changed, s.model()), "");
-    const auto file = dir.filePath("减半.dwg").toStdWString();
+    const auto file = dir.filePath("减半" CAD_FILE_EXT).toStdWString();
     s.saveCopy(file);
     EXPECT_EQ(firstDifference(changed, oda::Drawing::open(*runtime, file)->snapshot()), "");
     page->execute("UNDO");

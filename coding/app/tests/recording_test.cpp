@@ -199,7 +199,7 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     EXPECT_EQ(circle.center.x, 380);
     EXPECT_EQ(circle.center.y, 200);
     EXPECT_EQ(circle.radius, 6);
-    const auto drawing = dir.filePath("参数化四孔板.dwg").toStdWString();
+    const auto drawing = dir.filePath("参数化四孔板" CAD_FILE_EXT).toStdWString();
     next.saveCopy(drawing);
     EXPECT_EQ(firstDifference(next.model(), oda::Drawing::open(*runtime, drawing)->snapshot()), "");
     plate.saveScript(dir.filePath("参数化四孔板.py"));

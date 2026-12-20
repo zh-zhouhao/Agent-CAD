@@ -15,6 +15,10 @@
 *.tx
 *.exe
 *.dwg
+*.agcad
+*.step
+*.stp
+*.bak
 *.dxf
 *.zip
 *.7z

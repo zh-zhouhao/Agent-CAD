@@ -1,5 +1,5 @@
-#include "scripting/python_console.h"
 #include "recording/recording_window.h"
+#include "scripting/python_console.h"
 #include "workspace/workspace.h"
 #include <QAction>
 #include <QCloseEvent>
@@ -14,12 +14,33 @@
 
 namespace pythonoda
 {
+namespace
+{
+#ifdef AGENT_OCCT
+constexpr auto recentKey = "recentOcct";
+constexpr auto nativeFilter = "Agent-ODA 工程 (*.agcad)";
+constexpr auto openFilter = "工程和三维实体 (*.agcad *.step *.stp);;Agent-ODA 工程 (*.agcad);;STEP 实体 (*.step *.stp)";
+#else
+constexpr auto recentKey = "recent";
+constexpr auto nativeFilter = "DWG 图纸 (*.dwg)";
+constexpr auto openFilter = nativeFilter;
+#endif
+bool supportedFile(const QString &file)
+{
+#ifdef AGENT_OCCT
+    if (file.endsWith(".step", Qt::CaseInsensitive) || file.endsWith(".stp", Qt::CaseInsensitive))
+        return true;
+#endif
+    return file.endsWith(CAD_FILE_EXT, Qt::CaseInsensitive);
+}
+} // namespace
+
 void Workspace::loadPreferences(const QString &file)
 {
     preferences_ = file;
     QSettings config(file, QSettings::IniFormat);
     config.setIniCodec("UTF-8");
-    const auto recent = config.value("recent").toStringList();
+    const auto recent = config.value(recentKey).toStringList();
     const auto geometry = config.value("geometry").toByteArray();
     const auto layoutState = config.value("dockLayout").toByteArray();
     const auto snap = config.value("snap", true).toString();
@@ -29,8 +50,7 @@ void Workspace::loadPreferences(const QString &file)
         return;
     }
     for (const auto &path : recent)
-        if (recent_.size() < 10 && QDir::isAbsolutePath(path) && path.endsWith(".dwg", Qt::CaseInsensitive) &&
-            !recent_.contains(path, Qt::CaseInsensitive))
+        if (recent_.size() < 10 && QDir::isAbsolutePath(path) && supportedFile(path) && !recent_.contains(path, Qt::CaseInsensitive))
             recent_.append(path);
     if (!geometry.isEmpty() && !restoreGeometry(geometry))
         log("窗口位置已失效，已采用默认大小");
@@ -52,7 +72,7 @@ void Workspace::savePreferences()
     config.setValue("grid", grid_->isChecked());
     config.setValue("snap", snap_->isChecked());
     config.setValue("ortho", ortho_->isChecked());
-    config.setValue("recent", recent_);
+    config.setValue(recentKey, recent_);
     config.sync();
     if (config.status() != QSettings::NoError)
         log("工作区设置写入失败，图纸保存不受影响");
@@ -194,7 +214,7 @@ void Workspace::offerRecovery()
 
 void Workspace::open()
 {
-    const auto file = QFileDialog::getOpenFileName(this, "打开 DWG", {}, "DWG 图纸 (*.dwg)");
+    const auto file = QFileDialog::getOpenFileName(this, "打开图纸", {}, openFilter);
     if (!file.isEmpty())
         addDrawing(file);
 }
@@ -214,17 +234,26 @@ bool Workspace::save(Canvas &canvas, SaveMode mode)
         }
         else
         {
-            const bool copy = mode == SaveMode::Copy;
-            auto file = QFileDialog::getSaveFileName(this, copy ? "保存独立副本" : "另存为新的工作图", QFileInfo(canvas.path()).path(),
-                                                     "DWG 图纸 (*.dwg)", nullptr, QFileDialog::DontConfirmOverwrite);
+            const bool step = mode == SaveMode::Step;
+            const bool copy = mode == SaveMode::Copy || step;
+            auto file = QFileDialog::getSaveFileName(this,
+                                                     step   ? "导出全部实体（含隐藏层，不含二维图元）"
+                                                     : copy ? "保存独立副本"
+                                                            : "另存为新的工作图",
+                                                     QFileInfo(canvas.path()).path(), step ? "STEP 实体 (*.step *.stp)" : nativeFilter, nullptr,
+                                                     QFileDialog::DontConfirmOverwrite);
             if (file.isEmpty())
                 return false;
             if (QFileInfo(file).suffix().isEmpty())
-                file += ".dwg";
+                file += step ? ".step" : CAD_FILE_EXT;
+            if (step && !file.endsWith(".step", Qt::CaseInsensitive) && !file.endsWith(".stp", Qt::CaseInsensitive))
+                throw std::invalid_argument("请选择 .step 或 .stp 文件名");
+            if (!step && !file.endsWith(CAD_FILE_EXT, Qt::CaseInsensitive))
+                throw std::invalid_argument("请选择 " CAD_FILE_EXT " 文件名");
             if (copy)
             {
                 session.saveCopy(file.toStdWString());
-                log("副本已校验   " + file + "    当前路径和修改标记保持不变");
+                log(QString(step ? "已导出并校验三维实体   " : "副本已校验   ") + file + "    当前路径和修改标记保持不变");
                 return true;
             }
             session.saveAs(file.toStdWString());

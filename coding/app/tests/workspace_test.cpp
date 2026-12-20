@@ -346,7 +346,7 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     enter("UNDO");
     QTemporaryDir output(QDir::currentPath() + "/roundtrip-XXXXXX");
     ASSERT_TRUE(output.isValid());
-    const auto file = output.filePath("四孔板.dwg");
+    const auto file = output.filePath("四孔板" CAD_FILE_EXT);
     page->session.saveCopy(file.toStdWString());
     window.addDrawing(file);
     QApplication::processEvents();
@@ -358,7 +358,7 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     tabs->setCurrentIndex(0);
     EXPECT_EQ(window.current(), page);
     EXPECT_EQ(page->session.selection().size(), 1u);
-    EXPECT_THROW(window.addDrawing(output.filePath("missing.dwg")), std::runtime_error);
+    EXPECT_THROW(window.addDrawing(output.filePath("missing" CAD_FILE_EXT)), std::runtime_error);
     EXPECT_EQ(window.current(), page);
     output.setAutoRemove(false);
 }
@@ -371,7 +371,7 @@ TEST(Workspace, SavesActiveWorkingFileAndRefreshesDirtyMark)
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     auto &page = *window.current();
-    const auto file = dir.filePath("工作图.dwg");
+    const auto file = dir.filePath("工作图" CAD_FILE_EXT);
     page.session.saveAs(file.toStdWString());
     page.execute("LINE 0,0 12,12");
     auto *tabs = window.findChild<QTabWidget *>("documents");
@@ -421,7 +421,7 @@ TEST(Workspace, RecoversAfterAbruptExitAndFallsBackFromCorruptLatestDwg)
     canvas.execute("CIRCLE 10,10 2");
     canvas.execute("UNDO");
     EXPECT_TRUE(canvas.session.modified());
-    canvas.session.saveAs(root.filePath("恢复结果.dwg").toStdWString());
+    canvas.session.saveAs(root.filePath("恢复结果" CAD_FILE_EXT).toStdWString());
     EXPECT_EQ(oda::Drawing::open(runtime, canvas.session.drawing().path())->snapshot().entities.size(), 2u);
     window.checkpoint();
     EXPECT_FALSE(canvas.recovery);
@@ -742,7 +742,7 @@ TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
     QApplication::processEvents();
     EXPECT_TRUE(window.grab().save("engineering-drawing.png"));
     QTemporaryDir dir;
-    auto path = dir.filePath("标注图.dwg").toStdWString();
+    auto path = dir.filePath("标注图" CAD_FILE_EXT).toStdWString();
     s.saveCopy(path);
     auto doc = oda::Drawing::open(runtime, path);
     EXPECT_EQ(firstDifference(s.model(), doc->snapshot()), "");
@@ -841,7 +841,7 @@ TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
 TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
 {
     QTemporaryDir dir;
-    const auto file = dir.filePath("图 & 1.dwg");
+    const auto file = dir.filePath("图 & 1" CAD_FILE_EXT);
     const auto prefs = dir.filePath("workspace.ini");
     oda::Runtime runtime;
     oda::Drawing::create(runtime)->saveCopy(file.toStdWString());
