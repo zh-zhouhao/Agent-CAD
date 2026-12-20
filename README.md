@@ -6,6 +6,8 @@
 
 **Python 控制台**　按 **Ctrl+Shift+P** 打开独立窗口。单行输入 `len(cad.context.active_document.model_space)` 后按 Enter。多行代码可以直接粘贴，按 Ctrl+Enter 运行全部或选区。详见 [Python 交互控制台](docs/05_Python交互控制台.md)。
 
+**绘图录制器**　按 **Ctrl+Shift+M** 打开录制器，点“开始录制”，绘制完成后点状态栏的“停止录制”。预览 Python、调整参数并在新图回放。要反复使用，成功回放后发布插件，每次执行 CAD 命令时填写尺寸。见 [绘图录制与 Python 模板](docs/06_绘图录制与Python模板.md)。
+
 ## 在已配置的开发机上运行
 
 1. 双击 [start_cad.bat](build_tools/start_cad.bat)，也可以把 DWG 拖到这个入口。启动脚本检查登记的运行库并为当前进程准备依赖路径。直接从资源管理器双击构建目录里的 exe 可能找不到 DLL。
@@ -87,6 +89,7 @@ ctest --preset vs2022-x64-cad-debug
 | [视口](coding/oda/src/viewport.cpp) 和 [画布](coding/app/canvas.cpp) | ODA WinBitmap、投影、平移缩放、拾取与预览 |
 | [会话](coding/commands/src/session.cpp) 和 [主窗口](coding/app/workspace.cpp) | 文档级选择、精确输入、命令、交互、关闭确认 |
 | [Python 控制台](coding/app/python_console.cpp)、[代码编辑](coding/app/ui/python_editor.cpp)、[交互解释](python/cad/_console.py) | 每图一份输入和变量，运行整段或选区，输出与 CAD 命令历史分开 |
+| [录制器](coding/app/recording_window.cpp)、[脚本模板](coding/app/drawing_template.cpp)、[生成器](python/cad/_recording.py)、[命令参数](coding/app/plugin_command.cpp) | 从编辑记录生成脚本、绑定当前选集、验证回放并发布命令 |
 | [脚本调度](coding/app/script_controller.cpp)、[绑定](coding/python/engine.cpp)、[Python 包](python/cad) | 解释器、GIL、短期对象代理、注册和失败处理 |
 | [桌面集成测试](coding/app/tests)、[数据库测试](coding/oda/tests) | 可运行的验收场景与边界情况 |
 
