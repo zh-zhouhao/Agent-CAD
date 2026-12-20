@@ -2,6 +2,7 @@
 from math import isclose
 
 import cad
+from cad import hole_table as tables
 
 
 DIAMETER = ("筛选孔径（0 取全部圆）", 0, False)
@@ -64,34 +65,9 @@ def hole_table():
     holes = selected_holes()
     if not holes:
         return
-    if len(holes) > 64:
-        raise ValueError("一张表最多 64 行，请分批选择")
     p = cad.context.parameters
-    x, y, height = p["x"], p["y"], p["height"]
-    # 以显示精度排序，消除环形阵列的浮点尾差。句柄仅供回到本图核查。
-    values = [(round(e.center[0], 3), round(e.center[1], 3), 2 * e.radius, e.id) for e in holes]
-    values.sort(key=lambda v: (-v[1], v[0], v[2], v[3]))
-    rows = [("句柄", "圆心 X", "圆心 Y", "直径")]
-    for cx, cy, diameter, handle in values:
-        rows.append((f"#{handle:X}", f"{cx:z.3f}", f"{cy:z.3f}", f"{diameter:.3f}"))
-    # 每列由最长数字决定宽度。使用图形原点的绝对坐标，移动表格不改变数据。
-    borders = [x]
-    for column in zip(*rows):
-        width = max(6, max(map(len, column)) + 2) * height
-        borders.append(borders[-1] + width)
-    step = 2.8 * height
-    bottom = y - (len(rows) + 1) * step
-    doc = cad.context.active_document
-    with doc.transaction("生成静态孔位表"):
-        layer = output_layer(doc, "孔位表")
-        cad.draw.rectangle((x, bottom), (borders[-1], y), layer=layer)
-        cad.draw.text((x + height, y - 1.95 * height), f"孔位表    /    {len(holes)} 孔", height, layer=layer)
-        for boundary in borders[1:-1]:
-            cad.draw.line((boundary, y - step), (boundary, bottom), layer=layer)
-        for i, row in enumerate(rows, 1):
-            top = y - step * i
-            cad.draw.line((x, top), (borders[-1], top), layer=layer)
-            for left, label in zip(borders, row):
-                cad.draw.text((left + height, top - 1.95 * height), label, height, layer=layer)
+    rows = tables.make_rows((e.id, *e.center, 2 * e.radius) for e in holes)
+    with cad.context.active_document.transaction("生成静态孔位表"):
+        tables.draw(rows, p["x"], p["y"], p["height"])
     cad.ops.execute("ZOOM_EXTENTS")
     print(f"已生成 {len(holes)} 行孔位表，绝对坐标取三位小数，源圆变化后需重新生成")
