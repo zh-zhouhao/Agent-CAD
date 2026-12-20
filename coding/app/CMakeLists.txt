@@ -7,6 +7,7 @@ add_library(cad_workspace STATIC
     ui/icons.h ui/icons.cpp ui/theme.h ui/theme.cpp
     ui/drafting_guides.h ui/drafting_guides.cpp
     snap_index.cpp snap_index.h recovery.cpp recovery.h
+    drawing_template.cpp drawing_template.h
     python_console.cpp python_console.h ui/python_editor.cpp ui/python_editor.h
     script_controller.cpp script_controller.h canvas.h canvas.cpp)
 target_link_libraries(cad_workspace
@@ -29,7 +30,7 @@ set_target_properties(PythonOda PROPERTIES
     VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:Qt5::Core>;${runtime_dirs};%PATH%\nQT_PLUGIN_PATH=${plugins}")
 if(BUILD_TESTING)
     find_package(Qt5Test CONFIG REQUIRED)
-    add_executable(workspace_tests tests/workspace_test.cpp tests/python_cases.cpp)
+    add_executable(workspace_tests tests/workspace_test.cpp tests/python_cases.cpp tests/recording_test.cpp)
     add_dependencies(workspace_tests PythonOda)
     target_compile_definitions(workspace_tests PRIVATE PYTHONODA_TEST_SCRIPT_ROOT=L"${PYTHONODA_ROOT}/python")
     target_link_libraries(workspace_tests PRIVATE cad_workspace ads::qtadvanceddocking-qt5 Qt5::Test GTest::gtest)
@@ -38,7 +39,7 @@ if(BUILD_TESTING)
     # 单独进程在创建 QApplication 前设置缩放，不与常规截图和 DWG 样例共用目录。
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
     add_test(NAME Desktop.HighDpi COMMAND workspace_tests
-        --gtest_filter=Workspace.KeepsToolbarInSyncWithCommandsAndDocumentSwitches:Workspace.ExercisesCommandInputSelectionCopyAndDocumentSwitch:Workspace.Drafting*:PythonHost.*
+        --gtest_filter=Workspace.KeepsToolbarInSyncWithCommandsAndDocumentSwitches:Workspace.ExercisesCommandInputSelectionCopyAndDocumentSwitch:Workspace.Drafting*:PythonHost.*:DrawingRecorder.*
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
     add_test(NAME Desktop.Startup COMMAND PythonOda --check-startup)
     list(REVERSE runtime_dirs)

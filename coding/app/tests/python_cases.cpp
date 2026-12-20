@@ -53,10 +53,12 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
 
     ASSERT_TRUE(copy("python/cad/_host.py"));
     check(1, "_console.py");
+    ASSERT_TRUE(copy("python/cad/_console.py"));
+    check(1, "_recording.py");
     ASSERT_TRUE(QFile::remove(stage.filePath("python/cad/_host.py")));
 
     // 即使文件齐全也必须能执行导入。故障定位应保留 Python 异常原因。
-    ASSERT_TRUE(copy("python/cad/_console.py"));
+    ASSERT_TRUE(copy("python/cad/_recording.py"));
     QFile broken(stage.filePath("python/cad/_host.py"));
     ASSERT_TRUE(broken.open(QIODevice::WriteOnly));
     ASSERT_GT(broken.write("raise RuntimeError('startup-import-failed')"), 0);

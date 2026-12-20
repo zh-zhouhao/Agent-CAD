@@ -8,7 +8,7 @@ import re
 import runpy
 
 import cad
-from . import _console
+from . import _console, _recording
 
 _plugins = {}
 _commands = {}
@@ -18,14 +18,21 @@ _reserved = {"LINE", "CIRCLE", "CHPROP", "MOVE", "ERASE", "ZOOM_EXTENTS", "UNDO"
              "C", "CLOSE", "U", "LAYLOCK", "LAYUNLOCK", "LAYON", "LAYOFF", "STARTPOINT", "ENDPOINT", "CENTER", "RADIUS"}
 
 
+def _command_name(name):
+    key = name.upper()
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", key):
+        raise ValueError("命令名必须以英文字母开头，最多 64 个英文字母、数字或下划线")
+    if key in _reserved or key in _commands:
+        raise ValueError(f"命令已存在 {key}")
+    return key
+
+
 def register(name):
     def decorate(fn):
         if _pending is None:
             raise RuntimeError("只能在插件注册期间声明命令")
-        key = name.upper()
-        if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", key):
-            raise ValueError("非法命令名")
-        if key in _reserved or key in _commands or key in _pending:
+        key = _command_name(name)
+        if key in _pending:
             raise ValueError(f"命令已存在 {key}")
         if (not inspect.isfunction(fn) or inspect.signature(fn).parameters
                 or inspect.iscoroutinefunction(fn) or inspect.isgeneratorfunction(fn)
@@ -76,6 +83,13 @@ def dispatch(action, argument):
             _, mode, key = action.split(":", 2)
             ok, output = _console.execute(key, mode, argument)
             return {"ok": ok, "output": output, "plugins": list(_plugins.values())}
+        if action == "recording_source":
+            request = json.loads(argument)
+            if request.get("command"):
+                request["command"] = _command_name(request["command"])
+            result = _recording.build(request)
+            return {"ok": True, "output": json.dumps(result, ensure_ascii=False),
+                    "plugins": list(_plugins.values())}
         if action == "forget_console":
             _console.forget(argument)
         elif action == "load":
@@ -86,12 +100,21 @@ def dispatch(action, argument):
                 for name in plugin["commands"]:
                     _commands.pop(name, None)
                 plugin["enabled"] = False
-        elif action in ("script", "command"):
+        elif action in ("script", "command", "recording_play"):
             cad._generation = object()
             cad._rejected = False
             try:
                 if action == "script":
                     runpy.run_path(str(Path(argument).resolve(strict=True)), run_name="__main__")
+                elif action == "recording_play":
+                    # 临时名字空间与控制台分开。回放、文件和插件使用同一个宿主事务边界。
+                    payload = json.loads(argument)
+                    order = payload.get("order")
+                    scope = {"__name__": "__main__" if order is None else "cad_recording"}
+                    exec(compile(payload["source"], "<绘图回放>", "exec", dont_inherit=True), scope)
+                    if order is not None:
+                        selected = cad.context.selection
+                        scope["draw_recording"](targets=tuple(selected[i] for i in order))
                 elif _commands[argument]() is not None:
                     raise TypeError("插件命令必须返回 None")
                 if cad._rejected:

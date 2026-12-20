@@ -1,0 +1,210 @@
+#include "drawing_template.h"
+#include "script_controller.h"
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QTemporaryDir>
+
+namespace pythonoda
+{
+namespace
+{
+QString json(const QJsonObject &obj)
+{
+    return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+}
+
+QJsonArray xy(Point3d p)
+{
+    return {p.x, p.y};
+}
+
+// 只把本次录制的局部编号交给生成器。句柄保持完整的 64 位精度，不写入脚本或插件。
+QJsonArray describe(const Recording &recording)
+{
+    QJsonArray steps;
+    std::map<Handle, int> symbols;
+    auto symbol = [&](Handle id) { return symbols.emplace(id, int(symbols.size() + 1)).first->second; };
+    for (const auto &command : recording)
+        for (const auto &entry : command.edits)
+        {
+            QJsonObject step;
+            auto ref = [&](Handle id)
+            {
+                step["ref"] = symbol(id);
+                step["type"] = QString::fromStdWString(entry.sourceType);
+            };
+            auto create = [&](const char *op, const std::wstring &layer, const QJsonArray &points)
+            {
+                step["op"] = op;
+                step["out"] = symbol(entry.result);
+                step["layer"] = QString::fromStdWString(layer);
+                step["points"] = points;
+            };
+            std::visit(
+                [&](const auto &edit)
+                {
+                    using T = std::decay_t<decltype(edit)>;
+                    using namespace oda;
+                    if constexpr (std::is_same_v<T, CreateLayer>)
+                    {
+                        step["op"] = "layer";
+                        step["layer"] = QString::fromStdWString(edit.name);
+                    }
+                    else if constexpr (std::is_same_v<T, AddLine>)
+                        create("line", edit.layer, {xy(edit.line.start), xy(edit.line.end)});
+                    else if constexpr (std::is_same_v<T, AddCircle>)
+                    {
+                        create("circle", edit.layer, {QJsonValue(xy(edit.circle.center))});
+                        step["radius"] = edit.circle.radius;
+                    }
+                    else if constexpr (std::is_same_v<T, AddPolyline>)
+                    {
+                        QJsonArray points;
+                        for (auto pt : edit.path.points)
+                            points.append(xy(pt));
+                        create("polyline", edit.layer, points);
+                        step["closed"] = edit.path.closed;
+                    }
+                    else if constexpr (std::is_same_v<T, AddArc>)
+                        create("arc", edit.layer, {xy(arcPoint(edit.arc, 0)), xy(arcPoint(edit.arc, 0.5)), xy(arcPoint(edit.arc, 1))});
+                    else if constexpr (std::is_same_v<T, ChangeLayer>)
+                    {
+                        ref(edit.handle);
+                        step["op"] = "change";
+                        step["layer"] = QString::fromStdWString(edit.layer);
+                    }
+                    else if constexpr (std::is_same_v<T, MoveEntity> || std::is_same_v<T, CopyEntity>)
+                    {
+                        ref(edit.handle);
+                        step["op"] = "move";
+                        step["delta"] = QJsonArray{edit.delta.x, edit.delta.y};
+                        if constexpr (std::is_same_v<T, CopyEntity>)
+                        {
+                            step["op"] = "copy";
+                            step["out"] = symbol(entry.result);
+                        }
+                    }
+                    else if constexpr (std::is_same_v<T, RotateEntity>)
+                    {
+                        ref(edit.handle);
+                        step["op"] = "rotate";
+                        step["base"] = xy(edit.base);
+                        step["angle"] = edit.degrees;
+                    }
+                    else if constexpr (std::is_same_v<T, SetGeometry>)
+                    {
+                        ref(edit.handle);
+                        if (entry.field == GeometryField::Radius)
+                        {
+                            step["op"] = "radius";
+                            step["radius"] = std::get<Circle>(edit.geometry).radius;
+                        }
+                        else if (entry.field == GeometryField::Center)
+                        {
+                            step["op"] = "center";
+                            step["value"] = xy(std::get<Circle>(edit.geometry).center);
+                        }
+                        else if (entry.field)
+                        {
+                            const auto &line = std::get<Line>(edit.geometry);
+                            const bool start = entry.field == GeometryField::Start;
+                            step["op"] = start ? "start" : "end";
+                            step["value"] = xy(start ? line.start : line.end);
+                        }
+                    }
+                    else if constexpr (std::is_same_v<T, EraseEntity>)
+                    {
+                        ref(edit.handle);
+                        step["op"] = "erase";
+                    }
+                },
+                entry.operation);
+            if (!step.contains("op"))
+                throw std::invalid_argument(
+                    QString("第 %1 项暂不支持反向生成。请撤销该步或重新录制，不能跳过可能影响后续对象的编辑。").arg(steps.size() + 1).toStdString());
+            steps.append(step);
+        }
+    return steps;
+}
+
+void saveUtf8(const QString &path, const QString &text)
+{
+    QSaveFile file(path);
+    const auto bytes = text.toUtf8();
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        throw std::runtime_error(("导出失败   " + file.errorString()).toStdString());
+}
+} // namespace
+
+DrawingTemplate::DrawingTemplate(ScriptController &scripts, const Recording &recording) : scripts_(scripts), steps_(describe(recording))
+{
+    configure({});
+}
+
+QJsonObject DrawingTemplate::generate(const QJsonObject &values, const QString &command) const
+{
+    const auto response = scripts_.manage("recording_source", json({{"steps", steps_}, {"values", values}, {"command", command}}));
+    const auto result = QJsonDocument::fromJson(response.toUtf8()).object();
+    if (result.value("source").toString().isEmpty())
+        throw std::runtime_error("未生成有效的 Python 源码");
+    return result;
+}
+
+void DrawingTemplate::configure(const QJsonObject &values)
+{
+    auto result = generate(values, {});
+    if (result.value("source") != preview_.value("source"))
+        validated_ = false;
+    values_ = values;
+    preview_ = std::move(result);
+}
+
+void DrawingTemplate::play(Canvas &canvas, const QJsonArray &order)
+{
+    if (canvas.session.recording() || canvas.session.busy())
+        throw std::logic_error("请先停止录制并结束当前命令");
+    QJsonObject request{{"source", source()}};
+    if (!order.isEmpty())
+        request["order"] = order;
+    canvas.cancelPreview();
+    validated_ = false;
+    scripts_.execute(canvas, "recording_play", json(request));
+    validated_ = true;
+}
+
+void DrawingTemplate::saveScript(const QString &path) const
+{
+    if (QFileInfo(path).suffix().compare("py", Qt::CaseInsensitive) != 0)
+        throw std::invalid_argument("请使用 .py 文件名");
+    saveUtf8(path, source());
+}
+
+QString DrawingTemplate::publish(const QString &folder, const QString &command) const
+{
+    if (!validated_)
+        throw std::logic_error("请用当前参数成功回放后再导出插件");
+    const QString key = command.trimmed().toUpper();
+    if (!QRegularExpression("^[A-Z][A-Z0-9_]{0,63}$").match(key).hasMatch())
+        throw std::invalid_argument("命令名须以英文字母开头，限 64 个英文字母、数字或下划线");
+    const auto plugin = generate(values_, key);
+    const QDir parent(folder);
+    const auto destination = parent.absoluteFilePath("recording_" + key);
+    if (!parent.exists() || QFileInfo::exists(destination))
+        throw std::invalid_argument("请选择现有目录，已存在的同名插件不会被覆盖");
+    // 入口与清单一起发布。临时目录由 Qt 清理，遇到同名目录时绝不合并或覆盖。
+    QTemporaryDir staging(parent.absoluteFilePath(".recording-XXXXXX"));
+    if (!staging.isValid())
+        throw std::runtime_error(staging.errorString().toStdString());
+    saveUtf8(staging.filePath("main.py"), plugin.value("source").toString());
+    const QJsonObject manifest{
+        {"id", "pythonoda.recorded." + key.toLower()}, {"name", "绘图录制 · " + key}, {"version", "1.0.0"}, {"entry", "main.py"}, {"api_version", 1}};
+    saveUtf8(staging.filePath("plugin.json"), QString::fromUtf8(QJsonDocument(manifest).toJson()));
+    if (!QDir().rename(staging.path(), destination))
+        throw std::runtime_error("插件目录发布失败，请检查写入权限和同名目录");
+    staging.setAutoRemove(false);
+    return QDir(destination).filePath("plugin.json");
+}
+} // namespace pythonoda
