@@ -4,6 +4,8 @@
 #include <DbBlockTable.h>
 #include <DbBlockTableRecord.h>
 #include <DbDiametricDimension.h>
+#include <DbLayerTable.h>
+#include <DbLayerTableRecord.h>
 #include <DbRadialDimension.h>
 #include <DbRotatedDimension.h>
 #include <DbText.h>
@@ -265,6 +267,19 @@ Handle perform(OdDbDatabase *db, const SetText &op)
 Handle perform(OdDbDatabase *db, const AddDimension &op)
 {
     const auto &v = op.dimension;
+    // SDK 首次重算时隐式创建 Defpoints，默认不进入宿主撤销组。
+    // 在本次事务内显式建层，撤销或脚本异常时图层表也必须还原。
+    {
+        OdDbLayerTablePtr table = db->getLayerTableId().safeOpenObject();
+        if (!table->has(L"Defpoints"))
+        {
+            table->upgradeOpen();
+            auto layer = OdDbLayerTableRecord::createObject();
+            layer->setName(L"Defpoints");
+            table->add(layer);
+            layer->setIsPlottable(false);
+        }
+    }
     // 先入库再生成尺寸匿名块，保证 DWG 的 DIMENSION 能被其他 CAD 继续编辑。
     auto init = [&](OdDbDimension *d)
     {

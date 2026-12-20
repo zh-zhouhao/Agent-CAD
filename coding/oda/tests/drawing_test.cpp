@@ -11,6 +11,31 @@ namespace
 {
 const std::vector<Edit> drawingBatch{CreateLayer{L"轮廓"}, AddLine{{{0, 0}, {120, 0}}, L"轮廓"}, AddCircle{{{60, 30}, 12.5}, L"轮廓"}};
 
+TEST(OdaDrawing, FirstDimensionLeavesNoLayerOnRollbackOrUndo)
+{
+    Runtime runtime;
+    auto d = Drawing::create(runtime);
+    auto before = d->snapshot();
+    auto place = [&] { d->apply({AddDimension{{DimensionKind::Aligned, {0, 0}, {40, 0}, {0, 5}}, L"0"}}); };
+    EXPECT_THROW(d->atomic(
+                     [&]
+                     {
+                         place();
+                         throw std::logic_error("abort");
+                     }),
+                 std::logic_error);
+    EXPECT_EQ(firstDifference(before, d->snapshot()), "");
+    place();
+    auto after = d->snapshot();
+    ASSERT_TRUE(d->undo());
+    EXPECT_EQ(firstDifference(before, d->snapshot()), "");
+    ASSERT_TRUE(d->redo());
+    EXPECT_EQ(firstDifference(after, d->snapshot()), "");
+    d->undo();
+    place();
+    EXPECT_EQ(d->snapshot().entities.size(), 1u);
+}
+
 TEST(OdaDrawing, AnnotationsAndNamedBlocksSurviveDwgAndHistory)
 {
     Runtime runtime;
