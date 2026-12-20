@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -52,6 +53,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
         QToolBar { background:#ffffff; border-bottom:1px solid #dce2e9; spacing:5px; padding:7px; }
         QToolButton { padding:7px 10px; color:#263a51; border-radius:4px; }
         QToolButton:hover { background:#e3edf5; }
+        QToolButton:checked { background:#d4efee; color:#075962; }
         QToolButton:pressed { background:#c9e6ef; }
         QLabel#brand { font-size:17px; color:#006d79; font-weight:700; padding:0 14px 0 8px; }
         QTabWidget::pane { border:0; }
@@ -156,6 +158,18 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                }
            });
     action("删除", {}, [this] { command("ERASE"); });
+    snap_ = bar->addAction("捕捉");
+    snap_->setCheckable(true);
+    snap_->setChecked(true);
+    snap_->setShortcut(Qt::Key_F9);
+    snap_->setToolTip("捕捉直线端点和圆心 (F9)");
+    connect(snap_, &QAction::toggled, this,
+            [this](bool enabled)
+            {
+                for (int i = 0; i < tabs_->count(); ++i)
+                    static_cast<Canvas *>(tabs_->widget(i))->setSnapping(enabled);
+                log(enabled ? "已开启端点和圆心捕捉" : "已关闭对象捕捉");
+            });
     action("全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
     bar->addSeparator();
     if (scripts.available())
@@ -168,6 +182,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                    const auto file = QFileDialog::getOpenFileName(this, "仅运行可信的本地脚本", {}, "Python (*.py)");
                    if (file.isEmpty())
                        return;
+                   current()->cancelPreview();
                    const auto output = scripts.execute(*current(), "script", file);
                    log(output.isEmpty() ? "脚本执行完成" : output);
                });
@@ -180,6 +195,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                QMessageBox::information(
                    this, "命令与操作",
                    "LINE 0,0 120,0    绘制直线\nCIRCLE 60,30 12    绘制圆\nLAYER 轮廓    建层并设为绘制目标\nCHPROP 轮廓    批量改层\n"
+                   "F9 端点与圆心捕捉，输入 LINE 或 CIRCLE 可逐点输入，↑ ↓ 查看历史。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
                    "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\nThis application incorporates Open "
@@ -205,6 +221,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
     left->addWidget(history_);
     input_ = new QLineEdit;
     input_->setObjectName("command");
+    input_->installEventFilter(this);
     input_->setPlaceholderText("输入命令    LINE 0,0 120,0      CIRCLE 60,30 12      F1 查看帮助");
     left->addWidget(input_);
     connect(input_, &QLineEdit::returnPressed, this,
@@ -213,6 +230,12 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
                 const auto line = input_->text().trimmed();
                 if (!line.isEmpty())
                 {
+                    if (commands_.isEmpty() || commands_.last() != line)
+                        commands_.append(line);
+                    if (commands_.size() > 100)
+                        commands_.removeFirst();
+                    historyIndex_ = commands_.size();
+                    draft_.clear();
                     input_->clear();
                     command(line);
                     input_->setFocus();
@@ -330,6 +353,12 @@ void Workspace::addDrawing(const QString &path)
 
 void Workspace::attach(std::unique_ptr<Canvas> canvas)
 {
+    canvas->setSnapping(snap_->isChecked());
+    canvas->typeCommand = [this](const QString &text)
+    {
+        input_->setFocus();
+        input_->insert(text);
+    };
     canvas->note = [this](const auto &message) { log(message); };
     canvas->changed = [this] { sync(); };
     canvas->coordinates = [this](const auto &text) { coords_->setText(text); };
@@ -430,6 +459,31 @@ void Workspace::sync()
     }
 }
 
+bool Workspace::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == input_ && event->type() == QEvent::KeyPress)
+    {
+        const auto key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Escape)
+        {
+            input_->clear();
+            historyIndex_ = commands_.size();
+            if (current())
+                current()->activate(Canvas::Tool::Select);
+            return true;
+        }
+        if ((key == Qt::Key_Up || key == Qt::Key_Down) && !commands_.isEmpty())
+        {
+            if (historyIndex_ == commands_.size())
+                draft_ = input_->text();
+            historyIndex_ = qBound(0, historyIndex_ + (key == Qt::Key_Up ? -1 : 1), commands_.size());
+            input_->setText(historyIndex_ == commands_.size() ? draft_ : commands_.at(historyIndex_));
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(object, event);
+}
+
 void Workspace::command(const QString &line)
 {
     if (!current())
@@ -441,6 +495,7 @@ void Workspace::command(const QString &line)
     {
         if (scripts.registered(line))
         {
+            current()->cancelPreview();
             const auto output = scripts.execute(*current(), "command", line.trimmed().toUpper());
             if (!output.isEmpty())
                 log(output);

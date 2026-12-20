@@ -5,7 +5,7 @@
 
 namespace pythonoda
 {
-namespace
+namespace input
 {
 double number(const QString &text)
 {
@@ -23,7 +23,7 @@ Point3d point(const QString &text)
         throw std::invalid_argument("坐标格式为 x,y");
     return {number(values[0]), number(values[1])};
 }
-} // namespace
+} // namespace input
 
 Session::Session(std::unique_ptr<oda::Drawing> drawing, bool recovered) : drawing_(std::move(drawing))
 {
@@ -137,9 +137,9 @@ void Session::execute(const QString &command)
         return;
     const auto op = parts.front().toUpper();
     if (op == "LINE" && parts.size() == 3)
-        apply({oda::AddLine{{point(parts[1]), point(parts[2])}, layer_}});
+        apply({oda::AddLine{{input::point(parts[1]), input::point(parts[2])}, layer_}});
     else if (op == "CIRCLE" && parts.size() == 3)
-        apply({oda::AddCircle{{point(parts[1]), number(parts[2])}, layer_}});
+        apply({oda::AddCircle{{input::point(parts[1]), input::number(parts[2])}, layer_}});
     else if (op == "LAYER" && parts.size() >= 2)
     {
         const auto name = input.mid(op.size()).trimmed().toStdWString();
@@ -168,7 +168,7 @@ void Session::execute(const QString &command)
         std::vector<oda::Edit> batch;
         if (op == "MOVE")
         {
-            const auto delta = point(parts[1]);
+            const auto delta = input::point(parts[1]);
             if (delta.x == 0 && delta.y == 0)
                 return;
             for (auto id : selection_)

@@ -25,6 +25,7 @@ public:
     ScriptController scripts;
 
 protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
 private:
@@ -47,7 +48,11 @@ private:
     void managePlugins();
     oda::Runtime &runtime_;
     QTabWidget *tabs_;
+    QAction *snap_;
     QLineEdit *input_;
+    QStringList commands_;
+    QString draft_;
+    int historyIndex_ = 0;
     QPlainTextEdit *history_;
     void syncLayerActions();
     void filterLayers();

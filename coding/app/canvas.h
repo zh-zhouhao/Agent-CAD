@@ -1,5 +1,6 @@
 #pragma once
 #include "recovery.h"
+#include "snap_index.h"
 #include <QWidget>
 #include <functional>
 #include <optional>
@@ -31,7 +32,16 @@ public:
     std::function<void()> changed;
     std::function<void(QString)> note;
     std::function<void(QString)> coordinates;
+    std::function<void(QString)> typeCommand;
     void activate(Tool tool);
+    void setSnapping(bool enabled);
+    void cancelPreview();
+
+    bool drawingTool() const
+    {
+        return tool_ != Tool::Select;
+    }
+
     void refresh(bool fit = false);
     void execute(const QString &command);
 
@@ -41,6 +51,8 @@ public:
     }
 
 protected:
+    void leaveEvent(QEvent *) override;
+    void hideEvent(QHideEvent *) override;
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
@@ -51,6 +63,11 @@ protected:
 
 private:
     void report(const std::exception &e);
+    Point3d pickPoint(QPointF pixel);
+    void acceptPoint(Point3d point, std::optional<double> radius = {});
+    bool snapping_ = true;
+    std::optional<SnapIndex> snapIndex_;
+    std::optional<SnapHit> hit_;
     QImage frame_;
     Tool tool_ = Tool::Select;
     std::optional<Point3d> start_;

@@ -1,6 +1,6 @@
 find_package(Qt5Widgets CONFIG REQUIRED)
 set(VCPKG_APPLOCAL_DEPS OFF)
-add_library(cad_workspace STATIC recovery.cpp recovery.h script_controller.cpp script_controller.h canvas.h canvas.cpp workspace.h workspace.cpp)
+add_library(cad_workspace STATIC snap_index.cpp snap_index.h recovery.cpp recovery.h script_controller.cpp script_controller.h canvas.h canvas.cpp workspace.h workspace.cpp)
 target_link_libraries(cad_workspace PUBLIC PythonOda::Commands Qt5::Widgets)
 target_include_directories(cad_workspace PUBLIC .)
 add_executable(PythonOda WIN32 main.cpp)

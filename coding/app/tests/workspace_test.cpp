@@ -189,6 +189,64 @@ TEST(Workspace, FiltersAndTogglesSelectedLayer)
     EXPECT_FALSE(canvas->session.model().layers.at(L"孔位 A").locked);
     EXPECT_FALSE(canvas->session.model().layers.at(L"孔位 A").off);
 }
+
+TEST(Workspace, SnapsExactCoordinatesCombinesKeyboardWithMouseAndCancelsPreview)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto *input = window.findChild<QLineEdit *>("command");
+    auto enter = [&](QString text)
+    {
+        input->setText(text);
+        QTest::keyClick(input, Qt::Key_Return);
+    };
+    enter("LINE 0,0 100,0");
+    enter("CIRCLE 50,30 15");
+    enter("ZOOM_EXTENTS");
+    auto near = [&](Point3d p) { return (page->view.project(p) / page->devicePixelRatioF()).toPoint() + QPoint(4, 3); };
+    enter("LINE");
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, near({100, 0}));
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, near({50, 30}));
+    auto line = std::get<Line>(page->session.model().entities.rbegin()->second.geometry);
+    EXPECT_DOUBLE_EQ(line.start.x, 100);
+    EXPECT_DOUBLE_EQ(line.start.y, 0);
+    EXPECT_DOUBLE_EQ(line.end.x, 50);
+    EXPECT_DOUBLE_EQ(line.end.y, 30);
+    enter("CIRCLE");
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, near({0, 0}));
+    enter("7.25");
+    auto circle = std::get<Circle>(page->session.model().entities.rbegin()->second.geometry);
+    EXPECT_DOUBLE_EQ(circle.center.x, 0);
+    EXPECT_DOUBLE_EQ(circle.center.y, 0);
+    EXPECT_DOUBLE_EQ(circle.radius, 7.25);
+    input->setText("draft");
+    QTest::keyClick(input, Qt::Key_Up);
+    EXPECT_EQ(input->text(), "7.25");
+    QTest::keyClick(input, Qt::Key_Down);
+    EXPECT_EQ(input->text(), "draft");
+    enter("LINE");
+    enter("1,2");
+    QTest::keyClick(input, Qt::Key_Escape);
+    EXPECT_FALSE(page->drawingTool());
+    EXPECT_EQ(page->session.model().entities.size(), 4u);
+    page->setSnapping(false);
+    enter("LINE");
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, near({100, 0}));
+    enter("12,13");
+    line = std::get<Line>(page->session.model().entities.rbegin()->second.geometry);
+    EXPECT_NE(line.start.x, 100);
+    EXPECT_DOUBLE_EQ(line.end.y, 13);
+    enter("LINE");
+    enter("0,0");
+    window.addDrawing();
+    QApplication::processEvents();
+    EXPECT_FALSE(page->drawingTool());
+}
 } // namespace pythonoda
 
 int main(int argc, char **argv)

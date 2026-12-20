@@ -7,6 +7,12 @@
 
 namespace pythonoda
 {
+namespace input
+{
+double number(const QString &text);
+Point3d point(const QString &text);
+} // namespace input
+
 // 一份文档一个命令上下文，原生界面和后续绑定层都通过此处提交编辑。
 class Session final
 {

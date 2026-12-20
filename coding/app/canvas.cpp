@@ -24,18 +24,85 @@ void Canvas::report(const std::exception &error)
 
 void Canvas::activate(Tool tool)
 {
-    start_.reset();
-    box_.reset();
-    pan_.reset();
+    cancelPreview();
     tool_ = tool;
     setFocus();
     if (note)
-        note(tool == Tool::Line ? "请选择直线起点" : tool == Tool::Circle ? "请选择圆心" : "选择实体或拖动框选，Shift 加选，Ctrl 移除");
+        note(tool == Tool::Line     ? "请选择直线起点或输入 x,y"
+             : tool == Tool::Circle ? "请选择圆心或输入 x,y"
+                                    : "选择实体或拖动框选，Shift 加选，Ctrl 移除");
     update();
+}
+
+void Canvas::setSnapping(bool enabled)
+{
+    snapping_ = enabled;
+    hit_.reset();
+    update();
+}
+
+void Canvas::cancelPreview()
+{
+    start_.reset();
+    hit_.reset();
+    box_.reset();
+    pan_.reset();
+    tool_ = Tool::Select;
+    update();
+}
+
+void Canvas::hideEvent(QHideEvent *event)
+{
+    cancelPreview();
+    QWidget::hideEvent(event);
+}
+
+void Canvas::leaveEvent(QEvent *event)
+{
+    hit_.reset();
+    update();
+    QWidget::leaveEvent(event);
+}
+
+Point3d Canvas::pickPoint(QPointF pixel)
+{
+    hit_.reset();
+    const auto ratio = devicePixelRatioF();
+    if (snapping_ && drawingTool() && !pan_)
+    {
+        if (!snapIndex_)
+            snapIndex_.emplace(session.model(), view, ratio, rect());
+        hit_ = snapIndex_->nearest(pixel);
+        if (hit_)
+            return hit_->point;
+    }
+    return view.onPlane(pixel * ratio);
+}
+
+void Canvas::acceptPoint(Point3d point, std::optional<double> radius)
+{
+    if (!start_)
+    {
+        start_ = point;
+        if (note)
+            note(tool_ == Tool::Line ? "请选择终点或输入 x,y" : "请选择圆周点或输入半径");
+        update();
+        return;
+    }
+    if (tool_ == Tool::Line)
+        session.apply({oda::AddLine{{*start_, point}, session.layer()}});
+    else
+        session.apply({oda::AddCircle{{*start_, radius.value_or(std::hypot(point.x - start_->x, point.y - start_->y))}, session.layer()}});
+    activate(Tool::Select);
+    if (changed)
+        changed();
+    refresh();
 }
 
 void Canvas::refresh(bool fit)
 {
+    snapIndex_.reset();
+    hit_.reset();
     try
     {
         const auto ratio = devicePixelRatioF();
@@ -56,6 +123,21 @@ void Canvas::refresh(bool fit)
 
 void Canvas::execute(const QString &command)
 {
+    const auto text = command.trimmed();
+    if (text.compare("LINE", Qt::CaseInsensitive) == 0 || text.compare("CIRCLE", Qt::CaseInsensitive) == 0)
+    {
+        activate(text.compare("LINE", Qt::CaseInsensitive) == 0 ? Tool::Line : Tool::Circle);
+        return;
+    }
+    // 键盘坐标不参与捕捉。鼠标和键盘最终提交完全相同的绘制事务。
+    if (drawingTool() && !text.isEmpty() && (text.at(0).isDigit() || QString("+-.,").contains(text.at(0))))
+    {
+        if (tool_ == Tool::Circle && start_ && !text.contains(','))
+            acceptPoint(*start_, input::number(text));
+        else
+            acceptPoint(input::point(text));
+        return;
+    }
     if (tool_ != Tool::Select || box_)
         activate(Tool::Select);
     if (command.trimmed().compare("ZOOM_EXTENTS", Qt::CaseInsensitive) == 0)
@@ -110,12 +192,22 @@ void Canvas::paintEvent(QPaintEvent *)
         if (start_)
         {
             p.setPen(QPen(QColor("#60d8ed"), 1.3, Qt::DashLine));
-            p.drawLine(project(*start_), QPointF(cursor_));
+            p.drawLine(project(*start_), hit_ ? hit_->pixel : QPointF(cursor_));
             if (tool_ == Tool::Circle)
             {
-                const auto end = view.onPlane(QPointF(cursor_) * ratio);
+                const auto end = hit_ ? hit_->point : view.onPlane(QPointF(cursor_) * ratio);
                 ring(*start_, std::hypot(end.x - start_->x, end.y - start_->y));
             }
+        }
+        if (hit_)
+        {
+            const auto pos = hit_->pixel;
+            p.setPen(QPen(QColor("#ffcd58"), 2));
+            if (hit_->center)
+                p.drawEllipse(pos, 6, 6);
+            else
+                p.drawRect(QRectF(pos - QPointF(5, 5), QSizeF(10, 10)));
+            p.drawText(pos + QPointF(10, -10), hit_->center ? "圆心" : "端点");
         }
     }
     catch (const std::exception &e)
@@ -155,22 +247,7 @@ void Canvas::mousePressEvent(QMouseEvent *e)
     }
     try
     {
-        const auto point = view.onPlane(e->localPos() * devicePixelRatioF());
-        if (!start_)
-        {
-            start_ = point;
-            if (note)
-                note(tool_ == Tool::Line ? "请选择直线终点" : "请选择圆周上的点");
-            return;
-        }
-        if (tool_ == Tool::Line)
-            session.apply({oda::AddLine{{*start_, point}, session.layer()}});
-        else
-            session.apply({oda::AddCircle{{*start_, std::hypot(point.x - start_->x, point.y - start_->y)}, session.layer()}});
-        activate(Tool::Select);
-        if (changed)
-            changed();
-        refresh();
+        acceptPoint(pickPoint(e->localPos()));
     }
     catch (const std::exception &error)
     {
@@ -192,12 +269,18 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
             pan_ = cursor_;
             refresh();
         }
+        const auto pos = pickPoint(e->localPos());
         if (coordinates)
         {
-            const auto pos = view.onPlane(e->localPos() * ratio);
-            coordinates(QString("X  %1     Y  %2").arg(pos.x, 0, 'f', 3).arg(pos.y, 0, 'f', 3));
+            auto label = QString("X  %1     Y  %2").arg(pos.x, 0, 'f', 3).arg(pos.y, 0, 'f', 3);
+            if (hit_)
+                label += hit_->center ? "    圆心" : "    端点";
+            if (start_)
+                label +=
+                    QString(tool_ == Tool::Line ? "    长度  %1" : "    半径  %1").arg(std::hypot(pos.x - start_->x, pos.y - start_->y), 0, 'f', 3);
+            coordinates(label);
         }
-        if (box_ || start_)
+        if (box_ || drawingTool())
             update();
     }
     catch (const std::exception &error)
@@ -261,6 +344,23 @@ void Canvas::keyPressEvent(QKeyEvent *e)
         activate(Tool::Select);
         if (changed)
             changed();
+        return;
+    }
+    if (e->key() == Qt::Key_Delete && !drawingTool())
+    {
+        try
+        {
+            execute("ERASE");
+        }
+        catch (const std::exception &error)
+        {
+            report(error);
+        }
+        return;
+    }
+    if (typeCommand && !e->text().isEmpty() && e->text().at(0).isPrint() && !(e->modifiers() & (Qt::ControlModifier | Qt::AltModifier)))
+    {
+        typeCommand(e->text());
         return;
     }
     QWidget::keyPressEvent(e);
