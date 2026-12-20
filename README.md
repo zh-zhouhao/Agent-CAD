@@ -2,6 +2,8 @@
 
 基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt 5 Widgets 和 Qt Advanced Docking System 构建可停靠工作区。核心与桌面层采用 Abseil。所有 CAD 宿主均嵌入 CPython，通过 pybind11 调用同一套文档和命令服务。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
 
+**二维工程制图**　从“标注”“块”和“编辑”菜单使用文字、尺寸标注、块管理、镜像、矩形和环形阵列、延伸及圆角。新建图后按 Ctrl+Shift+R 运行 [带标注的四孔板](python/examples/dimensioned_plate.py)，详见 [二维工程制图与 Python 接口](docs/07_二维工程制图与Python接口.md)。
+
 **工作区操作**　拖动图层、属性或命令行的标题可改变停靠位置。关闭后可在“视图”菜单找回，Ctrl+9 直接唤起命令行。F7 控制栅格和 XY 方向，F9 单独控制对象捕捉。详见 [工程工作区操作与界面架构](docs/03_工程工作区操作与界面架构.md)。
 
 **Python 控制台**　按 **Ctrl+Shift+P** 打开独立窗口。单行输入 `len(cad.context.active_document.model_space)` 后按 Enter。多行代码可以直接粘贴，按 Ctrl+Enter 运行全部或选区。详见 [Python 交互控制台](docs/05_Python交互控制台.md)。

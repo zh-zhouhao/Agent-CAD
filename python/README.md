@@ -22,6 +22,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 4. 仅选取需要修改的圆，运行 [resize_holes.py](examples/resize_holes.py)。脚本跳过非圆对象，把选中圆的半径统一成 6 个图纸单位。重复执行可查看实际修改数，再输入 `UNDO` 验证一次撤回整批。
 5. 选中插件后点“停用 / 启用”。停用清除该插件的命令，重新启用时重读清单和入口。注册状态只保留在当前进程中。
 6. 在空白图运行 [drafting_tools.py](examples/drafting_tools.py)，查看带长圆孔的安装板。操作步骤、命令行用法和可运行的 SDK 示例见 [04 二维绘图、编辑与 Python 接口](../docs/04_二维绘图编辑与Python接口.md)。
+7. 在新图运行 [dimensioned_plate.py](examples/dimensioned_plate.py)，检查原生尺寸、文字、块定义和三个参照。参见 [07 二维工程制图与 Python 接口](../docs/07_二维工程制图与Python接口.md)。
 
 ## 从绘图录制到带参数的插件
 
@@ -70,7 +71,7 @@ if doc is not None:
 | `cad.draw.line`、`cad.draw.circle` | 默认图层为 0。只允许有限数值、零高程和正 Z 法向，返回实体代理 |
 | `entity.layer`、`entity.delete()` | 改层、删除。空间对象的移动和删除会受到平面校验限制 |
 | `entity.start`、`end`、`center`、`radius`、`normal` | 二维直线的 `start`、`end` 及二维圆的 `center`、`radius` 可直接赋值。法向只读。空间坐标使用 `start3d`、`end3d`、`center3d`，禁止静默压平 |
-| `cad.ops.execute` | 支持 LINE、CIRCLE、PLINE、ARC、RECTANG、COPY、ROTATE、OFFSET、TRIM、CHPROP、MOVE、ERASE、ZOOM_EXTENTS、RADIUS、LAYLOCK、LAYUNLOCK、LAYON、LAYOFF。编辑结果提供 `status`、`changed_count` 和结果 `entity`、`entities` |
+| `cad.ops.execute` | 支持 TEXT、DIMLINEAR、DIMVERTICAL、DIMALIGNED、DIMRADIUS、DIMDIAMETER、MIRROR、ARRAY、ARRAYRECT、ARRAYPOLAR、EXTEND、FILLET、LINE、CIRCLE、PLINE、ARC、RECTANG、COPY、ROTATE、OFFSET、TRIM、CHPROP、MOVE、ERASE、ZOOM_EXTENTS、RADIUS、LAYLOCK、LAYUNLOCK、LAYON、LAYOFF。编辑结果提供 `status`、`changed_count` 和结果 `entity`、`entities` |
 | `cad.draw.polyline`、`rectangle`、`arc` | 绘制直段多段线、闭合矩形、三点圆弧。圆弧角度按度读取 |
 | `cad.snap.nearest`、`orthogonal` | 查询最近的有效捕捉点，或根据基点计算正交坐标。容差按图形单位解释 |
 | `@cad.command("名称")` | 插件加载期间注册零参数同步函数，命令名使用英文字母、数字或下划线，以字母开头，函数返回 None |
@@ -98,7 +99,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 - 圆心和端点接收二维坐标或 Z 为零的三维坐标。不能用写属性绕过锁层、厚度、高程和法向检查。写入后可立即读回，句柄保持不变。
 - `cad.ops.execute("RADIUS", entities=circles, radius=6)` 按句柄去重，批量提交一次。省略 `entities` 使用入口选集，显式传空列表时零修改。列表包含非圆会拒绝整批，示例脚本提前筛出圆。数值以图纸单位计。
 - `cad.ops.execute("LAYOFF", layer="定位孔")` 隐藏图层，`LAYON` 显示，`LAYLOCK` 锁定，`LAYUNLOCK` 解锁。隐藏与冻结都会令 `visible` 为假，首版无法解冻。脚本文件和插件命令结束后，图层与实体代理失效。在同一图纸的控制台里，可在后续输入中复用仍然有效的对象。
-- 构建 `PythonOda` 目标会自动生成同版本的 `cad_python.dll` 并复制 `python/cad`。内部引擎入口已更新为 `createCadPythonV4`，插件清单 `api_version` 仍为 1。
+- 构建 `PythonOda` 目标会自动生成同版本的 `cad_python.dll` 并复制 `python/cad`。内部引擎入口已更新为 `createCadPythonV5`，插件清单 `api_version` 仍为 1。
 
 ## 命令和权限边界
 
