@@ -71,7 +71,7 @@ void clearRows(QFormLayout *form)
 RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), host_(host)
 {
     setObjectName("drawingRecorder");
-    setWindowTitle("绘图录制器   —   PythonOda");
+    setWindowTitle("绘图录制器   —   " + QApplication::applicationName());
     setWindowIcon(ui::icon(Glyph::Record));
     setAttribute(Qt::WA_DontShowOnScreen, host.testAttribute(Qt::WA_DontShowOnScreen));
     resize(1080, 720);

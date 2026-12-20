@@ -34,7 +34,7 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     {
         QProcess process;
         process.setWorkingDirectory(stage.path());
-        process.start(stage.filePath("PythonOda.exe"), {"--check-startup"});
+        process.start(stage.filePath(CAD_PRODUCT_NAME ".exe"), {"--check-startup"});
         ASSERT_TRUE(process.waitForFinished(15000)) << process.errorString().toStdString();
         const auto errors = process.readAllStandardError();
         EXPECT_EQ(process.exitStatus(), QProcess::NormalExit);
@@ -43,7 +43,7 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
             EXPECT_TRUE(errors.contains(diagnostic)) << errors.constData();
     };
 
-    ASSERT_TRUE(copy("PythonOda.exe"));
+    ASSERT_TRUE(copy(CAD_PRODUCT_NAME ".exe"));
     check(1, "cad_python.dll");
     ASSERT_TRUE(copy("cad_python.dll"));
     check(1, "__init__.py");

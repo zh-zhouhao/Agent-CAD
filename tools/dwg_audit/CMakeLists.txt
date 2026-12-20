@@ -1,6 +1,6 @@
 add_executable(dwg_audit main.cpp)
-target_link_libraries(dwg_audit PRIVATE PythonOda::Storage)
-set_target_properties(dwg_audit PROPERTIES FOLDER "PythonOda/Tools")
+target_link_libraries(dwg_audit PRIVATE Agent-ODA::Storage)
+set_target_properties(dwg_audit PROPERTIES FOLDER "Agent-ODA/Tools")
 if(BUILD_TESTING)
     add_test(NAME Tools.DwgAudit COMMAND "${PWSH_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/audit_test.ps1"

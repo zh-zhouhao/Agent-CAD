@@ -13,6 +13,7 @@ add_library(cad_workspace STATIC
     assistant/panel_widgets.h
     assistant/assistant_panel.h
     # workspace
+    workspace/profile.h
     workspace/command_line.cpp
     workspace/inspector.cpp
     workspace/recovery.cpp
@@ -54,17 +55,18 @@ add_library(cad_workspace STATIC
 get_target_property(workspace_sources cad_workspace SOURCES)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${workspace_sources})
 target_link_libraries(cad_workspace
-    PUBLIC PythonOda::Commands Qt5::Widgets
-    PRIVATE PythonOda::Assistant ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings Advapi32)
+    PUBLIC Agent-ODA::Commands Qt5::Widgets
+    PRIVATE Agent-ODA::Assistant ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings Advapi32)
 target_include_directories(cad_workspace PUBLIC .)
 add_custom_target(cad_knowledge ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:cad_python>/knowledge"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PYTHONODA_ROOT}/knowledge/hole_rules.json"
         "$<TARGET_FILE_DIR:cad_python>/knowledge/hole_rules.json" VERBATIM)
-set_target_properties(cad_knowledge PROPERTIES FOLDER "PythonOda/Assistant")
+set_target_properties(cad_knowledge PROPERTIES FOLDER "Agent-ODA/Assistant")
 add_dependencies(cad_workspace cad_python cad_knowledge)
-add_executable(PythonOda WIN32 main.cpp)
-target_link_libraries(PythonOda PRIVATE cad_workspace Qt5::WinMain)
+target_compile_definitions(cad_workspace PUBLIC CAD_PRODUCT_NAME="${PROJECT_NAME}")
+add_executable(Agent-ODA WIN32 main.cpp)
+target_link_libraries(Agent-ODA PRIVATE cad_workspace Qt5::WinMain)
 if(PYTHONODA_CAD_DEBUG)
     set(runtime_dirs)
     set(plugins "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/plugins")
@@ -73,24 +75,24 @@ else()
     set(plugins "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/plugins")
 endif()
 list(PREPEND runtime_dirs "${python_home}")
-set_target_properties(cad_workspace PythonOda PROPERTIES FOLDER "PythonOda/Desktop")
-set_target_properties(PythonOda PROPERTIES
+set_target_properties(cad_workspace Agent-ODA PROPERTIES FOLDER "Agent-ODA/Desktop")
+set_target_properties(Agent-ODA PROPERTIES
     VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:Qt5::Core>;${runtime_dirs};%PATH%\nQT_PLUGIN_PATH=${plugins}")
 if(BUILD_TESTING)
     find_package(Qt5Network CONFIG REQUIRED)
     find_package(Qt5Test CONFIG REQUIRED)
     add_executable(workspace_tests tests/workspace_test.cpp tests/python_cases.cpp tests/examples_test.cpp tests/assistant_test.cpp tests/recording_test.cpp)
-    add_dependencies(workspace_tests PythonOda)
+    add_dependencies(workspace_tests Agent-ODA)
     target_compile_definitions(workspace_tests PRIVATE PYTHONODA_TEST_SCRIPT_ROOT=L"${PYTHONODA_ROOT}/python")
-    target_link_libraries(workspace_tests PRIVATE cad_workspace PythonOda::Assistant ads::qtadvanceddocking-qt5 Qt5::Network Qt5::Test GTest::gtest)
-    set_target_properties(workspace_tests PROPERTIES FOLDER "PythonOda/Tests")
+    target_link_libraries(workspace_tests PRIVATE cad_workspace Agent-ODA::Assistant ads::qtadvanceddocking-qt5 Qt5::Network Qt5::Test GTest::gtest)
+    set_target_properties(workspace_tests PROPERTIES FOLDER "Agent-ODA/Tests")
     add_test(NAME Desktop.Workspace COMMAND workspace_tests)
     # 单独进程在创建 QApplication 前设置缩放，不与常规截图和 DWG 样例共用目录。
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
     add_test(NAME Desktop.HighDpi COMMAND workspace_tests
         --gtest_filter=Workspace.KeepsToolbarInSyncWithCommandsAndDocumentSwitches:Workspace.ExercisesCommandInputSelectionCopyAndDocumentSwitch:Workspace.Drafting*:PythonHost.*:PythonExamples.*:CadAssistant.*:DrawingRecorder.*
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
-    add_test(NAME Desktop.Startup COMMAND PythonOda --check-startup)
+    add_test(NAME Desktop.Startup COMMAND Agent-ODA --check-startup)
     list(REVERSE runtime_dirs)
     list(TRANSFORM runtime_dirs PREPEND "PATH=path_list_prepend:")
     set_tests_properties(Desktop.Workspace Desktop.Startup Desktop.HighDpi PROPERTIES

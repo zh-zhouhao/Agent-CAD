@@ -9,6 +9,7 @@
 #include <absl/strings/str_cat.h>
 #pragma warning(pop)
 #include <QAction>
+#include <QApplication>
 #include <QActionGroup>
 #include <QComboBox>
 #include <QFileDialog>
@@ -64,7 +65,7 @@ void Workspace::buildActions()
     brandLayout->setContentsMargins(6, 0, 4, 0);
     auto *logo = new QLabel;
     logo->setPixmap(icon(Glyph::Brand).pixmap(windowHandle(), QSize(21, 21)));
-    auto *title = new QLabel("PythonOda");
+    auto *title = new QLabel(QApplication::applicationName());
     title->setObjectName("brand");
     brandLayout->addWidget(logo);
     brandLayout->addWidget(title);

@@ -6,7 +6,7 @@
   },
   "tasks": [
     {
-      "label": "构建 PythonOda",
+      "label": "构建 Agent-ODA",
       "type": "process",
       "command": "pwsh",
       "args": ["-NoProfile", "-File", "${workspaceFolder}/build_tools/Build-CadDebug.ps1"],

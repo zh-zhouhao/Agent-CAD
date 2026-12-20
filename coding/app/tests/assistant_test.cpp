@@ -1,4 +1,5 @@
 #include "assistant/assistant_panel.h"
+#include "workspace/profile.h"
 #include "workspace/workspace.h"
 #include <DockManager.h>
 #include <DockWidget.h>
@@ -456,6 +457,23 @@ struct TemporaryGatewayKey
     }
 };
 } // namespace
+
+TEST_F(CadAssistant, KeepsSavedKeyWhenReusingAnEarlierWorkspace)
+{
+    const QDir legacy(dir.filePath(legacyProfileName));
+    ASSERT_TRUE(legacy.mkpath("."));
+    const auto file = legacy.filePath("workspace.ini");
+    ASSERT_TRUE(QFile(file).open(QIODevice::WriteOnly));
+    const QString url = "https://gateway.invalid/upgrade/v1";
+    TemporaryGatewayKey guard{GatewayKey(file), url};
+    ASSERT_TRUE(guard.store.save(url, "synthetic-upgrade").isEmpty());
+    const auto fresh = dir.filePath(CAD_PRODUCT_NAME);
+    const GatewayKey restored(workspaceProfile(fresh).filePath("workspace.ini"));
+    QByteArray key;
+    EXPECT_EQ(restored.read(url, &key), GatewayKey::State::Saved);
+    EXPECT_TRUE(key == "synthetic-upgrade");
+    EXPECT_EQ(GatewayKey(QDir(fresh).filePath("workspace.ini")).read(url), GatewayKey::State::Missing);
+}
 
 TEST_F(CadAssistant, GatewayKeyIsBoundToProfileAndResolvedPathAndRejectsBadUpdates)
 {

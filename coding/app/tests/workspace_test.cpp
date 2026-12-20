@@ -1,4 +1,5 @@
 #include "ui/theme.h"
+#include "workspace/profile.h"
 #include "workspace/workspace.h"
 #include <DockAreaWidget.h>
 #include <DockManager.h>
@@ -7,6 +8,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -26,6 +28,23 @@
 
 namespace pythonoda
 {
+TEST(DesktopStartup, PreservesExistingWorkspaceAndRecoveryAcrossRename)
+{
+    QTemporaryDir root;
+    ASSERT_TRUE(root.isValid());
+    const QDir current(root.filePath("Agent-ODA"));
+    const QDir legacy(root.filePath(legacyProfileName));
+    EXPECT_EQ(workspaceProfile(current.path()).path(), current.path());
+    ASSERT_TRUE(legacy.mkpath("recovery/drawing"));
+    EXPECT_EQ(workspaceProfile(current.path()).path(), legacy.path());
+    ASSERT_TRUE(legacy.rmdir("recovery/drawing"));
+    ASSERT_TRUE(QFile(legacy.filePath("workspace.ini")).open(QIODevice::WriteOnly));
+    EXPECT_EQ(workspaceProfile(current.path()).path(), legacy.path());
+    ASSERT_TRUE(current.mkpath("."));
+    ASSERT_TRUE(QFile(current.filePath("workspace.ini")).open(QIODevice::WriteOnly));
+    EXPECT_EQ(workspaceProfile(current.path()).path(), current.path());
+}
+
 TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
 {
     oda::Runtime runtime;
@@ -37,6 +56,10 @@ TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
     auto *combo = window.findChild<QComboBox *>("currentLayer");
     auto *layers = window.findChild<QListWidget *>("layers");
     ASSERT_TRUE(bar && combo && layers);
+    auto *brand = window.findChild<QLabel *>("brand");
+    ASSERT_TRUE(brand);
+    EXPECT_EQ(brand->text(), QStringLiteral("Agent-ODA"));
+    EXPECT_TRUE(window.windowTitle().contains(brand->text()));
     for (auto id : {"select", "line", "circle", "save", "undo", "redo", "move", "erase", "run"})
     {
         auto *action = item(id);
@@ -839,7 +862,7 @@ int main(int argc, char **argv)
 {
     pythonoda::ui::enableHighDpi();
     QApplication app(argc, argv);
-    QApplication::setApplicationName("PythonOda");
+    QApplication::setApplicationName(CAD_PRODUCT_NAME);
     pythonoda::ui::configureDesktop(app);
     // 只在测试程序的专用子进程模拟断电式退出，不关闭桌面上的真实 CAD 实例。
     if (app.arguments().size() == 3 && app.arguments().at(1) == "--write-recovery-fixture")

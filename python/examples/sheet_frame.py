@@ -32,7 +32,7 @@ def draw_sheet(title="阶梯轴", number="PO-M-001", revision="A"):
         cad.draw.line((310, 10), (310, 50), layer=notes)
         cad.draw.line((366, 10), (366, 25), layer=notes)
         for x, y, height, label in (
-            (245, 34, 4.2, "PythonOda  /  MECH"), (316, 34, 6, title),
+            (245, 34, 4.2, "Agent-ODA  /  MECH"), (316, 34, 6, title),
             (245, 15, 3.5, f"图号   {number}"), (315, 15, 3.5, "比例   1:1"),
             (370, 15, 3.5, f"A3    版本   {revision}"),
         ):

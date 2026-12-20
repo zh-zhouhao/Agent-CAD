@@ -5,8 +5,8 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('oda_sdk_probe','PythonOda','oda_integration_tests')]
-    [string]$Target = 'PythonOda',
+    [ValidateSet('oda_sdk_probe','Agent-ODA','oda_integration_tests')]
+    [string]$Target = 'Agent-ODA',
     [string[]]$Arguments = @()
 )
 Set-StrictMode -Version Latest
@@ -38,7 +38,7 @@ try {
     # 不修改全局 PATH，不把评估 DLL 复制到构建目录。
     $env:Path = "$deps/bin;$oda;$oldPath"
     # SDK 探针和数据库测试不创建工作区。桌面宿主必须使用构建时选定的 CPython。
-    if ($Target -eq 'PythonOda') {
+    if ($Target -eq 'Agent-ODA') {
         $homeFile = "$bin/python-home.txt"
         if (!(Test-Path -LiteralPath $homeFile -PathType Leaf)) {
             throw "缺少 $homeFile，请重新配置并构建宿主。"

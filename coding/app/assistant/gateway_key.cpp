@@ -1,4 +1,5 @@
 #include "assistant/gateway_key.h"
+#include "workspace/profile.h"
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <Windows.h>
@@ -37,7 +38,10 @@ QString GatewayKey::target(const QString &endpoint) const
     // 凭据名不区分大小写，URL 路径却可能区分。摘要保留端口及完整路径差异，
     // 同时让 /v1 和自动补全后的同一聊天接口共用密钥。摘要不含任何密钥材料。
     const auto id = QCryptographicHash::hash(profile_ + '\0' + url.toEncoded(), QCryptographicHash::Sha256).toHex();
-    return "PythonOda/Assistant/v1/" + QString::fromLatin1(id);
+    // 旧工作区的读、写、忘记走同一凭据名，不复制密钥，也不跨配置目录回退。
+    const auto legacySuffix = "/" + QByteArray(legacyProfileName).toLower() + "/workspace.ini";
+    const auto prefix = profile_.endsWith(legacySuffix) ? legacyProfileName : CAD_PRODUCT_NAME;
+    return QString::fromLatin1(prefix) + "/Assistant/v1/" + QString::fromLatin1(id);
 }
 
 GatewayKey::State GatewayKey::read(const QString &endpoint, QByteArray *key) const

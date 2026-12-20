@@ -4,6 +4,7 @@
 #include "ui/icons.h"
 #include "workspace/workspace.h"
 #include <QAction>
+#include <QApplication>
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -83,13 +84,13 @@ void Workspace::sync()
         recorder_->sync();
     if (!page)
     {
-        setWindowTitle("PythonOda   ·   本机评估版");
+        setWindowTitle(QApplication::applicationName() + "   ·   本机评估版");
         return;
     }
     const auto &session = page->session;
     const auto &model = session.model();
     tabs_->setTabText(tabs_->currentIndex(), page->title + (session.modified() ? " *" : ""));
-    setWindowTitle(tabs_->tabText(tabs_->currentIndex()) + "   —   PythonOda   ·   本机评估版");
+    setWindowTitle(tabs_->tabText(tabs_->currentIndex()) + "   —   " + QApplication::applicationName() + "   ·   本机评估版");
     for (const auto &[name, state] : model.layers)
     {
         auto *row =

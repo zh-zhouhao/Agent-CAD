@@ -1,4 +1,4 @@
-# 由 PythonOda 绘图录制器生成。请在 CAD 宿主中运行。
+# 由 Agent-ODA 绘图录制器生成。请在 CAD 宿主中运行。
 import cad
 from math import isfinite
 
