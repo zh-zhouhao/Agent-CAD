@@ -78,6 +78,27 @@ QByteArray contents(const QString &path)
     return file.readAll();
 }
 
+TEST(PublishWorking, MidWriteFailureAndVerificationErrorNeverReplaceWorkingFile)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const auto file = dir.filePath("不可丢失.dwg");
+    const auto verify = [](const QString &) {};
+    const auto saved = publishWorkingDrawing(file, writer("AC1032source"), verify, nullptr);
+    auto failWrite = [](const QString &path)
+    {
+        writer("AC1032partial")(path);
+        throw PublishError("simulated disk full", 112);
+    };
+    const auto failCheck = [](const QString &) { throw std::runtime_error("model mismatch"); };
+    EXPECT_THROW(publishWorkingDrawing(file, failWrite, verify, &saved.baseline), PublishError);
+    EXPECT_THROW(publishWorkingDrawing(file, writer("AC1032wrong"), failCheck, &saved.baseline), std::runtime_error);
+    EXPECT_EQ(contents(file), "AC1032source");
+    EXPECT_EQ(QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden).size(), 1);
+    const auto updated = publishWorkingDrawing(file, writer("AC1032next"), verify, &saved.baseline);
+    EXPECT_EQ(contents(updated.backup), "AC1032source");
+}
+
 TEST(PublishWorking, BacksUpExactBytesAndRejectsStaleRevision)
 {
     QTemporaryDir dir;

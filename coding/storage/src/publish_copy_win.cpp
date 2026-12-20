@@ -23,6 +23,19 @@ public:
 
 namespace
 {
+void flushStaged(const QString &path)
+{
+    // writeFile 成功只表明 SDK 的写入结束。先要求系统刷新暂存文件，失败时绝不进入替换步骤。
+    const auto name = QDir::toNativeSeparators(path).toStdWString();
+    const HANDLE file = CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        throw PublishError("无法独占暂存文件，已取消保存。", GetLastError());
+    const DWORD error = FlushFileBuffers(file) ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(file);
+    if (error != ERROR_SUCCESS)
+        throw PublishError("暂存文件刷新失败，请检查剩余空间和磁盘状态。", error);
+}
+
 void checkLocalFile(const QString &path)
 {
     const auto file = QDir::toNativeSeparators(path).toStdWString();
@@ -46,7 +59,7 @@ Publication publish(const QString &destination, const DrawingStep &write, const 
     const QFileInfo target(destination);
     if (destination.contains(QChar::Null) || target.suffix().compare(QStringLiteral("dwg"), Qt::CaseInsensitive) != 0 ||
         target.fileName().contains(QLatin1Char(':')) || !target.absoluteDir().exists())
-        throw PublishError("Expected a .dwg path in an existing directory");
+        throw PublishError("请在已有目录下选择有效的 .dwg 文件名。");
     if (!baseline && target.exists())
         throw PublishError("同名文件已存在，请选择新的 DWG 文件名。", ERROR_FILE_EXISTS);
     if (baseline)
@@ -55,13 +68,14 @@ Publication publish(const QString &destination, const DrawingStep &write, const 
     // 让 SDK 只接触同卷的独立工作目录。失败时随作用域回收本次写入及 SDK 产生的辅助文件。
     QTemporaryDir staging(target.absoluteDir().filePath(QStringLiteral(".pythonoda-XXXXXX")));
     if (!staging.isValid())
-        throw PublishError("Cannot create staging directory");
+        throw PublishError("无法创建暂存目录，请检查写入权限和磁盘空间。");
 
     const auto path = staging.filePath(QStringLiteral("drawing.dwg"));
     write(path);
     const QFileInfo staged(path);
     if (!staged.isFile() || staged.isSymLink() || staged.size() == 0)
-        throw PublishError("Missing or empty DWG output");
+        throw PublishError("未生成有效的 DWG 文件。");
+    flushStaged(path);
     auto guard = track ? PublicationGuard::lock(path) : nullptr;
     verify(path);
     Publication result;
@@ -101,7 +115,7 @@ Publication publish(const QString &destination, const DrawingStep &write, const 
     }
     // 在最后一步由文件系统拒绝重名，覆盖前置检查到发布之间的并发创建。
     if (!MoveFileExW(source.c_str(), output.c_str(), MOVEFILE_WRITE_THROUGH))
-        throw PublishError("Cannot publish DWG without replacing an existing file", GetLastError());
+        throw PublishError("无法写入新 DWG，请检查是否有同名文件或目录权限不足。", GetLastError());
     return result;
 }
 } // namespace
