@@ -49,6 +49,88 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     check(0, nullptr);
 }
 
+TEST(PythonHost, DraftingCommandsShareTheLiveDatabaseAndUndoBoundary)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1440, 850);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    auto &scripts = window.scripts;
+    const auto original = s.model();
+    QTemporaryDir dir(QDir::currentPath() + "/drafting-XXXXXX");
+    ASSERT_TRUE(dir.isValid());
+    auto run = [&](QByteArray code)
+    {
+        QFile file(dir.filePath("draft.py"));
+        if (!file.open(QIODevice::WriteOnly) || file.write(code) != code.size())
+            throw std::runtime_error("Cannot write test script");
+        file.close();
+        return scripts.execute(*page, "script", file.fileName());
+    };
+    const auto root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT);
+    ASSERT_NO_THROW(scripts.execute(*page, "script", root + "/examples/drafting_tools.py"));
+    ASSERT_EQ(s.model().entities.size(), 16u);
+    EXPECT_TRUE(window.grab().save("drafting-python.png"));
+    const auto file = dir.filePath("长圆孔安装板.dwg").toStdWString();
+    s.saveCopy(file);
+    EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
+    dir.setAutoRemove(false);
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), original), "");
+    ASSERT_NO_THROW(run(R"PY(import cad
+do = cad.ops.execute
+assert cad.snap.nearest((50,0), tolerance=0.1) is None
+plate = do("RECTANG", first=(0,0), opposite=(100,60)).entity
+assert plate.closed and plate.type == "POLYLINE" and len(plate.points) == 4 and not plate.bulges
+assert plate.points3d[1] == (100,0,0)
+hit = cad.snap.nearest((50,0.02), tolerance=0.1)
+assert hit.kind == "midpoint" and hit.point == (50,0)
+assert cad.snap.orthogonal((10,11),(20,13)) == (20,11)
+arc = do("ARC", start=(5,0), through=(0,5), end=(-5,0)).entity
+assert arc.type == "ARC" and arc.planar and abs(arc.sweep_angle-180)<1e-8
+assert abs(arc.start[0]-5)<1e-9 and abs(arc.end[0]+5)<1e-9
+path = do("PLINE", points=[(1,1),(10,2),(30,7)], closed=True).entity
+copies = do("COPY", entities=[path,path,arc], delta=(12,3))
+assert copies.changed_count == 2 and copies.entity.points[0] == (13,4)
+assert do("ROTATE", entities=copies.entities, base=(0,0), angle=90).changed_count == 2
+assert abs(copies.entity.points[0][0]+4)<1e-8
+assert do("OFFSET", entities=[arc], distance=-1).entity.radius == 4
+a = cad.draw.line((0,10),(100,10))
+b = cad.draw.line((20,0),(20,20))
+c = cad.draw.line((70,0),(70,20))
+assert cad.snap.nearest((20,10),0.01).kind == "intersection"
+kept = do("TRIM", target=a, cutters=[b,c], pick=(40,10))
+assert kept.changed_count == 2 and kept.entity.id == a.id
+assert abs(a.end[0]-20)<1e-8 and abs(kept.entities[1].start[0]-70)<1e-8
+assert cad.snap.nearest((50,10),0.01) is None
+)PY"));
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), original), "");
+    EXPECT_THROW(run(R"PY(import cad
+p = cad.draw.rectangle((0,0),(20,10))
+try:
+    cad.ops.execute("TRIM",target=p,cutters=[p],pick=(5,0))
+except Exception:
+    pass
+)PY"),
+                 std::runtime_error);
+    EXPECT_THROW(run(R"PY(import cad
+cad.draw.polyline([(0,0),(1,1)])
+try:
+    cad.draw.arc((0,0),(1,1),(2,2))
+except ValueError:
+    pass
+)PY"),
+                 std::runtime_error);
+    EXPECT_EQ(firstDifference(s.model(), original), "");
+    EXPECT_FALSE(s.modified());
+}
+
 TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
 {
     oda::Runtime runtime;
@@ -132,6 +214,9 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
     write("broken.py", "import cad\n@cad.command('LINE')\ndef override(): pass\n");
     EXPECT_THROW(scripts.manage("load", broken), std::runtime_error);
     EXPECT_FALSE(scripts.registered("LINE"));
+    write("broken.py", "import cad\n@cad.command('TRIM')\ndef override(): pass\n");
+    EXPECT_THROW(scripts.manage("load", broken), std::runtime_error);
+    EXPECT_FALSE(scripts.registered("TRIM"));
     ASSERT_TRUE(QDir(temp.path()).mkdir("sub"));
     auto outside = write("sub/plugin.json", R"({"id":"escape","version":"1","name":"越界","entry":"../outside.py","api_version":1})");
     write("outside.py", "import cad\n@cad.command('OUTSIDE')\ndef outside(): pass\n");

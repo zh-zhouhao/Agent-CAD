@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include <cmath>
 #include <memory>
 #include <pybind11/embed.h>
 #include <pybind11/stl.h>
@@ -49,6 +50,32 @@ py::dict describe(Handle id)
         data["radius"] = circle->radius;
         data["normal"] = py::make_tuple(circle->normal.x, circle->normal.y, circle->normal.z);
     }
+    if (const auto *arc = std::get_if<Arc>(&entity.geometry))
+    {
+        data["type"] = "ARC";
+        data["center"] = coordinates(arc->center);
+        data["radius"] = arc->radius;
+        data["start_angle"] = arc->start * 180 / pi;
+        data["sweep_angle"] = arc->sweep * 180 / pi;
+        data["normal"] = py::make_tuple(arc->normal.x, arc->normal.y, arc->normal.z);
+        if (entity.planar())
+        {
+            data["start"] = coordinates(arcPoint(*arc, 0));
+            data["end"] = coordinates(arcPoint(*arc, 1));
+        }
+    }
+    if (const auto *path = std::get_if<Polyline>(&entity.geometry))
+    {
+        data["type"] = "POLYLINE";
+        data["normal"] = py::make_tuple(path->normal.x, path->normal.y, path->normal.z);
+        data["closed"] = path->closed;
+        data["bulges"] = path->bulges;
+        py::tuple vertices(path->points.size());
+        for (std::size_t i = 0; i < path->points.size(); ++i)
+            vertices[i] = coordinates(path->points[i]);
+        data["points"] = vertices;
+    }
+    data["planar"] = entity.planar();
     return data;
 }
 
@@ -105,6 +132,63 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
           { return context().edit({oda::AddLine{{point(a), point(b)}, layer}}).at(0); });
     m.def("circle", [](const std::array<double, 3> &c, double radius, const std::wstring &layer)
           { return context().edit({oda::AddCircle{{point(c), radius}, layer}}).at(0); });
+    using XYZ = std::array<double, 3>;
+    m.def("arc", [](const XYZ &a, const XYZ &b, const XYZ &c, const std::wstring &layer)
+          { return context().edit({oda::AddArc{threePointArc(point(a), point(b), point(c)), layer}}).at(0); });
+    m.def("rectangle", [](const XYZ &a, const XYZ &b, const std::wstring &layer)
+          { return context().edit({oda::AddPolyline{rectangle(point(a), point(b)), layer}}).at(0); });
+    m.def("polyline",
+          [](const std::vector<XYZ> &vertices, bool closed, const std::wstring &layer)
+          {
+              Polyline path;
+              path.closed = closed;
+              path.points.reserve(vertices.size());
+              for (const auto &vertex : vertices)
+                  path.points.push_back(point(vertex));
+              return context().edit({oda::AddPolyline{std::move(path), layer}}).at(0);
+          });
+    m.def("copy",
+          [](const std::vector<Handle> &ids, const XYZ &delta)
+          {
+              std::vector<oda::Edit> batch;
+              if (delta[0] != 0 || delta[1] != 0 || delta[2] != 0)
+                  for (auto id : ids)
+                      batch.push_back(oda::CopyEntity{id, {delta[0], delta[1], delta[2]}});
+              return context().edit(batch);
+          });
+    m.def("rotate",
+          [](const std::vector<Handle> &ids, const XYZ &base, double angle)
+          {
+              std::vector<oda::Edit> batch;
+              if (std::remainder(angle, 360.0) != 0)
+                  for (auto id : ids)
+                      batch.push_back(oda::RotateEntity{id, point(base), angle});
+              return context().edit(batch);
+          });
+    m.def("offset",
+          [](Handle id, double distance, std::optional<XYZ> side)
+          {
+              oda::OffsetEntity change{id, distance, {}};
+              if (side)
+                  change.side = point(*side);
+              return context().edit({change});
+          });
+    m.def("trim",
+          [](Handle id, const std::vector<Handle> &cutters, const XYZ &pick) { return context().edit({oda::TrimEntity{id, cutters, point(pick)}}); });
+    m.def("orthogonal",
+          [](const XYZ &base, const XYZ &cursor)
+          {
+              auto p = orthogonal(point(base), point(cursor));
+              return py::make_tuple(p.x, p.y);
+          });
+    m.def("nearest",
+          [](const XYZ &cursor, double tolerance, std::optional<XYZ> base) -> py::object
+          {
+              auto result = context().nearest(point(cursor), tolerance, base ? std::optional<Point3d>{point(*base)} : std::nullopt);
+              if (!result)
+                  return py::none();
+              return py::make_tuple(result->name(), py::make_tuple(result->point.x, result->point.y));
+          });
     m.def("change",
           [](const std::vector<Handle> &ids, const std::wstring &layer)
           {
@@ -218,7 +302,7 @@ private:
 };
 } // namespace
 
-extern "C" __declspec(dllexport) Engine *createCadPythonV3(const std::wstring &packageRoot)
+extern "C" __declspec(dllexport) Engine *createCadPythonV4(const std::wstring &packageRoot)
 {
     return new Interpreter(packageRoot);
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <pythonoda/core/snap_index.h>
 #include <pythonoda/oda/drawing.h>
 #include <string>
 #include <vector>
@@ -17,6 +18,7 @@ struct Context
     std::function<void()> fit;
     std::function<std::size_t(const std::vector<Handle> &, oda::GeometryField, const oda::FieldValue &)> geometry;
     bool workingFile;
+    std::function<std::optional<SnapHit>(Point3d, double, std::optional<Point3d>)> nearest;
 };
 
 struct Plugin

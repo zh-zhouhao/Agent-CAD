@@ -10,7 +10,7 @@ ScriptController::ScriptController() : library_(QCoreApplication::applicationDir
 {
     // 只从应用目录加载配套引擎和 SDK。启动自检与正常开图必须经过同一初始化过程。
     library_.setLoadHints(QLibrary::PreventUnloadHint);
-    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV3"));
+    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV4"));
     if (!create)
         throw std::runtime_error(("无法加载 cad_python.dll，请检查宿主版本及 CPython 3.13 运行库。\n" + library_.errorString()).toStdString());
 
@@ -63,15 +63,31 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
 {
     auto &session = canvas.session;
     bool fit = false;
+    // 脚本可在同一事务内先画再捕捉。只缓存两次写入之间的模型索引。
+    std::optional<SnapIndex> snaps;
     // 固定文档与选择快照。脚本只能经业务服务写入，不向解释器暴露数据库或 Qt 指针。
     scripts::Context context{canvas.title.toStdWString(),
                              canvas.path().toStdWString(),
                              {session.selection().begin(), session.selection().end()},
                              [&]() -> const ModelSnapshot & { return session.model(); },
-                             [&](const auto &batch) { return session.apply(batch); },
+                             [&](const auto &batch)
+                             {
+                                 snaps.reset();
+                                 return session.apply(batch);
+                             },
                              [&] { fit = true; },
-                             [&](const auto &ids, auto field, const auto &value) { return session.setGeometry(ids, field, value); },
-                             session.drawing().hasWorkingFile()};
+                             [&](const auto &ids, auto field, const auto &value)
+                             {
+                                 snaps.reset();
+                                 return session.setGeometry(ids, field, value);
+                             },
+                             session.drawing().hasWorkingFile(),
+                             [&](Point3d point, double tolerance, std::optional<Point3d> base)
+                             {
+                                 if (!snaps)
+                                     snaps.emplace(session.model());
+                                 return snaps->nearest(point, tolerance, base);
+                             }};
     QString output;
     try
     {

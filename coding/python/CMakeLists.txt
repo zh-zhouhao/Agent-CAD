@@ -4,7 +4,7 @@ find_path(PYBIND_HEADERS pybind11/embed.h PATHS
 add_library(cad_python MODULE engine.cpp bridge.h)
 target_include_directories(cad_python PRIVATE "${PYBIND_HEADERS}" ../oda/include ../core/include)
 target_compile_definitions(cad_python PRIVATE PYTHONODA_PY_HOME=L"${python_home}")
-target_link_libraries(cad_python PRIVATE Python3::Python)
+target_link_libraries(cad_python PRIVATE Python3::Python PythonOda::Core)
 set_target_properties(cad_python PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}" FOLDER "PythonOda/Python")
 file(GENERATE OUTPUT "$<TARGET_FILE_DIR:cad_python>/python-home.txt" CONTENT "${python_home}")
 add_custom_target(cad_script_package ALL

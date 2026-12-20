@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from math import isfinite
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import _cad_native as _native
 
@@ -11,7 +12,7 @@ _rejected = False
 
 def _number(value):
     if isinstance(value, bool) or not isinstance(value, (float, int)) or not isfinite(value):
-        raise ValueError("坐标与半径必须为有限数字")
+        raise ValueError("请输入有限数字")
     return float(value)
 
 
@@ -87,6 +88,22 @@ class Entity(_Reference):
         if point[2] != 0 or self.normal != (0, 0, 1):
             raise ValueError("空间几何请使用 3d 属性")
         return point[:2]
+
+    @property
+    def points(self):
+        info = self._data()
+        if "points" not in info:
+            raise AttributeError("仅多段线具有顶点")
+        if not info["planar"]:
+            raise ValueError("该多段线不支持二维直段编辑，请读取 points3d 和 bulges")
+        return tuple(point[:2] for point in info["points"])
+
+    points3d = property(lambda self: self._field("points"))
+    bulges = property(lambda self: tuple(self._field("bulges")))
+    closed = property(lambda self: self._field("closed"))
+    start_angle = property(lambda self: self._field("start_angle"))
+    sweep_angle = property(lambda self: self._field("sweep_angle"))
+    planar = property(lambda self: self._field("planar"))
 
     def _set_point(self, name, value):
         _write(lambda: _native.set_point(self.id, name, _point(value)))
@@ -220,6 +237,19 @@ class _Draw:
     def line(self, start, end, layer="0"):
         return Entity(_write(lambda: _native.line(_point(start), _point(end), layer)))
 
+    def polyline(self, points, closed=False, layer="0"):
+        def create():
+            if not isinstance(closed, bool):
+                raise ValueError("closed 必须是布尔值")
+            return _native.polyline([_point(p) for p in points], closed, layer)
+        return Entity(_write(create))
+
+    def rectangle(self, first, opposite, layer="0"):
+        return Entity(_write(lambda: _native.rectangle(_point(first), _point(opposite), layer)))
+
+    def arc(self, start, through, end, layer="0"):
+        return Entity(_write(lambda: _native.arc(_point(start), _point(through), _point(end), layer)))
+
     def circle(self, center, radius, layer="0", normal=(0, 0, 1)):
         def create():
             if _point(normal) != (0, 0, 1):
@@ -228,19 +258,47 @@ class _Draw:
         return Entity(_write(create))
 
 
+class SnapHit(NamedTuple):
+    kind: str
+    point: tuple[float, float]
+
+
+class _Snap:
+    def nearest(self, point, tolerance, base=None):
+        """按图形单位查询本次编辑后的模型，忽略不可见图层。"""
+        result = _native.nearest(_point(point), _number(tolerance), None if base is None else _point(base))
+        return None if result is None else SnapHit(*result)
+
+    def orthogonal(self, base, point):
+        return _native.orthogonal(_point(base), _point(point))
+
+
+def _result(handles):
+    entities = tuple(Entity(handle) for handle in handles)
+    return SimpleNamespace(status="ok", changed_count=len(entities),
+                           entity=entities[0] if entities else None, entities=entities)
+
+
+def _ids(entities):
+    return list(dict.fromkeys(entity.id for entity in entities))
+
+
 class _Operations:
     def execute(self, name, **params):
         return _write(self._execute, name.upper(), params)
 
     def _execute(self, name, params):
-        created = None
-        if name == "LINE":
-            created = draw.line(**params)
-            changed = 1
-        elif name == "CIRCLE":
-            created = draw.circle(**params)
-            changed = 1
-        elif name in ("LAYLOCK", "LAYUNLOCK", "LAYON", "LAYOFF") and set(params) == {"layer"}:
+        creators = {"LINE": draw.line, "CIRCLE": draw.circle, "ARC": draw.arc,
+                    "PLINE": draw.polyline, "POLYLINE": draw.polyline,
+                    "RECT": draw.rectangle, "RECTANG": draw.rectangle, "RECTANGLE": draw.rectangle}
+        if name in creators:
+            return _result([creators[name](**params).id])
+        if name == "TRIM" and set(params) in ({"target", "pick"}, {"target", "pick", "cutters"}):
+            cutters = _ids(params.get("cutters", context.selection))
+            if not cutters:
+                raise ValueError("请指定修剪边界")
+            return _result(_native.trim(params["target"].id, cutters, _point(params["pick"])))
+        if name in ("LAYLOCK", "LAYUNLOCK", "LAYON", "LAYOFF") and set(params) == {"layer"}:
             layer = _Layers().get(params["layer"])
             if layer is None:
                 raise ValueError("图层不存在")
@@ -250,7 +308,19 @@ class _Operations:
             changed = 0
         else:
             entities = params.pop("entities", context.selection)
-            handles = list(dict.fromkeys(entity.id for entity in entities))
+            handles = _ids(entities)
+            if name in ("COPY", "ROTATE", "OFFSET") and not handles:
+                raise ValueError("请指定待编辑对象或先在宿主中选择")
+            if name == "COPY" and set(params) == {"delta"}:
+                return _result(_native.copy(handles, _point(params["delta"])))
+            if name == "ROTATE" and set(params) == {"base", "angle"}:
+                return _result(_native.rotate(handles, _point(params["base"]), _number(params["angle"])))
+            if name == "OFFSET" and set(params) in ({"distance"}, {"distance", "side"}):
+                if len(handles) != 1:
+                    raise ValueError("一次只能偏移一条曲线")
+                side = params.get("side")
+                return _result(_native.offset(handles[0], _number(params["distance"]),
+                                              None if side is None else _point(side)))
             if name == "CHPROP" and set(params) == {"layer"}:
                 changed = _native.change(handles, params["layer"])
             elif name == "MOVE" and set(params) == {"delta"}:
@@ -261,7 +331,7 @@ class _Operations:
                 changed = _native.erase(handles)
             else:
                 raise ValueError("不支持该命令或参数")
-        return SimpleNamespace(status="ok", changed_count=changed, entity=created)
+        return SimpleNamespace(status="ok", changed_count=changed, entity=None, entities=())
 
 
 def command(name):
@@ -272,3 +342,4 @@ def command(name):
 context = _Context()
 draw = _Draw()
 ops = _Operations()
+snap = _Snap()
