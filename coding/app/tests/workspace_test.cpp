@@ -8,6 +8,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -43,6 +45,59 @@ TEST(DesktopStartup, PreservesExistingWorkspaceAndRecoveryAcrossRename)
     ASSERT_TRUE(current.mkpath("."));
     ASSERT_TRUE(QFile(current.filePath("workspace.ini")).open(QIODevice::WriteOnly));
     EXPECT_EQ(workspaceProfile(current.path()).path(), current.path());
+}
+
+TEST(Workspace, DraftingSolidMenusAndPlanarTools)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1450, 920);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    ASSERT_TRUE(page && page->ready());
+    auto item = [&](const char *id) { return window.findChild<QAction *>(QString("action.") + id); };
+    ASSERT_TRUE(item("box") && item("iso") && item("subtract") && item("extrude"));
+    EXPECT_FALSE(item("extrude")->isEnabled());
+    QTimer::singleShot(0,
+                       [&]
+                       {
+                           if (auto *form = page->findChild<QDialog *>("primitiveForm"))
+                               form->accept();
+                       });
+    item("box")->trigger();
+    ASSERT_EQ(page->session.model().entities.size(), 1u);
+    EXPECT_FALSE(page->topView());
+    ASSERT_EQ(page->session.selection().size(), 1u);
+    auto box = *page->session.selection().begin();
+    page->execute("CYLINDER 20,15,-1 5 12");
+    ASSERT_EQ(page->session.selection().size(), 1u);
+    auto cylinder = *page->session.selection().begin();
+    page->session.select({box, cylinder}, false, false);
+    page->changed();
+    EXPECT_TRUE(item("subtract")->isEnabled());
+    QTimer::singleShot(0,
+                       [&]
+                       {
+                           if (auto *form = page->findChild<QDialog *>("booleanForm"))
+                           {
+                               auto *target = form->findChild<QComboBox *>("booleanTarget");
+                               if (target)
+                                   target->setCurrentIndex(target->findData(QString::fromStdString(formatHandle(box))));
+                               form->accept();
+                           }
+                       });
+    item("subtract")->trigger();
+    EXPECT_EQ(page->session.model().entities.size(), 1u);
+    EXPECT_TRUE(page->session.model().entities.count(box));
+    page->execute("VRIGHT");
+    ASSERT_TRUE(page->ready());
+    page->activate(Canvas::Tool::Circle);
+    EXPECT_TRUE(page->topView());
+    page->execute("UNDO");
+    EXPECT_EQ(page->session.model().entities.size(), 2u);
 }
 
 TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)

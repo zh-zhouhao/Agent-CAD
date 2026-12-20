@@ -141,6 +141,17 @@ void Workspace::sync()
     entry("类型", displayName(item.type));
     entry("句柄", QString::fromStdString(formatHandle(id)));
     entry("图层", displayName(item.layer));
+    if (const auto *solid = std::get_if<SolidInfo>(&item.geometry))
+    {
+        if (solid->extents)
+        {
+            const auto low = solid->extents->minimum, high = solid->extents->maximum;
+            entry("最小点 XYZ", formatPoint(low));
+            entry("最大点 XYZ", formatPoint(high));
+            entry("包围盒尺寸", formatPoint({high.x - low.x, high.y - low.y, high.z - low.z}));
+        }
+        entry("体积（单位³）", solid->volume ? QString::number(*solid->volume, 'g', 12) : QString("不可用"));
+    }
     if (const auto *t = std::get_if<TextLabel>(&item.geometry))
     {
         entry("文字", displayName(t->content));

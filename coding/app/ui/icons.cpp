@@ -107,6 +107,25 @@ void drawGlyph(QPainter &p, Glyph glyph, bool active)
         pen(blue);
         line(8, 20, 16, 20);
         break;
+    case Glyph::Cylinder:
+        line(4, 6, 4, 18);
+        line(20, 6, 20, 18);
+        p.drawArc(QRectF(4, 14, 16, 8), 180 * 16, 180 * 16);
+        pen(blue);
+        p.drawEllipse(QRectF(4, 2, 16, 8));
+        break;
+    case Glyph::Sphere:
+        p.drawEllipse(QRectF(2, 2, 20, 20));
+        pen(blue);
+        p.drawEllipse(QRectF(2, 8, 20, 8));
+        p.drawEllipse(QRectF(8, 2, 8, 20));
+        break;
+    case Glyph::Extrude:
+        path({{3, 13}, {12, 9}, {21, 13}, {12, 17}, {3, 13}, {3, 17}, {12, 21}, {21, 17}, {21, 13}});
+        pen(blue);
+        line(12, 12, 12, 2);
+        path({{8, 6}, {12, 2}, {16, 6}});
+        break;
     case Glyph::Block:
         path({{3, 7}, {12, 2}, {21, 7}, {21, 17}, {12, 22}, {3, 17}, {3, 7}, {12, 12}, {21, 7}});
         pen(blue);

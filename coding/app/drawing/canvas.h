@@ -84,6 +84,13 @@ public:
     }
 
     void refresh(bool fit = false);
+    void setView(ViewAngles angles, bool fit = true, bool hidden = false);
+
+    bool topView() const
+    {
+        return angles_.elevation == pi / 2 && angles_.azimuth == 0;
+    }
+
     void execute(const QString &command);
 
     bool ready() const
@@ -144,6 +151,9 @@ private:
     double assistantOriginalRadius_ = 0;
     std::optional<QPoint> box_, pan_;
     QPoint cursor_;
+    ViewAngles angles_;
+    bool orbiting_ = false;
+    bool hidden_ = false;
     bool initial_ = true;
 };
 } // namespace pythonoda

@@ -1,5 +1,6 @@
 #include "drawing/canvas.h"
 #include "ui/drafting_guides.h"
+#include "ui/spatial_overlay.h"
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -13,6 +14,13 @@ namespace pythonoda
 Canvas::Canvas(std::unique_ptr<oda::Drawing> drawing, QString name, bool recovered)
     : session(std::move(drawing), recovered), view(session.drawing()), title(std::move(name))
 {
+    // 新图保持俯视。含三维实体的图纸默认从等轴测方向观察。
+    for (const auto &[id, item] : session.model().entities)
+        if (std::holds_alternative<SolidInfo>(item.geometry) && session.model().visible(id))
+        {
+            angles_ = ViewAngles::isometric();
+            break;
+        }
     setMinimumSize(250, 180);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
@@ -43,6 +51,9 @@ void Canvas::activate(Tool tool)
         (selection.size() != 1 || !std::holds_alternative<Circle>(session.model().entities.at(*selection.begin()).geometry) ||
          !session.model().entities.at(*selection.begin()).planar()))
         throw std::invalid_argument("请先选择一个平面圆");
+    // 现有交互工具的捕捉与预览均在 XY 平面完成。切回俯视后才接收绘图点。
+    if (tool != Tool::Select && (!topView() || hidden_))
+        setView({});
     tool_ = tool;
     if (toolChanged)
         toolChanged();
@@ -148,6 +159,7 @@ void Canvas::cancelPreview()
     hit_.reset();
     box_.reset();
     pan_.reset();
+    orbiting_ = false;
     const bool notify = drawingTool();
     tool_ = Tool::Select;
     if (notify && toolChanged)
@@ -468,6 +480,8 @@ void Canvas::locateAssistantPreview()
         return;
     try
     {
+        if (!topView())
+            setView({});
         QPointF center;
         double radius = 0;
         if (assistantCircle_)
@@ -505,6 +519,14 @@ void Canvas::locateAssistantPreview()
     }
 }
 
+void Canvas::setView(ViewAngles angles, bool fit, bool hidden)
+{
+    view.orient(angles, hidden);
+    angles_ = angles;
+    hidden_ = hidden;
+    refresh(fit);
+}
+
 void Canvas::refresh(bool fit)
 {
     clearCurvePreview();
@@ -516,6 +538,8 @@ void Canvas::refresh(bool fit)
     {
         const auto ratio = devicePixelRatioF();
         view.resize(qRound(width() * ratio), qRound(height() * ratio));
+        if (initial_)
+            view.orient(angles_, hidden_);
         if (fit && !session.model().entities.empty())
             view.fit();
         frame_ = view.render();
@@ -534,6 +558,18 @@ void Canvas::execute(const QString &command)
 {
     const auto text = command.trimmed();
     const auto token = text.toUpper();
+    if (auto angles = input::viewPreset(token))
+    {
+        cancelPreview();
+        setView(*angles, true, hidden_);
+        return;
+    }
+    if (token == "HIDE" || token == "WIREFRAME")
+    {
+        cancelPreview();
+        setView(angles_, false, token == "HIDE");
+        return;
+    }
     if (draftingDialog(token))
         return;
     static const std::pair<const char *, Tool> tools[] = {{"MIRROR", Tool::Mirror},
@@ -616,7 +652,11 @@ void Canvas::execute(const QString &command)
     session.execute(command);
     if (changed)
         changed();
-    refresh();
+    const auto verb = token.simplified().section(' ', 0, 0);
+    if (verb == "BOX" || verb == "CYLINDER" || verb == "SPHERE" || verb == "EXTRUDE")
+        setView(topView() ? ViewAngles::isometric() : angles_, true, hidden_);
+    else
+        refresh();
 }
 
 void Canvas::resizeEvent(QResizeEvent *)
@@ -642,13 +682,28 @@ void Canvas::paintEvent(QPaintEvent *)
     {
         Point3d edge = center;
         edge.x += radius;
-        const auto size = QLineF(project(center), project(edge)).length();
-        p.drawEllipse(project(center), size, size);
+        const auto origin = project(center), u = project(edge) - origin;
+        const auto v = project({center.x, center.y + radius, center.z}) - origin;
+        // 正交相机下圆投影为椭圆，侧视时退化成线段。
+        if (topView())
+            p.drawEllipse(origin, QLineF(QPointF(), u).length(), QLineF(QPointF(), u).length());
+        else
+        {
+            QPolygonF path;
+            for (int i = 0; i <= 96; ++i)
+            {
+                const auto angle = 2 * pi * i / 96;
+                path << origin + u * std::cos(angle) + v * std::sin(angle);
+            }
+            p.drawPolyline(path);
+        }
     };
     // 正式几何只来自 ODA。Qt 叠加临时框选和绘制预览，不产生撤销记录。
     try
     {
-        if (guides_)
+        if (!topView())
+            ui::paintSpatialAxes(p, size(), angles_, hidden_);
+        else if (guides_)
             ui::paintDraftingGuides(p, size(), project({0, 0, 0}), project({1, 0, 0}), project({0, 1, 0}));
         auto drawArc = [&](const Arc &arc)
         {
@@ -702,6 +757,8 @@ void Canvas::paintEvent(QPaintEvent *)
                 p.drawLine(project(line->start), project(line->end));
             else if (auto *circle = std::get_if<Circle>(&geometry); circle && circle->normal.z == 1)
                 ring(circle->center, circle->radius);
+            else if (auto *solid = std::get_if<SolidInfo>(&geometry); solid && solid->extents)
+                ui::paintSolidBounds(p, *solid->extents, project);
             else if (entity.planar())
             {
                 if (auto *d = std::get_if<Dimension>(&geometry))
@@ -771,7 +828,7 @@ void Canvas::paintEvent(QPaintEvent *)
             if (bounds.intersects(rect()) && radius <= 4.0 * std::max(width(), height()))
             {
                 p.setPen(QPen(green, 2, Qt::DashLine));
-                p.drawEllipse(center, radius, radius);
+                ring(circle.center, circle.radius);
                 p.setPen(QPen(green, 1.5));
                 p.drawLine(center - QPointF(7, 0), center + QPointF(7, 0));
                 p.drawLine(center - QPointF(0, 7), center + QPointF(0, 7));
@@ -872,6 +929,7 @@ void Canvas::mousePressEvent(QMouseEvent *e)
     if (e->button() == Qt::MiddleButton)
     {
         clearCurvePreview();
+        orbiting_ = e->modifiers().testFlag(Qt::ShiftModifier) && !drawingTool() && !box_;
         pan_ = cursor_;
         return;
     }
@@ -907,9 +965,23 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
         const auto ratio = devicePixelRatioF();
         if (pan_)
         {
-            view.pan(QPointF(cursor_ - *pan_) * ratio);
+            const auto delta = cursor_ - *pan_;
             pan_ = cursor_;
-            refresh();
+            if (orbiting_)
+                setView(angles_.orbit(-delta.x() * 0.008, -delta.y() * 0.008), false, hidden_);
+            else
+            {
+                view.pan(QPointF(delta) * ratio);
+                refresh();
+            }
+        }
+        if (!topView())
+        {
+            if (coordinates)
+                coordinates("三维视图    Shift + 中键旋转    VTOP 俯视");
+            if (box_)
+                update();
+            return;
         }
         const auto pos = pickPoint(e->localPos());
         preview_ = pos;
@@ -945,7 +1017,10 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
 void Canvas::mouseReleaseEvent(QMouseEvent *e)
 {
     if (e->button() == Qt::MiddleButton)
+    {
         pan_.reset();
+        orbiting_ = false;
+    }
     if (e->button() != Qt::LeftButton || !box_)
         return;
     auto a = *box_;

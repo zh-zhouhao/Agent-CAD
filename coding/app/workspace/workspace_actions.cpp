@@ -1,5 +1,5 @@
-#include "scripting/python_console.h"
 #include "recording/recording_window.h"
+#include "scripting/python_console.h"
 #include "ui/icons.h"
 #include "workspace/workspace.h"
 // MSVC 在实例化 Abseil 的哈希探测模板时误报不可达分支，仅在第三方头文件内调整。
@@ -9,8 +9,8 @@
 #include <absl/strings/str_cat.h>
 #pragma warning(pop)
 #include <QAction>
-#include <QApplication>
 #include <QActionGroup>
+#include <QApplication>
 #include <QComboBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -24,6 +24,7 @@
 #include <QTabWidget>
 #include <QToolBar>
 #include <QToolButton>
+#include <algorithm>
 
 namespace pythonoda
 {
@@ -177,7 +178,31 @@ void Workspace::buildActions()
                log("输入平移量，例如 MOVE 10,-5");
            });
     action(edit, "erase", Glyph::Erase, "删除", {}, [this] { command("ERASE"); });
+    auto *spatial = menuBar()->addMenu("三维(&M)");
+    spatial->setObjectName("modelingMenu");
+    dialogAction(spatial, "box", Glyph::Block, "长方体…", "BOX");
+    dialogAction(spatial, "cylinder", Glyph::Cylinder, "圆柱体…", "CYLINDER");
+    dialogAction(spatial, "sphere", Glyph::Sphere, "球体…", "SPHERE");
+    dialogAction(spatial, "extrude", Glyph::Extrude, "拉伸所选轮廓…", "EXTRUDE");
+    spatial->addSeparator();
+    dialogAction(spatial, "unite", Glyph::Add, "并集…", "UNION");
+    dialogAction(spatial, "subtract", Glyph::Trim, "差集 / 切孔…", "SUBTRACT");
+    dialogAction(spatial, "intersect", Glyph::Mirror, "交集…", "INTERSECT");
+    spatial->addSeparator();
     auto *view = menuBar()->addMenu("视图(&V)");
+    auto *directions = view->addMenu("标准视图");
+    action(directions, "iso", Glyph::Block, "等轴测", QKeySequence("Ctrl+Alt+I"), [this] { command("VISO"); });
+    action(directions, "top", Glyph::Grid, "俯视 / XY 绘图", QKeySequence("Ctrl+Alt+T"), [this] { command("VTOP"); });
+    dialogAction(directions, "front", Glyph::Rectangle, "正视", "VFRONT");
+    dialogAction(directions, "right", Glyph::Rectangle, "右视", "VRIGHT");
+    dialogAction(directions, "left", Glyph::Rectangle, "左视", "VLEFT");
+    dialogAction(directions, "back", Glyph::Rectangle, "后视", "VBACK");
+    dialogAction(directions, "bottom", Glyph::Rectangle, "仰视", "VBOTTOM");
+    spatial->addAction(actions_->get("iso"));
+    spatial->addAction(actions_->get("top"));
+    spatial->addMenu(directions);
+    dialogAction(spatial, "wireframe", Glyph::Block, "线框", "WIREFRAME");
+    dialogAction(spatial, "hideLines", Glyph::Hidden, "消隐", "HIDE");
     action(view, "extents", Glyph::Zoom, "全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
     grid_ = actions_->add(view, "grid", Glyph::Grid, "栅格", Qt::Key_F7);
     grid_->setToolTip("显示模型栅格和 XY 方向 (F7)");
@@ -257,6 +282,9 @@ void Workspace::buildActions()
                    "TEXT 0,0 3 0 零件A    单行文字，TEXTEDIT 编辑。BLOCK 创建块，BLOCKS 管理与插入。\n"
                    "选对象后 MIRROR 指定轴线。ARRAY 2 3 40 20 矩形阵列，ARRAYPOLAR 0,0 6 环形阵列。\n"
                    "EXTEND 先选边界再点直线端。FILLET 输入半径再点两条直线的保留侧。\n"
+                   "三维    BOX 0,0,0 100 60 10    CYLINDER 10,10,-1 3 12    SPHERE 0,0,15 5\n"
+                   "选圆或闭合多段线后 EXTRUDE 10。选两个实体后用三维菜单执行并集、差集或交集。\n"
+                   "VISO 等轴测，VTOP 俯视，VFRONT 正视，VRIGHT 右视。Shift + 中键拖动旋转视图。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
                    "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\nThis application incorporates Open "
@@ -296,6 +324,11 @@ void Workspace::buildActions()
     }
     more->setMenu(menu);
     if (auto *button = qobject_cast<QToolButton *>(bar->widgetForAction(more)))
+        button->setPopupMode(QToolButton::InstantPopup);
+    auto *modeling = bar->addAction(icon(Glyph::Block), "三维");
+    modeling->setObjectName("spatialTools");
+    modeling->setMenu(spatial);
+    if (auto *button = qobject_cast<QToolButton *>(bar->widgetForAction(modeling)))
         button->setPopupMode(QToolButton::InstantPopup);
     group({"extents"});
     group({"assistant", "pythonConsole", "run", "recorder", "plugins"});
@@ -348,6 +381,7 @@ void Workspace::updateToolDensity()
     // 直接收紧整组按钮，避免窄屏下“保存副本”等文字被截断、图层标签与下拉框分离。
     const bool compact = width() < 1280;
     toolsBar_->findChild<QAction *>("draftingMenu")->setVisible(!compact);
+    toolsBar_->findChild<QAction *>("spatialTools")->setVisible(width() >= 1380);
     const auto style = compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon;
     if (toolsBar_->toolButtonStyle() == style && !toolsBar_->styleSheet().isEmpty())
         return;
@@ -373,6 +407,15 @@ void Workspace::syncActions()
     actions_->get("textedit")->setEnabled(item && item->planar() && std::holds_alternative<TextLabel>(item->geometry));
     for (auto id : {"move", "duplicate", "rotate", "trim", "mirror", "array", "polar", "extend", "block"})
         actions_->get(id)->setEnabled(selected);
+    for (auto id : {"box", "cylinder", "sphere", "iso", "top", "front", "right", "left", "back", "bottom", "wireframe", "hideLines"})
+        actions_->get(id)->setEnabled(page != nullptr);
+    const auto *profile = item ? std::get_if<Polyline>(&item->geometry) : nullptr;
+    actions_->get("extrude")->setEnabled(item && item->planar() && (std::holds_alternative<Circle>(item->geometry) || (profile && profile->closed)));
+    const bool pair = selected && page->session.selection().size() == 2 &&
+                      std::all_of(page->session.selection().begin(), page->session.selection().end(),
+                                  [&](Handle id) { return std::holds_alternative<SolidInfo>(page->session.model().entities.at(id).geometry); });
+    for (auto id : {"unite", "subtract", "intersect"})
+        actions_->get(id)->setEnabled(pair);
     actions_->get("offset")->setEnabled(selected && page->session.selection().size() == 1);
     actions_->get("erase")->setEnabled(selected);
     actions_->get("undo")->setEnabled(page && page->session.canUndo());

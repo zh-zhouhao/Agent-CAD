@@ -1,6 +1,7 @@
 #include "drawing/canvas.h"
 #include "ui/icons.h"
 #include <QAction>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -65,6 +66,82 @@ public:
 bool Canvas::draftingDialog(const QString &token)
 {
     const auto &ids = session.selection();
+    if (token == "BOX" || token == "CYLINDER" || token == "SPHERE")
+    {
+        cancelPreview();
+        const bool box = token == "BOX", sphere = token == "SPHERE";
+        Form form(this, box ? "长方体" : sphere ? "球体" : "圆柱体", "创建");
+        form.setObjectName("primitiveForm");
+        form.form->addRow(new QLabel(box ? "最小角点（世界坐标）" : sphere ? "球心（世界坐标）" : "底面圆心（世界坐标）"));
+        auto *x = form.number("X", 0);
+        auto *y = form.number("Y", 0);
+        auto *z = form.number("Z", 0);
+        auto *size = form.number(box ? "长度 X" : "半径", box ? 100 : 10, 1e-6);
+        auto *width = box ? form.number("宽度 Y", 60, 1e-6) : nullptr;
+        auto *height = sphere ? nullptr : form.number("高度 Z", 10, 1e-6);
+        form.form->addRow("图层", new QLabel(QString::fromStdWString(session.layer())));
+        if (form.exec())
+        {
+            auto value = [](QDoubleSpinBox *field) { return QString::number(field->value(), 'g', 17); };
+            auto line = token + " " + value(x) + "," + value(y) + "," + value(z) + " " + value(size);
+            if (width)
+                line += " " + value(width);
+            if (height)
+                line += " " + value(height);
+            execute(line);
+        }
+        return true;
+    }
+    if (token == "EXTRUDE")
+    {
+        cancelPreview();
+        if (ids.size() != 1)
+            throw std::invalid_argument("请先选择一个圆或闭合多段线");
+        Form form(this, "拉伸轮廓", "拉伸");
+        form.setObjectName("extrudeForm");
+        auto *height = form.number("高度 Z", 10);
+        form.form->addRow(new QLabel("正值向上，负值向下。保留原轮廓。"));
+        if (form.exec())
+            execute("EXTRUDE " + QString::number(height->value(), 'g', 17));
+        return true;
+    }
+    if (token == "UNION" || token == "SUBTRACT" || token == "INTERSECT")
+    {
+        cancelPreview();
+        if (ids.size() != 2)
+            throw std::invalid_argument("请按住 Shift 选择两个三维实体");
+        Form form(this, token == "UNION" ? "并集" : token == "SUBTRACT" ? "差集" : "交集", "执行");
+        form.setObjectName("booleanForm");
+        auto *target = new QComboBox;
+        target->setObjectName("booleanTarget");
+        target->addItem("请选择保留的主体");
+        for (auto id : ids)
+        {
+            const auto &entity = session.model().entities.at(id);
+            const auto *solid = std::get_if<SolidInfo>(&entity.geometry);
+            if (!solid)
+                throw std::invalid_argument("两个对象必须都是三维实体");
+            const auto handle = QString::fromStdString(formatHandle(id));
+            QString label = handle + "  ·  " + QString::fromStdWString(entity.layer);
+            if (solid->extents)
+            {
+                const auto p = solid->extents->center();
+                label += QString("  ·  中心 (%1, %2, %3)").arg(p.x).arg(p.y).arg(p.z);
+                const auto a = solid->extents->minimum, b = solid->extents->maximum;
+                label += QString("  ·  %1 × %2 × %3").arg(b.x - a.x).arg(b.y - a.y).arg(b.z - a.z);
+            }
+            target->addItem(label, handle);
+        }
+        form.form->addRow("主体", target);
+        form.form->addRow(
+            new QLabel(token == "SUBTRACT" ? "从主体中扣除另一实体。成功后移除工具体。" : "结果沿用主体的图层和句柄。成功后移除另一实体。"));
+        auto *ok = form.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+        ok->setEnabled(false);
+        connect(target, qOverload<int>(&QComboBox::currentIndexChanged), ok, [ok](int index) { ok->setEnabled(index > 0); });
+        if (form.exec() && target->currentIndex() > 0)
+            execute(token + " " + target->currentData().toString() + " " + target->itemData(3 - target->currentIndex()).toString());
+        return true;
+    }
     if (token == "TEXT" || token == "TEXTEDIT")
     {
         cancelPreview();
@@ -137,8 +214,7 @@ bool Canvas::draftingDialog(const QString &token)
             auto *dx = form.number("列间距 X", 20), *dy = form.number("行间距 Y", 20);
             auto *hint = new QLabel;
             form.form->addRow(hint);
-            auto updateCount = [&]
-            {
+            auto updateCount = [&] {
                 hint->setText(QString("计入原件，将新增 %1 个对象。可用负间距反向排列。")
                                   .arg((qint64(rows->value()) * cols->value() - 1) * qint64(ids.size())));
             };

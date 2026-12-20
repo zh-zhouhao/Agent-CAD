@@ -43,6 +43,8 @@ add_library(cad_workspace STATIC
     scripting/script_controller.cpp
     scripting/script_controller.h
     # ui
+    ui/spatial_overlay.cpp
+    ui/spatial_overlay.h
     ui/drafting_guides.cpp
     ui/drafting_guides.h
     ui/icons.cpp
