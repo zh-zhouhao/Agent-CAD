@@ -4,6 +4,52 @@
 
 namespace pythonoda
 {
+TEST(CommandSession, RecordsCommittedEditsAcrossUndoRedoAndBranches)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("LINE 0,0 1,0");
+    s.startRecording();
+    EXPECT_THROW(s.startRecording(), std::logic_error);
+    s.execute("UNDO");
+    s.execute("REDO");
+    EXPECT_EQ(s.recordedCount(), 0u);
+    EXPECT_THROW(s.runCommand(
+                     [&]
+                     {
+                         s.execute("LAYER Aborted");
+                         s.execute("CIRCLE 1,1 -5");
+                     }),
+                 std::exception);
+    EXPECT_EQ(s.recordedCount(), 0u);
+    s.runCommand(
+        [&]
+        {
+            s.execute("LAYER Parts");
+            s.execute("CIRCLE 4,5 2");
+        });
+    EXPECT_EQ(s.recordedCount(), 1u);
+    s.execute("UNDO");
+    EXPECT_EQ(s.recordedCount(), 0u);
+    s.execute("REDO");
+    EXPECT_EQ(s.recordedCount(), 1u);
+    const auto id = s.model().entities.rbegin()->first;
+    s.select({id}, false, false);
+    s.execute("MOVE 2,1");
+    s.execute("UNDO");
+    s.execute("RADIUS 3");
+    const auto recording = s.stopRecording();
+    EXPECT_FALSE(s.recording());
+    ASSERT_EQ(recording.size(), 2u);
+    ASSERT_EQ(recording[0].edits.size(), 2u);
+    EXPECT_EQ(recording[0].edits.back().result, id);
+    ASSERT_EQ(recording[1].edits.size(), 1u);
+    EXPECT_EQ(recording[1].edits.front().sourceType, L"CIRCLE");
+    EXPECT_EQ(recording[1].edits.front().field, oda::GeometryField::Radius);
+    EXPECT_FALSE(s.canRedo());
+    EXPECT_THROW(s.stopRecording(), std::logic_error);
+}
+
 TEST(CommandSession, DocumentsKeepSeparateLayersSelectionsAndHistory)
 {
     oda::Runtime runtime;

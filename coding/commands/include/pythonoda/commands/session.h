@@ -13,6 +13,23 @@ double number(const QString &text);
 Point3d point(const QString &text);
 } // namespace input
 
+// 录制只保存成功写入的语义操作。原图句柄仅用于同一录制内部关联，导出时必须改写成局部变量。
+struct RecordedEdit
+{
+    oda::Edit operation;
+    Handle result;
+    std::wstring sourceType;
+    std::optional<oda::GeometryField> field;
+};
+
+struct RecordedCommand
+{
+    std::size_t revision;
+    std::vector<RecordedEdit> edits;
+};
+
+using Recording = std::vector<RecordedCommand>;
+
 // 一份文档一个命令上下文，原生界面和后续绑定层都通过此处提交编辑。
 class Session final
 {
@@ -71,11 +88,33 @@ public:
         return history_[cursor_];
     }
 
+    void startRecording();
+    Recording stopRecording();
+
+    bool recording() const
+    {
+        return capture_.has_value();
+    }
+
+    std::size_t recordedCount() const
+    {
+        return capture_ ? capture_->count : 0;
+    }
+
     void saveAs(const std::filesystem::path &path);
     std::filesystem::path save();
     void saveCopy(const std::filesystem::path &path) const;
 
 private:
+    struct Capture
+    {
+        Recording history;
+        std::size_t count = 0;
+        std::vector<RecordedEdit> pending;
+    };
+
+    std::optional<Capture> capture_;
+    void captureBatch(const std::vector<oda::Edit> &batch, const std::vector<Handle> &results);
     void recordEdit();
     void refresh();
     std::unique_ptr<oda::Drawing> drawing_;

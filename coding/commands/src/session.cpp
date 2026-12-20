@@ -66,11 +66,87 @@ void Session::select(const std::vector<Handle> &handles, bool extend, bool remov
     }
 }
 
+void Session::startRecording()
+{
+    if (running_ || capture_)
+        throw std::logic_error("已有命令或录制正在进行");
+    capture_.emplace();
+}
+
+Recording Session::stopRecording()
+{
+    if (running_ || !capture_)
+        throw std::logic_error("请在命令结束后停止当前录制");
+    auto state = std::move(*capture_);
+    capture_.reset();
+    state.history.resize(state.count);
+    return std::move(state.history);
+}
+
+void Session::captureBatch(const std::vector<oda::Edit> &batch, const std::vector<Handle> &results)
+{
+    // 在 refresh 前读取编辑前的类型与被修改字段，避免把另一图纸的圆心或端点覆盖成原图坐标。
+    for (std::size_t index = 0; index < batch.size(); ++index)
+    {
+        RecordedEdit entry{batch[index], results.at(index), {}, {}};
+        std::visit(
+            [&](const auto &op)
+            {
+                using T = std::decay_t<decltype(op)>;
+                if constexpr (std::is_same_v<T, oda::ChangeLayer> || std::is_same_v<T, oda::MoveEntity> || std::is_same_v<T, oda::CopyEntity> ||
+                              std::is_same_v<T, oda::RotateEntity> || std::is_same_v<T, oda::EraseEntity> || std::is_same_v<T, oda::SetGeometry>)
+                {
+                    const auto found = model_.entities.find(op.handle);
+                    if (found == model_.entities.end())
+                        return;
+                    const auto &entity = found->second;
+                    const auto &geometry = entity.geometry;
+                    if (std::holds_alternative<Line>(geometry))
+                        entry.sourceType = L"LINE";
+                    else if (std::holds_alternative<Circle>(geometry))
+                        entry.sourceType = L"CIRCLE";
+                    else if (std::holds_alternative<Polyline>(geometry))
+                        entry.sourceType = L"POLYLINE";
+                    else if (std::holds_alternative<Arc>(geometry))
+                        entry.sourceType = L"ARC";
+                    else
+                        entry.sourceType = entity.type;
+                    if constexpr (std::is_same_v<T, oda::SetGeometry>)
+                    {
+                        auto same = [](Point3d a, Point3d b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+                        using Field = oda::GeometryField;
+                        if (const auto *shape = std::get_if<Circle>(&op.geometry))
+                        {
+                            const auto &original = std::get<Circle>(geometry);
+                            if (same(original.center, shape->center))
+                                entry.field = Field::Radius;
+                            else if (original.radius == shape->radius)
+                                entry.field = Field::Center;
+                        }
+                        else
+                        {
+                            const auto &line = std::get<Line>(op.geometry);
+                            const auto &original = std::get<Line>(geometry);
+                            if (same(original.start, line.start))
+                                entry.field = Field::End;
+                            else if (same(original.end, line.end))
+                                entry.field = Field::Start;
+                        }
+                    }
+                }
+            },
+            entry.operation);
+        capture_->pending.push_back(std::move(entry));
+    }
+}
+
 std::vector<Handle> Session::apply(const std::vector<oda::Edit> &batch)
 {
     if (batch.empty())
         return {};
     auto handles = drawing_->apply(batch);
+    if (capture_)
+        captureBatch(batch, handles);
     if (!running_)
         recordEdit();
     refresh();
@@ -93,6 +169,8 @@ void Session::runCommand(const std::function<void()> &body)
     catch (...)
     {
         running_ = false;
+        if (capture_)
+            capture_->pending.clear();
         selection_ = savedSelection;
         layer_ = savedLayer;
         refresh();
@@ -105,6 +183,14 @@ void Session::recordEdit()
     history_.resize(cursor_ + 1);
     history_.push_back(++latest_);
     ++cursor_;
+    if (capture_)
+    {
+        // 脚本内多次 apply 同属一次提交。发生分支时同时截掉被放弃的重做记录。
+        capture_->history.resize(capture_->count);
+        capture_->history.push_back({revision(), std::move(capture_->pending)});
+        capture_->pending.clear();
+        ++capture_->count;
+    }
 }
 
 void Session::saveAs(const std::filesystem::path &path)
@@ -295,6 +381,8 @@ void Session::execute(const QString &command)
     {
         if (!canUndo() || !drawing_->undo())
             throw std::logic_error("没有可撤销的操作");
+        if (capture_ && capture_->count && capture_->history[capture_->count - 1].revision == revision())
+            --capture_->count;
         --cursor_;
         refresh();
     }
@@ -303,6 +391,8 @@ void Session::execute(const QString &command)
         if (!canRedo() || !drawing_->redo())
             throw std::logic_error("没有可重做的操作");
         ++cursor_;
+        if (capture_ && capture_->count < capture_->history.size() && capture_->history[capture_->count].revision == revision())
+            ++capture_->count;
         refresh();
     }
     else
