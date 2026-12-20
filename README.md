@@ -2,7 +2,7 @@
 
 基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt 5 Widgets 和 Qt Advanced Docking System 构建可停靠工作区。核心与桌面层采用 Abseil。所有 CAD 宿主均嵌入 CPython，通过 pybind11 调用同一套文档和命令服务。当前是本机技术评估版本。外部打开的 DWG 受原件保护。先另存为新工作图，本次会话即可连续保存并保留上一版备份。请在自有样图上评估，不要分发试用组件。操作流程、恢复办法和实测边界见 [宿主操作与验证记录](docs/02_宿主操作与验证记录.md)。
 
-**CAD 内置 AI 助手**　按 **Ctrl+Shift+I** 打开。新图按 **Ctrl+Shift+R** 运行 [孔位样图](python/examples/assistant_holes.py)，选择 `EX-FLANGE-08`，点“修正并制表 → 本地预览”，核对两处偏差再确认。需要自然语言任务时，在“模型”页手动填写自建网关、模型名和密钥。见 [助手操作与开发说明](docs/09_CAD内置AI助手与知识库.md) 和 [知识库维护说明](knowledge/README.md)。
+**CAD 内置 AI 助手**　按 **Ctrl+Shift+I** 打开。新图按 **Ctrl+Shift+R** 运行 [孔位样图](python/examples/assistant_holes.py)，选择 `EX-FLANGE-08`，点“修正并制表 → 本地预览”，核对两处偏差再确认。在“模型”页填写自建网关、模型名和密钥并测试连接。仅填写域名时会补全聊天路径。普通问答可勾选“仅对话”，无需选择知识库。见 [助手操作与开发说明](docs/09_CAD内置AI助手与知识库.md) 和 [知识库维护说明](knowledge/README.md)。
 
 **Python 案例库**　从 [插件与脚本案例手册](docs/08_Python插件与脚本案例.md) 选一条工作流程。新建图后可直接运行 [阶梯轴脚本](python/examples/stepped_shaft.py)，也可以加载 [法兰](python/plugins/flange/plugin.json) 和 [孔工具](python/plugins/hole_tools/plugin.json)，依次执行 `FLANGE`、`CENTERMARKS`、`HOLETABLE`。框选默认法兰后，后两条命令的筛选孔径都填 14。
 
