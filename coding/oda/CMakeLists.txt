@@ -36,6 +36,14 @@ target_include_directories(oda_adapter PUBLIC include)
 target_link_libraries(oda_adapter PUBLIC PythonOda::Core Qt5::Gui PRIVATE ODA::Drawings PythonOda::Storage)
 set_target_properties(oda_adapter PROPERTIES FOLDER "PythonOda/SDK")
 
+# 仅由桌面调试构建显式请求。正式宿主仍直接链接同一个 oda_adapter。
+if(CMAKE_CONFIGURATION_TYPES STREQUAL "Release")
+    add_executable(oda_worker EXCLUDE_FROM_ALL process/worker.cpp process/protocol.h)
+    target_link_libraries(oda_worker PRIVATE PythonOda::Oda)
+    set_target_properties(oda_worker PROPERTIES FOLDER "PythonOda/SDK")
+    file(GENERATE OUTPUT "$<TARGET_FILE_DIR:oda_worker>/oda-worker-path.txt" CONTENT "$<TARGET_FILE_DIR:Qt5::Core>;${oda_bin}")
+endif()
+
 if(BUILD_TESTING)
     add_library(oda_fixture_tests OBJECT tests/spatial_roundtrip_test.cpp)
     target_link_libraries(oda_fixture_tests PRIVATE PythonOda::Oda PythonOda::Storage ODA::Drawings GTest::gtest)

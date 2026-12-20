@@ -45,6 +45,7 @@ git submodule update --init --recursive
 | 预设 | 用途 |
 | --- | --- |
 | `vs2022-x64-debug`、`vs2022-x64-release`、`vs2022-x64-relwithdebinfo` | 仅构建基础库、测试和工具，不生成 CAD 宿主 |
+| `vs2022-x64-cad-debug` | 调试完整的 `PythonOda.exe` 和 `cad_python.dll`，真实图纸和视口由 Release 版 `oda_worker.exe` 提供 |
 | `vs2022-x64-oda-release` | 三个批处理的默认预设。构建 Qt/ODA 宿主、`cad_python.dll` 和 `python/cad`，运行桌面、脚本、插件与真实 DWG 集成测试 |
 
 从旧工程切换时，重新执行上面三条构建和测试命令，并在 VS 中打开 `vs2022-x64-oda-release` 下的解决方案。启动器从 `python-home.txt` 读取配置时选定的 CPython 目录。宿主在打开图纸前初始化解释器并导入 `cad._host`。组件缺失、版本不匹配或导入失败时停止启动并报告原因。第三方脚本和插件仍需用户明确选择。
@@ -52,6 +53,22 @@ git submodule update --init --recursive
 要在隐藏窗口检查启动，可执行 `.\build_tools\Start-Oda.ps1 -Arguments @('--check-startup')`。自检返回 0 表示工作区就绪，1 表示初始化失败，2 表示指定图纸打开失败，3 表示视口未就绪。
 
 生成的解决方案位于 `build/x64-windows-md-zh/out/<预设>/PythonOda.sln`。同一目录下的 `Testing/Temporary/LastTest.log` 包含内部 GoogleTest 用例。`app/` 保存界面截图和本次测试生成的独立 DWG。`build/acceptance/2026-12-20-ui/` 是本机留存的工作区截图、样图与测试记录，清理构建目录前可自行保留生成物。
+
+## 用 VS Code 调试桌面程序
+
+1. 在 VS Code 打开仓库根目录，确保已安装 Microsoft C/C++ 扩展。按 **F5** 启动 **PythonOda · 调试 CAD**。首次会构建两个目标，后续按源文件变动增量构建。
+2. 例如在 [ScriptController::execute](coding/app/script_controller.cpp#L64) 的 `auto &session = canvas.session;` 设置断点。进入 CAD 后按 **Ctrl+Shift+R**，选择 [inspect_current.py](python/examples/inspect_current.py)。这个断点在选择脚本后触发，程序启动时不会自动执行脚本。
+3. 按 **F10** 执行当前行后查看 `session`，按 **F5** 继续。也可以在界面、命令、几何和 Python 绑定的 C++ 源文件中设置断点。
+
+调试器只附加到 Debug 版桌面进程。它通过本机匿名管道调用独立的 Release 进程，后者使用原有 ODA 适配层和真实数据库。请勿将调试器附加到试用版 SDK 进程。位于 `coding/oda/src` 的 SDK 适配代码及在该进程内执行的文件存储代码不会命中桌面进程的断点。正常 Release 构建和 `Start-Oda.ps1` 仍使用单进程。
+
+可在根目录用 `./build_tools/Build-CadDebug.ps1 -Configure` 重新配置并构建。要验证两个进程之间的调用，构建后执行以下命令。
+
+```powershell
+Set-Location coding
+cmake --build --preset vs2022-x64-cad-debug --target oda_integration_tests workspace_tests
+ctest --preset vs2022-x64-cad-debug
+```
 
 ## 源码阅读顺序
 

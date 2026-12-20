@@ -1,0 +1,24 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "PythonOda · 调试 CAD",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "preLaunchTask": "构建 PythonOda",
+      "program": "${workspaceFolder}/build/x64-windows-md-zh/out/vs2022-x64-cad-debug/bin/Debug/PythonOda.exe",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "environment": [
+        {
+          "name": "PATH",
+          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh/x64-windows-md-zh/debug/bin;${env:PATH}"
+        },
+        {
+          "name": "QT_PLUGIN_PATH",
+          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh/x64-windows-md-zh/debug/plugins"
+        }
+      ]
+    }
+  ]
+}
