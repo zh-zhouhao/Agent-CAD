@@ -51,6 +51,32 @@ struct AddPolyline
     std::wstring layer;
 };
 
+struct AddSolid
+{
+    Primitive shape;
+    std::wstring layer;
+};
+
+struct ExtrudeProfile
+{
+    Handle profile;
+    double height;
+    std::wstring layer;
+};
+
+enum class BooleanKind
+{
+    Unite,
+    Subtract,
+    Intersect
+};
+
+struct CombineSolids
+{
+    Handle target, tool;
+    BooleanKind kind;
+};
+
 struct ChangeLayer
 {
     Handle handle;
@@ -164,7 +190,7 @@ struct DeleteBlock
 
 using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, OffsetEntity,
                           TrimEntity, EraseEntity, SetLayerFlag, SetGeometry, AddText, SetText, AddDimension, DefineBlock, InsertBlock, RenameBlock,
-                          DeleteBlock, MirrorEntity>;
+                          DeleteBlock, MirrorEntity, AddSolid, ExtrudeProfile, CombineSolids>;
 
 class Drawing final
 {

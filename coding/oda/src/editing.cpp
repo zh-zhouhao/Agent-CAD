@@ -1,5 +1,6 @@
 #include "annotations.h"
 #include "curve_operations.h"
+#include "solids.h"
 #include <DbArc.h>
 #include <DbBlockReference.h>
 #include <DbBlockTableRecord.h>
@@ -73,7 +74,7 @@ OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode, boo
     auto entity = OdDbEntity::cast(id.safeOpenObject(mode));
     if (entity.isNull() || entity->ownerId() != db->getModelSpaceId() ||
         (entity->isA() != OdDbLine::desc() && entity->isA() != OdDbCircle::desc() && entity->isA() != OdDbArc::desc() &&
-         entity->isA() != OdDbPolyline::desc() && !annotation(entity)))
+         entity->isA() != OdDbPolyline::desc() && !annotation(entity) && !isSolid(entity)))
         throw std::invalid_argument("请选择支持编辑的模型空间对象");
     if (!boundary)
     {
@@ -143,6 +144,14 @@ void checkPlanarEntity(OdDbEntity *entity, Vector3d delta)
         if (!info.planar())
             throw std::invalid_argument("仅支持平面文字、尺寸或块参照");
     }
+}
+
+void checkTransform(OdDbEntity *entity, Vector3d delta = {})
+{
+    if (isSolid(entity))
+        validateDisplacement(delta);
+    else
+        checkPlanarEntity(entity, delta);
 }
 
 void checkGeometry(OdDbEntity *entity, const SetGeometry &edit)
@@ -218,6 +227,22 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                             targetLayer(db, op.layer);
                     validateAnnotation(db, op);
                 }
+                else if constexpr (std::is_same_v<T, AddSolid> || std::is_same_v<T, ExtrudeProfile>)
+                {
+                    if (!pending.contains(QString::fromStdWString(op.layer).toCaseFolded()))
+                        targetLayer(db, op.layer);
+                    if constexpr (std::is_same_v<T, AddSolid>)
+                        bounds(op.shape);
+                    else
+                        validateProfile(db, op);
+                }
+                else if constexpr (std::is_same_v<T, CombineSolids>)
+                {
+                    if (erased.contains(op.target) || erased.contains(op.tool))
+                        throw std::invalid_argument("操作数已移除");
+                    validateOperands(db, op);
+                    erased.insert(op.tool);
+                }
                 else if constexpr (std::is_same_v<T, SetLayerFlag>)
                     flagTarget(db, op);
                 else
@@ -242,7 +267,7 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                         if constexpr (std::is_same_v<T, SetGeometry>)
                             checkGeometry(entity, op);
                         if constexpr (std::is_same_v<T, MoveEntity> || std::is_same_v<T, CopyEntity>)
-                            checkPlanarEntity(entity, op.delta);
+                            checkTransform(entity, op.delta);
                         if constexpr (std::is_same_v<T, MirrorEntity>)
                         {
                             checkPlanarEntity(entity);
@@ -252,13 +277,13 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                         }
                         if constexpr (std::is_same_v<T, RotateEntity> || std::is_same_v<T, CopyEntity>)
                         {
-                            checkPlanarEntity(entity);
+                            checkTransform(entity);
                             if (!std::isfinite(op.base.x) || !std::isfinite(op.base.y) || op.base.z != 0 || !std::isfinite(op.degrees))
                                 throw std::invalid_argument("旋转需要平面基点和有限角度");
                         }
                         if constexpr (std::is_same_v<T, EraseEntity>)
                         {
-                            checkPlanarEntity(entity);
+                            checkTransform(entity);
                             erased.insert(op.handle);
                         }
                     }
@@ -383,8 +408,8 @@ Handle perform(OdDbDatabase *db, const SetGeometry &edit)
 Handle perform(OdDbDatabase *db, const MoveEntity &edit)
 {
     auto entity = editable(db, edit.handle, OdDb::kForWrite);
-    checkPlanarEntity(entity, edit.delta);
-    const auto status = entity->transformBy(OdGeMatrix3d::translation(OdGeVector3d(edit.delta.x, edit.delta.y, 0)));
+    checkTransform(entity, edit.delta);
+    const auto status = entity->transformBy(OdGeMatrix3d::translation(OdGeVector3d(edit.delta.x, edit.delta.y, edit.delta.z)));
     if (status != eOk)
         throw OdError(status);
     return edit.handle;
@@ -393,9 +418,9 @@ Handle perform(OdDbDatabase *db, const MoveEntity &edit)
 Handle perform(OdDbDatabase *db, const CopyEntity &edit)
 {
     auto source = editable(db, edit.handle, OdDb::kForRead);
-    checkPlanarEntity(source, edit.delta);
+    checkTransform(source, edit.delta);
     OdDbEntityPtr copy;
-    auto transform = OdGeMatrix3d::translation(OdGeVector3d(edit.delta.x, edit.delta.y, 0));
+    auto transform = OdGeMatrix3d::translation(OdGeVector3d(edit.delta.x, edit.delta.y, edit.delta.z));
     if (edit.degrees != 0)
         transform = transform * OdGeMatrix3d::rotation(std::remainder(edit.degrees, 360.0) * pi / 180, OdGeVector3d::kZAxis,
                                                        OdGePoint3d(edit.base.x, edit.base.y, 0));
@@ -466,20 +491,20 @@ Handle perform(OdDbDatabase *db, const MirrorEntity &edit)
 Handle perform(OdDbDatabase *db, const RotateEntity &edit)
 {
     auto entity = editable(db, edit.handle, OdDb::kForWrite);
-    checkPlanarEntity(entity);
+    checkTransform(entity);
     const auto matrix =
         OdGeMatrix3d::rotation(std::remainder(edit.degrees, 360.0) * pi / 180, OdGeVector3d::kZAxis, OdGePoint3d(edit.base.x, edit.base.y, 0));
     const auto status = entity->transformBy(matrix);
     if (status != eOk)
         throw OdError(status);
-    checkPlanarEntity(entity);
+    checkTransform(entity);
     return edit.handle;
 }
 
 Handle perform(OdDbDatabase *db, const EraseEntity &edit)
 {
     auto entity = editable(db, edit.handle, OdDb::kForWrite);
-    checkPlanarEntity(entity);
+    checkTransform(entity);
     const auto status = entity->erase();
     if (status != eOk)
         throw OdError(status);

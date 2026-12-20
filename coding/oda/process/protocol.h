@@ -7,7 +7,7 @@
 namespace pythonoda::oda::ipc
 {
 // 仅在同一工作树内的 Debug 宿主和 Release 工作进程之间传值，不能跨 CRT 传 STL 或 SDK 对象。
-constexpr quint32 version = 2;
+constexpr quint32 version = 3;
 constexpr quint32 maxPacket = 512u * 1024 * 1024;
 
 enum class Op : quint8
@@ -155,6 +155,35 @@ private:
             (*this)(v.center, v.radius, v.start, v.sweep, v.normal);
         else if constexpr (std::is_same_v<T, Polyline>)
             (*this)(v.points, v.closed, v.normal, v.bulges, v.widths);
+        else if constexpr (std::is_same_v<T, Box>)
+            (*this)(v.corner, v.length, v.width, v.height);
+        else if constexpr (std::is_same_v<T, Cylinder>)
+            (*this)(v.base, v.radius, v.height);
+        else if constexpr (std::is_same_v<T, Sphere>)
+            (*this)(v.center, v.radius);
+        else if constexpr (std::is_same_v<T, Bounds3d>)
+            (*this)(v.minimum, v.maximum);
+        else if constexpr (std::is_same_v<T, SolidInfo>)
+            (*this)(v.extents, v.volume);
+        else if constexpr (std::is_same_v<T, std::optional<Bounds3d>> || std::is_same_v<T, std::optional<double>>)
+        {
+            bool present = v.has_value();
+            field(present);
+            if constexpr (Reading)
+            {
+                v.reset();
+                if (present)
+                    v.emplace();
+            }
+            if (present)
+                field(*v);
+        }
+        else if constexpr (std::is_same_v<T, AddSolid>)
+            (*this)(v.shape, v.layer);
+        else if constexpr (std::is_same_v<T, ExtrudeProfile>)
+            (*this)(v.profile, v.height, v.layer);
+        else if constexpr (std::is_same_v<T, CombineSolids>)
+            (*this)(v.target, v.tool, v.kind);
         else if constexpr (std::is_same_v<T, TextLabel>)
             (*this)(v.position, v.content, v.height, v.rotation, v.normal);
         else if constexpr (std::is_same_v<T, Dimension>)
@@ -229,7 +258,7 @@ private:
             field(v.handle);
         else if constexpr (std::is_same_v<T, std::monostate>)
             return;
-        else if constexpr (std::is_same_v<T, Edit> || std::is_same_v<T, decltype(EntityInfo::geometry)> ||
+        else if constexpr (std::is_same_v<T, Primitive> || std::is_same_v<T, Edit> || std::is_same_v<T, decltype(EntityInfo::geometry)> ||
                            std::is_same_v<T, decltype(SetGeometry::geometry)>)
         {
             quint8 index = quint8(v.index());

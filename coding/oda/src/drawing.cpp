@@ -1,5 +1,6 @@
 #include "annotations.h"
 #include "curve_operations.h"
+#include "solids.h"
 
 #include <DbArc.h>
 #include <DbBlockTableRecord.h>
@@ -126,7 +127,7 @@ void detail::readGeometry(const OdDbEntity *entity, EntityInfo &info)
         info.geometry = std::move(path);
         info.thickness = poly->thickness();
     }
-    else
+    else if (!detail::inspectSolid(entity, info))
         detail::inspectAnnotation(entity, info);
 }
 

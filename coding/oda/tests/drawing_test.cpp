@@ -11,6 +11,65 @@ namespace
 {
 const std::vector<Edit> drawingBatch{CreateLayer{L"轮廓"}, AddLine{{{0, 0}, {120, 0}}, L"轮廓"}, AddCircle{{{60, 30}, 12.5}, L"轮廓"}};
 
+TEST(OdaDrawing, SolidModelingRoundtripAndRollback)
+{
+    Runtime runtime;
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const auto file = dir.filePath("空间零件.dwg").toStdWString();
+    auto doc = Drawing::create(runtime);
+    auto ids = doc->apply({CreateLayer{L"零件"}, AddSolid{Box{{1, 2, 3}, 40, 30, 10}, L"零件"}, AddSolid{Cylinder{{10, 10, 2}, 3, 12}, L"零件"},
+                           AddSolid{Sphere{{60, 5, -1}, 4}, L"0"}});
+    auto initial = doc->snapshot();
+    auto solid = [&](Handle id) { return std::get<SolidInfo>(doc->snapshot().entities.at(id).geometry); };
+    ASSERT_TRUE(solid(ids[1]).extents);
+    ASSERT_TRUE(solid(ids[2]).extents && solid(ids[3]).extents);
+    EXPECT_NEAR(solid(ids[1]).extents->minimum.x, 1, 1e-6);
+    EXPECT_NEAR(solid(ids[2]).extents->minimum.z, 2, 1e-6);
+    EXPECT_NEAR(solid(ids[3]).extents->maximum.z, 3, 1e-6);
+    EXPECT_THROW(doc->apply({CombineSolids{ids[1], ids[1], BooleanKind::Subtract}}), std::invalid_argument);
+    EXPECT_EQ(doc->apply({CombineSolids{ids[1], ids[2], BooleanKind::Subtract}}).front(), ids[1]);
+    EXPECT_EQ(doc->snapshot().entities.count(ids[2]), 0u);
+    if (auto volume = solid(ids[1]).volume)
+        EXPECT_NEAR(*volume, 12000 - 90 * pi, 1e-5);
+    ASSERT_TRUE(doc->undo());
+    EXPECT_EQ(firstDifference(initial, doc->snapshot()), "");
+    ASSERT_TRUE(doc->redo());
+    auto cut = doc->snapshot();
+    EXPECT_THROW(doc->atomic(
+                     [&]
+                     {
+                         doc->apply({MoveEntity{ids[1], {1, 1, 1}}});
+                         doc->apply({CombineSolids{ids[1], ids[3], BooleanKind::Intersect}});
+                     }),
+                 std::exception);
+    EXPECT_EQ(firstDifference(cut, doc->snapshot()), "");
+    auto copy = doc->apply({CopyEntity{ids[1], {0, 0, 25}}}).front();
+    ASSERT_TRUE(solid(copy).extents);
+    EXPECT_NEAR(solid(copy).extents->minimum.z, 28, 1e-6);
+    doc->saveCopy(file);
+    EXPECT_EQ(firstDifference(doc->snapshot(), Drawing::open(runtime, file)->snapshot()), "");
+}
+
+TEST(OdaDrawing, ExtrusionPreservesProfileAndRespectsWorldHeight)
+{
+    Runtime runtime;
+    auto doc = Drawing::create(runtime);
+    auto ids = doc->apply({AddPolyline{rectangle({0, 20}, {40, 0}), L"0"}, AddCircle{{{10, 10}, 3}, L"0"}, AddLine{{{}, {1, 0}}, L"0"}});
+    EXPECT_THROW(doc->apply({ExtrudeProfile{ids[2], 2, L"0"}}), std::invalid_argument);
+    auto bodies = doc->apply({ExtrudeProfile{ids[0], 8, L"0"}, ExtrudeProfile{ids[1], -5, L"0"}});
+    auto model = doc->snapshot();
+    EXPECT_EQ(model.entities.size(), 5u);
+    auto a = std::get<SolidInfo>(model.entities.at(bodies[0]).geometry);
+    auto b = std::get<SolidInfo>(model.entities.at(bodies[1]).geometry);
+    ASSERT_TRUE(a.extents && b.extents);
+    EXPECT_NEAR(a.extents->maximum.z, 8, 1e-6);
+    EXPECT_NEAR(b.extents->minimum.z, -5, 1e-6);
+    EXPECT_THROW(doc->apply({MoveEntity{ids[0], {0, 0, 1}}}), std::invalid_argument);
+    doc->apply({SetLayerFlag{L"0", LayerFlag::Locked, true}});
+    EXPECT_THROW(doc->apply({EraseEntity{bodies[0]}}), std::invalid_argument);
+}
+
 TEST(OdaDrawing, FirstDimensionLeavesNoLayerOnRollbackOrUndo)
 {
     Runtime runtime;

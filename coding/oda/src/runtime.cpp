@@ -1,4 +1,5 @@
 #include "runtime_state.h"
+#include <RxDynamicModule.h>
 #include <atomic>
 #include <cstdio>
 #include <pythonoda/oda/runtime.h>
@@ -15,6 +16,16 @@ detail::RuntimeState::RuntimeState()
 {
     services.disableOutput(true);
     odInitialize(&services);
+    // 在首次读图前选择建模器，避免同一数据库混用不同的几何实现。
+    // 部分 SDK 只随附默认建模器，此时仍允许打开二维图纸。
+    try
+    {
+        ::odrxDynamicLinker()->loadModule(OdSpaModelerModuleName, false);
+    }
+    catch (const OdError &)
+    {
+        std::fputs("ODA Spatial modeler unavailable, using SDK default\n", stderr);
+    }
 }
 
 detail::RuntimeState::~RuntimeState()

@@ -31,6 +31,7 @@ add_library(oda_adapter STATIC
     include/pythonoda/oda/runtime.h
     src/runtime.cpp src/runtime_state.h
     include/pythonoda/oda/drawing.h src/drawing.cpp src/drawing_impl.h src/editing.cpp src/annotations.cpp src/annotations.h
+    src/solids.h src/solids.cpp
     src/curve_operations.h src/curve_operations.cpp)
 add_library(Agent-ODA::Oda ALIAS oda_adapter)
 target_include_directories(oda_adapter PUBLIC include)
