@@ -61,7 +61,7 @@ void Canvas::prompt()
         note(first ? "指定圆心或输入 x,y" : "指定圆周点或输入半径");
         break;
     case Tool::Polyline:
-        note(first ? "指定多段线起点" : "指定下一点，Enter 完成，C 闭合，Esc 取消");
+        note(first ? "指定多段线起点" : "指定下一点，Enter 完成，C 或点首点闭合，U 撤回上一点，Esc 取消");
         break;
     case Tool::Arc:
         note(first ? "指定圆弧起点" : points_.size() == 1 ? "指定圆弧经过点" : "指定圆弧终点");
@@ -144,9 +144,22 @@ Point3d Canvas::pickPoint(QPointF pixel)
         base = points_.back();
     if (snapping_)
     {
-        if (!snapIndex_)
+        // 索引按模型坐标保存。缩放、平移和切换 DPI 时仅需更新公差。
+        if (!snapIndex_ || snapRevision_ != session.revision())
+        {
             snapIndex_.emplace(session.model());
-        hit_ = snapIndex_->nearest(pos, snapTolerance(view, pixel, ratio), base);
+            snapRevision_ = session.revision();
+        }
+        const auto tolerance = snapTolerance(view, pixel, ratio);
+        hit_ = snapIndex_->nearest(pos, tolerance, base);
+        if (tool_ == Tool::Polyline && points_.size() >= 3)
+        {
+            // 未提交的首点还不在数据库内，允许鼠标捕捉首点直接闭合。
+            auto distance = [&](Point3d p) { return std::hypot(p.x - pos.x, p.y - pos.y); };
+            const auto first = distance(points_.front());
+            if (first <= tolerance && (!hit_ || first <= distance(hit_->point)))
+                hit_ = SnapHit{points_.front(), SnapKind::Endpoint};
+        }
         if (hit_)
             return hit_->point;
     }
@@ -224,6 +237,11 @@ oda::Edit Canvas::curveAt(Point3d point)
 void Canvas::acceptPoint(Point3d point, std::optional<double> value)
 {
     const auto &ids = session.selection();
+    if (tool_ == Tool::Polyline && points_.size() >= 3 && point.x == points_.front().x && point.y == points_.front().y)
+    {
+        finishPolyline(true);
+        return;
+    }
     if (tool_ == Tool::Trim || tool_ == Tool::Offset)
     {
         clearCurvePreview();
@@ -284,7 +302,8 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
 void Canvas::refresh(bool fit)
 {
     clearCurvePreview();
-    snapIndex_.reset();
+    if (snapRevision_ != session.revision())
+        snapIndex_.reset();
     preview_.reset();
     hit_.reset();
     try
@@ -319,6 +338,16 @@ void Canvas::execute(const QString &command)
             activate(tool);
             return;
         }
+    if (tool_ == Tool::Polyline && token == "U")
+    {
+        if (!points_.empty())
+            points_.pop_back();
+        hit_.reset();
+        preview_.reset();
+        prompt();
+        update();
+        return;
+    }
     if (tool_ == Tool::Polyline && (token.isEmpty() || token == "C" || token == "CLOSE"))
     {
         finishPolyline(!token.isEmpty());
@@ -658,6 +687,11 @@ void Canvas::keyPressEvent(QKeyEvent *e)
         {
             report(error);
         }
+        return;
+    }
+    if (tool_ == Tool::Polyline && e->key() == Qt::Key_Backspace)
+    {
+        execute("U");
         return;
     }
     if (e->key() == Qt::Key_Delete && !drawingTool())

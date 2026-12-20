@@ -213,7 +213,7 @@ void Workspace::buildActions()
                    "LAYLOCK / LAYUNLOCK / LAYOFF / LAYON 加图层名，锁定、解锁、隐藏和显示图层。\n"
                    "Ctrl+9 转到命令行，F7 切换栅格和 XY 方向。\n"
                    "F8 正交，F9 对象捕捉，精确坐标优先。↑ ↓ 查看历史。\n"
-                   "PLINE 逐点绘制，Enter 完成，C 闭合。ARC 依次指定起点、经过点、终点。RECTANG 指定两个对角点。\n"
+                   "PLINE 逐点绘制，Enter 完成，C 闭合，U 撤回一点。ARC 依次指定起点、经过点、终点。RECTANG 指定两个对角点。\n"
                    "先选择对象，再 COPY 10,0 或 ROTATE 0,0 90。OFFSET 输入距离再点选一侧。\n"
                    "先选择一条或多条边界，TRIM 点选要剪掉的区段。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"

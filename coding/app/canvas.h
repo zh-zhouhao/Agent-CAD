@@ -102,6 +102,7 @@ private:
     bool guides_ = true;
     bool snapping_ = true;
     std::optional<SnapIndex> snapIndex_;
+    std::size_t snapRevision_ = 0;
     std::optional<SnapHit> hit_;
     QImage frame_;
     Tool tool_ = Tool::Select;

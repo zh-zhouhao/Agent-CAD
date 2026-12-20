@@ -14,7 +14,7 @@ _commands = {}
 _pending = None
 _reserved = {"LINE", "CIRCLE", "CHPROP", "MOVE", "ERASE", "ZOOM_EXTENTS", "UNDO", "REDO", "LAYER",
              "ARC", "RECT", "RECTANG", "RECTANGLE", "PLINE", "POLYLINE", "COPY", "ROTATE", "OFFSET", "TRIM",
-             "C", "CLOSE", "LAYLOCK", "LAYUNLOCK", "LAYON", "LAYOFF", "STARTPOINT", "ENDPOINT", "CENTER", "RADIUS"}
+             "C", "CLOSE", "U", "LAYLOCK", "LAYUNLOCK", "LAYON", "LAYOFF", "STARTPOINT", "ENDPOINT", "CENTER", "RADIUS"}
 
 
 def register(name):
