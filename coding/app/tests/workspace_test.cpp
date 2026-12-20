@@ -72,6 +72,13 @@ TEST(Workspace, DraftingSolidMenusAndPlanarTools)
     EXPECT_FALSE(page->topView());
     ASSERT_EQ(page->session.selection().size(), 1u);
     auto box = *page->session.selection().begin();
+    const auto revision = page->session.revision();
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, QPoint(page->width() - 72, 39));
+    EXPECT_TRUE(page->topView());
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, QPoint(page->width() - 97, 132));
+    EXPECT_FALSE(page->topView());
+    EXPECT_EQ(page->session.revision(), revision);
+    EXPECT_EQ(page->session.selection().count(box), 1u);
     page->execute("CYLINDER 20,15,-1 5 12");
     ASSERT_EQ(page->session.selection().size(), 1u);
     auto cylinder = *page->session.selection().begin();

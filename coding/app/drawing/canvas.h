@@ -151,6 +151,10 @@ private:
     double assistantOriginalRadius_ = 0;
     std::optional<QPoint> box_, pan_;
     QPoint cursor_;
+    bool showViewCube() const;
+    QString pressedView_;
+    std::optional<std::size_t> spatialRevision_;
+    bool visibleSolid_ = false;
     ViewAngles angles_;
     bool orbiting_ = false;
     bool hidden_ = false;

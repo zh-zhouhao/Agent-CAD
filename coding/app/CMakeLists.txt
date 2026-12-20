@@ -43,6 +43,8 @@ add_library(cad_workspace STATIC
     scripting/script_controller.cpp
     scripting/script_controller.h
     # ui
+    ui/view_cube.h
+    ui/view_cube.cpp
     ui/spatial_overlay.cpp
     ui/spatial_overlay.h
     ui/drafting_guides.cpp
@@ -81,6 +83,15 @@ set_target_properties(cad_workspace Agent-ODA PROPERTIES FOLDER "Agent-ODA/Deskt
 set_target_properties(Agent-ODA PROPERTIES
     VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:Qt5::Core>;${runtime_dirs};%PATH%\nQT_PLUGIN_PATH=${plugins}")
 if(BUILD_TESTING)
+    # 独立绘制导航立方体，测试六个方向的点击区域，不初始化 DWG 数据库。
+    add_executable(view_cube_tests tests/view_cube_test.cpp ui/view_cube.cpp)
+    target_include_directories(view_cube_tests PRIVATE .)
+    target_link_libraries(view_cube_tests PRIVATE Agent-ODA::Core Qt5::Gui GTest::gtest)
+    set_target_properties(view_cube_tests PROPERTIES FOLDER "Agent-ODA/Tests")
+    add_test(NAME Spatial.ViewCube COMMAND view_cube_tests)
+    set_tests_properties(Spatial.ViewCube PROPERTIES LABELS "ui"
+        ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_PLUGIN_PATH=${plugins}"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
     find_package(Qt5Network CONFIG REQUIRED)
     find_package(Qt5Test CONFIG REQUIRED)
     add_executable(workspace_tests tests/workspace_test.cpp tests/python_cases.cpp tests/examples_test.cpp tests/assistant_test.cpp tests/recording_test.cpp)

@@ -3,7 +3,7 @@
 
 namespace pythonoda::ui
 {
-void paintSpatialAxes(QPainter &p, QSize canvas, ViewAngles angles, bool hidden)
+void paintSpatialAxes(QPainter &p, QSize canvas, ViewAngles angles)
 {
     p.save();
     const QPointF origin(58, canvas.height() - 61);
@@ -19,8 +19,6 @@ void paintSpatialAxes(QPainter &p, QSize canvas, ViewAngles angles, bool hidden)
     axis("X", "#ff8580", {std::cos(angles.azimuth), -up.x});
     axis("Y", "#80d894", {std::sin(angles.azimuth), -up.y});
     axis("Z", "#70baff", {0, -up.z});
-    p.setPen(QColor("#bfcede"));
-    p.drawText(QRect(0, 10, canvas.width() - 14, 21), Qt::AlignRight, hidden ? "三维  /  消隐" : "三维  /  线框");
     p.restore();
 }
 

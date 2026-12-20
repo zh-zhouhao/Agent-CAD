@@ -1,6 +1,7 @@
 #include "drawing/canvas.h"
 #include "ui/drafting_guides.h"
 #include "ui/spatial_overlay.h"
+#include "ui/view_cube.h"
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -160,6 +161,7 @@ void Canvas::cancelPreview()
     box_.reset();
     pan_.reset();
     orbiting_ = false;
+    pressedView_.clear();
     const bool notify = drawingTool();
     tool_ = Tool::Select;
     if (notify && toolChanged)
@@ -175,6 +177,7 @@ void Canvas::hideEvent(QHideEvent *event)
 
 void Canvas::leaveEvent(QEvent *event)
 {
+    cursor_ = {-1, -1};
     hit_.reset();
     update();
     clearCurvePreview();
@@ -527,8 +530,21 @@ void Canvas::setView(ViewAngles angles, bool fit, bool hidden)
     refresh(fit);
 }
 
+bool Canvas::showViewCube() const
+{
+    return !drawingTool() && (!topView() || visibleSolid_);
+}
+
 void Canvas::refresh(bool fit)
 {
+    // 平移、缩放和环绕不改变图纸版本，避免每一帧重新遍历模型空间。
+    if (spatialRevision_ != session.revision())
+    {
+        const auto &model = session.model();
+        visibleSolid_ = std::any_of(model.entities.begin(), model.entities.end(), [&](const auto &entry)
+                                    { return std::holds_alternative<SolidInfo>(entry.second.geometry) && model.visible(entry.first); });
+        spatialRevision_ = session.revision();
+    }
     clearCurvePreview();
     if (snapRevision_ != session.revision())
         snapIndex_.reset();
@@ -702,7 +718,7 @@ void Canvas::paintEvent(QPaintEvent *)
     try
     {
         if (!topView())
-            ui::paintSpatialAxes(p, size(), angles_, hidden_);
+            ui::paintSpatialAxes(p, size(), angles_);
         else if (guides_)
             ui::paintDraftingGuides(p, size(), project({0, 0, 0}), project({1, 0, 0}), project({0, 1, 0}));
         auto drawArc = [&](const Arc &arc)
@@ -912,6 +928,8 @@ void Canvas::paintEvent(QPaintEvent *)
     {
         report(e);
     }
+    if (showViewCube())
+        ui::ViewCube(size(), angles_).paint(p, cursor_, hidden_);
     if (box_)
     {
         const auto crossing = cursor_.x() < box_->x();
@@ -942,6 +960,12 @@ void Canvas::mousePressEvent(QMouseEvent *e)
         return;
     if (tool_ == Tool::Select)
     {
+        if (showViewCube() && !pan_ && !e->modifiers())
+        {
+            pressedView_ = ui::ViewCube(size(), angles_).commandAt(e->localPos());
+            if (!pressedView_.isEmpty())
+                return;
+        }
         box_ = cursor_;
         return;
     }
@@ -957,6 +981,9 @@ void Canvas::mousePressEvent(QMouseEvent *e)
 
 void Canvas::mouseMoveEvent(QMouseEvent *e)
 {
+    const auto area = ui::ViewCube::area(size());
+    if (showViewCube() && (area.contains(cursor_) || area.contains(e->pos())))
+        update(area);
     cursor_ = e->pos();
     if (!ready())
         return;
@@ -1020,6 +1047,24 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
     {
         pan_.reset();
         orbiting_ = false;
+    }
+    // 在同一面按下再松开才切换，拖出立方体取消操作。视图点击不触发实体拾取。
+    if (e->button() == Qt::LeftButton && !pressedView_.isEmpty())
+    {
+        const auto token = pressedView_;
+        pressedView_.clear();
+        if (showViewCube() && token == ui::ViewCube(size(), angles_).commandAt(e->localPos()))
+        {
+            try
+            {
+                execute(token);
+            }
+            catch (const std::exception &error)
+            {
+                report(error);
+            }
+        }
+        return;
     }
     if (e->button() != Qt::LeftButton || !box_)
         return;
