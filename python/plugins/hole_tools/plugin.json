@@ -1,0 +1,7 @@
+{
+  "id": "pythonoda.hole_tools",
+  "name": "孔中心标记与孔位表",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entry": "main.py"
+}

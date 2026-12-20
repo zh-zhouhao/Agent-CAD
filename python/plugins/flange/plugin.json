@@ -1,0 +1,7 @@
+{
+  "id": "pythonoda.flange",
+  "name": "法兰与螺栓孔阵列",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entry": "main.py"
+}
