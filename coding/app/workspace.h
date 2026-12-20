@@ -36,10 +36,15 @@ public:
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
 private:
     void buildActions();
+    void updateToolDensity();
+    QToolBar *toolsBar_ = nullptr;
+    bool initialDockSizing_ = true;
     void syncActions();
     ActionRegistry *actions_;
     QComboBox *currentLayer_;
@@ -84,6 +89,7 @@ private:
     void managePlugins();
     oda::Runtime &runtime_;
     QTabWidget *tabs_;
+    QAction *grid_;
     QAction *snap_;
     QLineEdit *input_;
     QStringList commands_;

@@ -6,6 +6,7 @@ set(VCPKG_APPLOCAL_DEPS OFF)
 add_library(cad_workspace STATIC
     workspace.h workspace.cpp workspace_actions.cpp workspace_files.cpp workspace_docks.cpp workspace_panels.cpp
     ui/icons.h ui/icons.cpp ui/theme.h ui/theme.cpp
+    ui/drafting_guides.h ui/drafting_guides.cpp
     snap_index.cpp snap_index.h recovery.cpp recovery.h
     script_controller.cpp script_controller.h canvas.h canvas.cpp)
 target_link_libraries(cad_workspace
@@ -28,11 +29,17 @@ if(BUILD_TESTING)
         list(APPEND oda_dirs "${python_home}")
     endif()
     add_test(NAME Desktop.Workspace COMMAND workspace_tests)
+    # 单独进程在创建 QApplication 前设置缩放，不与常规截图和 DWG 样例共用目录。
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
+    add_test(NAME Desktop.HighDpi COMMAND workspace_tests
+        --gtest_filter=Workspace.KeepsToolbarInSyncWithCommandsAndDocumentSwitches:Workspace.ExercisesCommandInputSelectionCopyAndDocumentSwitch:PythonHost.*
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
     add_test(NAME Desktop.Startup COMMAND PythonOda --check-startup)
     list(REVERSE oda_dirs)
     list(TRANSFORM oda_dirs PREPEND "PATH=path_list_prepend:")
-    set_tests_properties(Desktop.Workspace Desktop.Startup PROPERTIES
+    set_tests_properties(Desktop.Workspace Desktop.Startup Desktop.HighDpi PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_PLUGIN_PATH=${plugins}"
         ENVIRONMENT_MODIFICATION "${oda_dirs};PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>"
         TIMEOUT 90 LABELS "oda;desktop")
+    set_property(TEST Desktop.HighDpi APPEND PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.5")
 endif()

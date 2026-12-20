@@ -82,7 +82,21 @@ TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
     QApplication::processEvents();
     EXPECT_GE(window.current()->height(), 250);
     EXPECT_GE(window.current()->width(), 500);
+    EXPECT_EQ(bar->toolButtonStyle(), Qt::ToolButtonIconOnly);
+    EXPECT_TRUE(combo->isVisible());
+    for (auto id : {"open", "save", "line", "circle", "extents"})
+        EXPECT_TRUE(bar->widgetForAction(item(id))->isVisible());
     ASSERT_TRUE(window.grab().save("compact.png"));
+    auto *grid = item("grid");
+    ASSERT_TRUE(grid && grid->isChecked());
+    const auto withGrid = window.current()->grab().toImage();
+    grid->trigger();
+    EXPECT_FALSE(grid->isChecked());
+    EXPECT_FALSE(window.current()->session.modified());
+    EXPECT_NE(window.current()->grab().toImage(), withGrid);
+    window.resize(1350, 820);
+    QApplication::processEvents();
+    EXPECT_EQ(bar->toolButtonStyle(), Qt::ToolButtonTextUnderIcon);
     auto *tabs = window.findChild<QTabWidget *>("documents");
     tabs->setCurrentIndex(0);
     EXPECT_TRUE(item("undo")->isEnabled());
@@ -439,12 +453,14 @@ TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
         EXPECT_EQ(window.findChild<QTabWidget *>("documents")->count(), 2);
         ASSERT_TRUE(snap(window));
         snap(window)->setChecked(false);
+        window.findChild<QAction *>("action.grid")->setChecked(false);
         ASSERT_TRUE(window.close());
     }
     Workspace next(runtime, dir.path());
     next.loadPreferences(prefs);
     ASSERT_TRUE(snap(next));
     EXPECT_FALSE(snap(next)->isChecked());
+    EXPECT_FALSE(next.findChild<QAction *>("action.grid")->isChecked());
     auto *recent = next.findChild<QMenu *>("recentFiles");
     ASSERT_TRUE(recent);
     recent->aboutToShow();

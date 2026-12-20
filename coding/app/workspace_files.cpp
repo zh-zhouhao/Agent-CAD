@@ -34,6 +34,7 @@ void Workspace::loadPreferences(const QString &file)
         resize(1280, 820);
     if (!layoutState.isEmpty() && !restoreDockLayout(layoutState))
         log("面板布局已失效，已恢复默认布局");
+    grid_->setChecked(config.value("grid", true).toBool());
     snap_->setChecked(snap != "false");
 }
 
@@ -45,6 +46,7 @@ void Workspace::savePreferences()
     config.setIniCodec("UTF-8");
     config.setValue("geometry", saveGeometry());
     config.setValue("dockLayout", saveDockLayout());
+    config.setValue("grid", grid_->isChecked());
     config.setValue("snap", snap_->isChecked());
     config.setValue("recent", recent_);
     config.sync();

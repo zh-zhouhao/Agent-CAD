@@ -62,6 +62,8 @@ Canvas *Workspace::current() const
 void Workspace::log(const QString &text)
 {
     history_->appendPlainText(text);
+    if (isVisible() && !history_->isVisible())
+        statusBar()->showMessage(text.section('\n', 0, 0), 5000);
 }
 
 void Workspace::addDrawing(const QString &path)
@@ -89,6 +91,7 @@ void Workspace::addDrawing(const QString &path)
 
 void Workspace::attach(std::unique_ptr<Canvas> canvas)
 {
+    canvas->setGuides(grid_->isChecked());
     canvas->setSnapping(snap_->isChecked());
     canvas->typeCommand = [this](const QString &text)
     {

@@ -42,6 +42,13 @@ public:
     std::function<void(QString)> typeCommand;
     void activate(Tool tool);
     void setSnapping(bool enabled);
+
+    void setGuides(bool enabled)
+    {
+        guides_ = enabled;
+        update();
+    }
+
     void cancelPreview();
 
     bool drawingTool() const
@@ -72,6 +79,7 @@ private:
     void report(const std::exception &e);
     Point3d pickPoint(QPointF pixel);
     void acceptPoint(Point3d point, std::optional<double> radius = {});
+    bool guides_ = true;
     bool snapping_ = true;
     std::optional<SnapIndex> snapIndex_;
     std::optional<SnapHit> hit_;

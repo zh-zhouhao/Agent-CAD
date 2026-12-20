@@ -103,6 +103,16 @@ void Workspace::buildPanels()
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &Workspace::closeTab);
 }
 
+void Workspace::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    if (initialDockSizing_)
+    {
+        initialDockSizing_ = false;
+        docks_->sizeDefaultAreas(layersDock_, consoleDock_);
+    }
+}
+
 void Workspace::focusCommand()
 {
     // 键盘输入、属性双击和 MOVE 共用入口。命令面板关闭、浮动或位于其他标签后面时也能输入。
@@ -137,7 +147,10 @@ bool Workspace::restoreDockLayout(const QByteArray &state)
     // 损坏或不兼容的布局不应影响 DWG、最近文件和捕捉偏好。
     if (state.size() <= 256 * 1024 && state.startsWith("<?xml") && docks_->restoreState(state, layoutVersion) &&
         docks_->centralWidget()->dockAreaWidget() && !docks_->centralWidget()->isClosed())
+    {
+        initialDockSizing_ = false;
         return true;
+    }
     resetDockLayout();
     return false;
 }

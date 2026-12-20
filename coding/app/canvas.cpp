@@ -1,4 +1,5 @@
 #include "canvas.h"
+#include "ui/drafting_guides.h"
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -185,6 +186,8 @@ void Canvas::paintEvent(QPaintEvent *)
     // 正式几何只来自 ODA。Qt 叠加临时框选和绘制预览，不产生撤销记录。
     try
     {
+        if (guides_)
+            ui::paintDraftingGuides(p, size(), project({0, 0, 0}), project({1, 0, 0}), project({0, 1, 0}));
         p.setPen(QPen(QColor("#48d8f2"), 2));
         for (auto handle : session.selection())
         {

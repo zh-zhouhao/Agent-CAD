@@ -152,6 +152,16 @@ void Workspace::buildActions()
     action(edit, "erase", Glyph::Erase, "删除", {}, [this] { command("ERASE"); });
     auto *view = menuBar()->addMenu("视图(&V)");
     action(view, "extents", Glyph::Zoom, "全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
+    grid_ = actions_->add(view, "grid", Glyph::Grid, "栅格", Qt::Key_F7);
+    grid_->setToolTip("显示模型栅格和 XY 方向 (F7)");
+    grid_->setCheckable(true);
+    grid_->setChecked(true);
+    connect(grid_, &QAction::toggled, this,
+            [this](bool enabled)
+            {
+                for (int i = 0; i < tabs_->count(); ++i)
+                    static_cast<Canvas *>(tabs_->widget(i))->setGuides(enabled);
+            });
     snap_ = actions_->add(view, "snap", Glyph::Snap, "对象捕捉", Qt::Key_F9);
     snap_->setCheckable(true);
     snap_->setChecked(true);
@@ -190,6 +200,7 @@ void Workspace::buildActions()
                    "LINE 0,0 120,0    绘制直线\nCIRCLE 60,30 12    绘制圆\nLAYER 轮廓    建层并设为绘制目标\nCHPROP 轮廓    批量改层\n"
                    "RADIUS 6    统一选中圆的半径，双击属性可修改圆心、半径和线段端点。\n"
                    "LAYLOCK / LAYUNLOCK / LAYOFF / LAYON 加图层名，锁定、解锁、隐藏和显示图层。\n"
+                   "Ctrl+9 转到命令行，F7 切换栅格和 XY 方向。\n"
                    "F9 端点与圆心捕捉，输入 LINE 或 CIRCLE 可逐点输入，↑ ↓ 查看历史。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
@@ -198,7 +209,7 @@ void Workspace::buildActions()
                    "Open Design Alliance.\nOpen Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.");
            });
 
-    auto *bar = addToolBar("常用工具");
+    auto *bar = toolsBar_ = addToolBar("常用工具");
     bar->setObjectName("cadTools");
     bar->setMovable(false);
     bar->toggleViewAction()->setVisible(false);
@@ -222,15 +233,19 @@ void Workspace::buildActions()
     auto *space = new QWidget;
     space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     bar->addWidget(space);
-    auto *layerLabel = new QLabel("绘制层  ");
+    auto *switcher = new QWidget;
+    auto *layerLayout = new QHBoxLayout(switcher);
+    layerLayout->setContentsMargins(0, 0, 0, 0);
+    auto *layerLabel = new QLabel("绘制层");
     layerLabel->setObjectName("muted");
-    bar->addWidget(layerLabel);
+    layerLayout->addWidget(layerLabel);
     currentLayer_ = new QComboBox;
     currentLayer_->setObjectName("currentLayer");
     currentLayer_->setAccessibleName("当前绘制图层");
     currentLayer_->setFixedWidth(164);
     currentLayer_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    bar->addWidget(currentLayer_);
+    layerLayout->addWidget(currentLayer_);
+    bar->addWidget(switcher);
     // 工具栏与图层面板共享文档图层顺序。activated 只响应用户操作，刷新列表不会切换目标层。
     connect(currentLayer_, QOverload<int>::of(&QComboBox::activated), this,
             [this](int index)
@@ -240,11 +255,35 @@ void Workspace::buildActions()
             });
     bar->addSeparator();
     bar->addAction(actions_->get("help"));
-    auto *snapButton = new QToolButton;
-    snapButton->setDefaultAction(snap_);
-    snapButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    snapButton->setIconSize(QSize(16, 16));
-    statusBar()->addPermanentWidget(snapButton);
+    for (auto *toggle : {grid_, snap_})
+    {
+        auto *button = new QToolButton;
+        button->setDefaultAction(toggle);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setIconSize(QSize(16, 16));
+        statusBar()->addPermanentWidget(button);
+    }
+    updateToolDensity();
+}
+
+void Workspace::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    if (toolsBar_)
+        updateToolDensity();
+}
+
+void Workspace::updateToolDensity()
+{
+    // 直接收紧整组按钮，避免窄屏下“保存副本”等文字被截断、图层标签与下拉框分离。
+    const bool compact = width() < (actions_->contains("run") ? 1240 : 1080);
+    const auto style = compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon;
+    if (toolsBar_->toolButtonStyle() == style)
+        return;
+    toolsBar_->setToolButtonStyle(style);
+    toolsBar_->setIconSize(compact ? QSize(21, 21) : QSize(24, 24));
+    currentLayer_->setFixedWidth(compact ? 134 : 164);
+    toolsBar_->setStyleSheet(compact ? "QToolBar QToolButton { min-width:22px; padding:5px; } QToolBar::separator { margin:4px; }" : "");
 }
 
 void Workspace::syncActions()
