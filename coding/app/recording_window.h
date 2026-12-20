@@ -45,7 +45,7 @@ private:
     std::size_t revision_ = 0;
     QMap<QString, QLineEdit *> fields_;
     QList<QComboBox *> choices_;
-    QLabel *state_, *destination_, *notice_, *binding_, *validation_;
+    QLabel *hint_, *state_, *destination_, *notice_, *binding_, *validation_;
     QPushButton *start_, *stop_, *cancel_, *indicator_, *reset_, *play_, *fresh_, *save_, *publish_, *load_;
     QLineEdit *command_;
     QFormLayout *parameters_, *targets_;

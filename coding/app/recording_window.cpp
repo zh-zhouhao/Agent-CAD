@@ -14,6 +14,7 @@
 #include <QScrollBar>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QTextCursor>
 #include <QVBoxLayout>
 
 namespace pythonoda
@@ -36,6 +37,28 @@ QPushButton *button(const char *name, const QString &caption, Glyph glyph)
     auto *item = new QPushButton(ui::icon(glyph), caption);
     item->setObjectName(QString("rec.") + name);
     return item;
+}
+
+// 显示目标图的几何位置，让用户可以区分同一图层、同一类型的两个对象。
+QString identifyTarget(Handle id, const EntityInfo &entity)
+{
+    QString text = QString::fromStdString(formatHandle(id)) + " · " + QString::fromStdWString(entity.layer);
+    auto point = [&](Point3d p) { text += QString("   (%1, %2)").arg(p.x, 0, 'g', 9).arg(p.y, 0, 'g', 9); };
+    if (const auto *circle = std::get_if<Circle>(&entity.geometry))
+    {
+        point(circle->center);
+        text += QString("  R%1").arg(circle->radius);
+    }
+    else if (const auto *line = std::get_if<Line>(&entity.geometry))
+    {
+        point(line->start);
+        point(line->end);
+    }
+    else if (const auto *arc = std::get_if<Arc>(&entity.geometry))
+        point(arc->center);
+    else if (const auto *path = std::get_if<Polyline>(&entity.geometry); path && !path->points.empty())
+        point(path->points.front());
+    return text;
 }
 
 void clearRows(QFormLayout *form)
@@ -120,9 +143,9 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     parameters_ = new QFormLayout;
     parameters_->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     left->addLayout(parameters_);
-    auto *hint = label("按图纸单位输入。插入点取端点、顶点和圆心的最小 X、Y。等径圆共用孔径。", true);
-    hint->setWordWrap(true);
-    left->addWidget(hint);
+    hint_ = label({}, true);
+    hint_->setWordWrap(true);
+    left->addWidget(hint_);
     left->addSpacing(8);
     left->addWidget(heading("回放对象"));
     binding_ = label({}, true);
@@ -150,6 +173,9 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     auto *caption = new QHBoxLayout;
     caption->addWidget(heading("Python 脚本预览"));
     caption->addStretch();
+    auto *jump = button("operations", "定位绘图代码", Glyph::Search);
+    caption->addWidget(jump);
+    caption->addSpacing(8);
     validation_ = label({}, true);
     caption->addWidget(validation_);
     right->addLayout(caption);
@@ -159,6 +185,19 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     preview_->setPlaceholderText("开始录制后，在当前图纸绘图。\n\n点击主窗口底部的「停止录制」生成脚本。\n\n可录制建层、直线、圆、矩形、多段线、圆弧"
                                  "、移动、改层、复制和旋转。\n未提交的预览、视图缩放和选择动作不会写入脚本。");
     right->addWidget(preview_);
+    jump->setEnabled(false);
+    connect(preview_, &QPlainTextEdit::textChanged, jump, [this, jump] { jump->setEnabled(!preview_->document()->isEmpty()); });
+    connect(jump, &QPushButton::clicked, this,
+            [this]
+            {
+                const auto cursor = preview_->document()->find("with doc.transaction(");
+                if (!cursor.isNull())
+                {
+                    preview_->setTextCursor(cursor);
+                    preview_->centerCursor();
+                    preview_->setFocus();
+                }
+            });
     split->addWidget(code);
     split->setChildrenCollapsible(false);
     split->setStretchFactor(1, 1);
@@ -171,6 +210,18 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     fresh_ = button("fresh", "新图回放", Glyph::New);
     play_ = button("play", "回放到当前图", Glyph::Run);
     play_->setObjectName("recPlay");
+    auto *back = button("back", "返回图纸", Glyph::Document);
+    back->setToolTip("收起窗口，保留当前模板。Ctrl+Shift+M 重新打开。");
+    connect(back, &QPushButton::clicked, this,
+            [this]
+            {
+                hide();
+                host_.activateWindow();
+                if (host_.current())
+                    host_.current()->setFocus();
+                host_.statusBar()->showMessage("按 Ctrl+Shift+M 继续使用绘图录制器", 5000);
+            });
+    bottom->addWidget(back);
     bottom->addWidget(fresh_);
     bottom->addWidget(play_);
     layout->addLayout(bottom);
@@ -208,7 +259,12 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     connect(play_, &QPushButton::clicked, this, [this] { play(false); });
     connect(fresh_, &QPushButton::clicked, this, [this] { play(true); });
     connect(save_, &QPushButton::clicked, this, [this] { attempt([this] { saveScript(); }); });
-    connect(command_, &QLineEdit::textChanged, this, [this] { updateButtons(); });
+    connect(command_, &QLineEdit::textChanged, this,
+            [this]
+            {
+                manifest_.clear();
+                updateButtons();
+            });
     connect(publish_, &QPushButton::clicked, this, [this] { attempt([this] { publish(); }); });
     connect(load_, &QPushButton::clicked, this,
             [this]
@@ -217,7 +273,7 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
                     [this]
                     {
                         host_.scripts.manage("load", manifest_);
-                        report("插件已加载。在 CAD 命令行输入 " + QFileInfo(manifest_).dir().dirName().mid(10) + " 执行。");
+                        report("插件已加载。在 CAD 命令行输入 " + command_->text().trimmed().toUpper() + " 执行。");
                         manifest_.clear();
                     });
             });
@@ -261,7 +317,7 @@ void RecordingWindow::start()
     auto *page = host_.current();
     if (!page || source_)
         return;
-    if (product_ && exported_ != product_->source() &&
+    if (product_ && (!valid_ || exported_ != product_->source()) &&
         QMessageBox::question(this, "重新录制", "当前脚本还未导出。开始新录制后将替换此脚本，继续吗？", QMessageBox::Yes | QMessageBox::No,
                               QMessageBox::No) != QMessageBox::Yes)
         return;
@@ -353,6 +409,7 @@ void RecordingWindow::resetParameters()
 
 void RecordingWindow::updatePreview()
 {
+    manifest_.clear();
     valid_ = false;
     if (!attempt(
             [this]
@@ -396,12 +453,13 @@ void RecordingWindow::updateTargets()
         box->setObjectName("rec.target_" + QString::number(i + 1));
         box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         box->addItem("请选择 " + kinds.at(i), -1);
+        box->setToolTip("当前图纸的句柄、图层和几何坐标");
         int index = 0;
         for (const auto handle : selection_)
         {
             const auto &entity = bound_->session.model().entities.at(handle);
             if (QString::fromStdWString(entity.scriptType()) == kinds.at(i))
-                box->addItem(QString::fromStdString(formatHandle(handle)) + " · " + QString::fromStdWString(entity.layer), index);
+                box->addItem(identifyTarget(handle, entity), index);
             ++index;
         }
         choices_.append(box);
@@ -452,6 +510,9 @@ void RecordingWindow::updateButtons()
     cancel_->setVisible(source_);
     save_->setEnabled(ready);
     reset_->setEnabled(!fields_.isEmpty());
+    hint_->setText(!product_           ? "停止后可调整插入点、尺寸和孔径。"
+                   : fields_.isEmpty() ? "这段录制没有可调尺寸。"
+                                       : "按图纸单位输入。插入点取端点、顶点和圆心的最小 X、Y。等径圆共用孔径。");
     fresh_->setEnabled(ready && product_->targets().isEmpty());
     std::set<int> assigned;
     for (auto *choice : choices_)

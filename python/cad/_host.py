@@ -147,6 +147,9 @@ def dispatch(action, argument):
                     exec(compile(payload["source"], "<绘图回放>", "exec", dont_inherit=True), scope)
                     if order is not None:
                         selected = cad.context.selection
+                        if not isinstance(order, list) or any(type(i) is not int or not 0 <= i < len(selected)
+                                                              for i in order):
+                            raise ValueError("选集已变化，请重新指定回放对象")
                         scope["draw_recording"](targets=tuple(selected[i] for i in order))
                 elif action == "parameterized_command":
                     payload = json.loads(argument)

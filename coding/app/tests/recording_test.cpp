@@ -272,6 +272,7 @@ TEST_F(DrawingRecorder, LocalReferencesFollowCopiesAndAmbiguousSelectionNeedsExp
     const auto initial = other.model();
     EXPECT_THROW(pair.play(*window.current()), std::runtime_error);
     EXPECT_THROW(pair.play(*window.current(), {0, 0}), std::runtime_error);
+    EXPECT_THROW(pair.play(*window.current(), {-1, 0}), std::runtime_error);
     EXPECT_EQ(firstDifference(initial, other.model()), "");
     pair.play(*window.current(), {1, 0});
     EXPECT_EQ(std::get<Line>(other.model().entities.at(first).geometry).start.y, 4);
@@ -328,7 +329,11 @@ TEST_F(DrawingRecorder, RecordsThroughDesktopAndValidatesParametersBeforeEnablin
     EXPECT_TRUE(button("rec.publish")->isEnabled());
     QApplication::processEvents();
     ASSERT_TRUE(rec->grab().save("drawing-recorder.png"));
-    rec->close();
+    button("rec.operations")->click();
+    EXPECT_EQ(preview->textCursor().selectedText(), "with doc.transaction(");
+    ASSERT_TRUE(rec->grab().save("drawing-source.png"));
+    button("rec.back")->click();
+    EXPECT_FALSE(rec->isVisible());
     window.findChild<QAction *>("action.recorder")->trigger();
     EXPECT_TRUE(button("rec.publish")->isEnabled());
     field("insert_y")->setText("45");
@@ -421,5 +426,45 @@ TEST_F(DrawingRecorder, RebindsRolesOnSelectionChangeAndKeepsScriptWhenSourceClo
     button("recPlay")->click();
     EXPECT_EQ(std::get<Circle>(dest.model().entities.at(first).geometry).center.y, 2);
     EXPECT_EQ(std::get<Circle>(dest.model().entities.at(second).geometry).center.x, 21);
+}
+
+TEST_F(DrawingRecorder, AutoMatchesOnlyTheRequestedTypeAndReplaysScriptedEdits)
+{
+    auto *page = window.current();
+    page->execute("CIRCLE 0,0 4");
+    page->session.select({page->session.model().entities.begin()->first}, false, false);
+    auto *rec = start();
+    window.scripts.console(*page, R"PY(
+with cad.context.active_document.transaction("调整"):
+    cad.ops.execute("MOVE", delta=(3, 5))
+    cad.draw.arc((1, 0), (0, 1), (-1, 0))
+    cad.draw.polyline([(0,0), (1,0), (2,2)])
+)PY",
+                           true);
+    EXPECT_EQ(page->session.recordedCount(), 1u);
+    button("rec.indicator")->click();
+    ASSERT_FALSE(page->session.recording());
+    EXPECT_FALSE(rec->findChild<QLineEdit *>("rec.length"));
+    window.addDrawing();
+    auto *dest = window.current();
+    dest->execute("LINE 0,0 8,9");
+    auto &s = dest->session;
+    s.select({s.model().entities.begin()->first}, false, false);
+    dest->changed();
+    EXPECT_FALSE(button("recPlay")->isEnabled());
+    dest->execute("CIRCLE 20,30 8");
+    auto id = s.model().entities.rbegin()->first;
+    s.select({id}, false, false);
+    dest->changed();
+    EXPECT_TRUE(button("recPlay")->isEnabled());
+    const auto original = s.model();
+    button("recPlay")->click();
+    ASSERT_EQ(s.model().entities.size(), 4u);
+    const auto &circle = std::get<Circle>(s.model().entities.at(id).geometry);
+    EXPECT_EQ(circle.center.x, 23);
+    EXPECT_EQ(circle.center.y, 35);
+    EXPECT_EQ(circle.radius, 8);
+    dest->execute("UNDO");
+    EXPECT_EQ(firstDifference(original, s.model()), "");
 }
 } // namespace pythonoda
