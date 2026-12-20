@@ -5,40 +5,152 @@
 
 namespace pythonoda::assistant
 {
-QJsonObject request(const QString &model, const QString &task, Stage stage, const QJsonObject &summary)
+Api apiForEndpoint(const QUrl &url)
 {
-    // 最多两次推理。第二次必须基于实际检查结果，不能由模型猜测异常孔或决定图元句柄。
-    QString policy = "你是 CAD 制图助手。只输出 JSON 对象，只有 action 和 message 两个字符串字段。"
-                     "message 用简短中文，不能声称已改图，不得返回代码或命令。任务不明确时用 answer 询问。";
-    if (stage == Stage::Inspect)
-        policy += "当前为读图阶段。需要检查、修正孔或生成孔位表时 action 为 check_holes，其他问题用 answer。"
-                  "仅能回答模型空间类型数量或使用本地孔位工具。";
-    else
-        policy += "当前为孔位检查后的决策阶段。用户只要求检查或存在阻断时必须用 answer。"
-                  "明确要求修改时可选 repair，单独制表选 table，修正并制表选 repair_table。"
-                  "只能遵循面板已设规则，其他需求用 answer 说明限制。";
-    QJsonObject input{{"task", task}, {"observation", summary}};
-    QJsonArray messages{QJsonObject{{"role", "system"}, {"content", policy}},
-                        QJsonObject{{"role", "user"}, {"content", QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))}}};
-    return {{"model", model}, {"messages", messages}, {"stream", false}, {"response_format", QJsonObject{{"type", "json_object"}}}};
+    const auto path = url.adjusted(QUrl::StripTrailingSlash).path();
+    return path.endsWith("/responses") ? Api::Responses : Api::ChatCompletions;
 }
+
+QJsonObject request(const QString &model, const QString &task, Stage stage, const QJsonObject &summary, Api api)
+{
+    // 纯对话与连通性检查只包含用户问题，不附加图纸上下文，也不声明任何工具。
+    QString policy = "你是 CAD 助手。请用用户的语言直接回答，当前只读，无法访问或修改图纸。";
+    QString input = task;
+    if (stage != Stage::Chat)
+    {
+        policy = "你是 CAD 制图助手。请只输出 JSON 对象，只有 action 和 message 两个字符串字段。"
+                 "message 用简短中文，不能声称已改图，不得返回代码或命令。"
+                 "问候、普通对话或不支持的请求都用 answer 自然回答，示例 {\"action\":\"answer\",\"message\":\"你好！\"}。";
+        if (stage == Stage::Inspect)
+            policy += "当前为读图阶段。可根据统计回答图纸问题。仅在用户要求检查、修正孔或生成孔位表时使用 check_holes。";
+        else
+            policy += "当前为孔位检查后的决策阶段。用户只要求检查或存在阻断时必须用 answer。"
+                      "明确要求修改时可选 repair，单独制表选 table，修正并制表选 repair_table。"
+                      "只能遵循面板已设规则，其他需求用 answer 说明限制。";
+        input = QString::fromUtf8(QJsonDocument(QJsonObject{{"task", task}, {"observation", summary}}).toJson(QJsonDocument::Compact));
+    }
+
+    // 部分兼容网关不支持 response_format。结构化动作一律在本地验证，普通文本只能展示。
+    if (api == Api::Responses)
+        return {{"model", model}, {"instructions", policy}, {"input", input}, {"stream", false}, {"store", false}};
+    QJsonArray messages{QJsonObject{{"role", "system"}, {"content", policy}}, QJsonObject{{"role", "user"}, {"content", input}}};
+    return {{"model", model}, {"messages", messages}, {"stream", false}};
+}
+
+namespace
+{
+struct Reply
+{
+    QString text;
+    bool complete;
+};
+
+bool hasTools(const QJsonObject &message)
+{
+    const auto calls = message.value("tool_calls");
+    const auto function = message.value("function_call");
+    return (!calls.isUndefined() && !calls.isNull() && !(calls.isArray() && calls.toArray().isEmpty())) ||
+           (!function.isUndefined() && !function.isNull());
+}
+
+QString textParts(const QJsonValue &content)
+{
+    if (content.isString())
+        return content.toString();
+    QString text;
+    for (const auto &value : content.toArray())
+    {
+        const auto part = value.toObject();
+        const auto type = part.value("type").toString();
+        if (type != "text" && type != "output_text")
+            throw std::runtime_error("网关返回了非文本内容或拒绝回答，请检查模型支持的输出类型。");
+        text += part.value("text").toString();
+    }
+    return text;
+}
+
+Reply extract(const QJsonObject &root)
+{
+    const auto error = root.value("error");
+    if ((!error.isUndefined() && !error.isNull()) || root.value("success") == false)
+        throw std::runtime_error("网关在 HTTP 200 中返回了错误，请核对模型权限、额度与接口协议。");
+    if (root.contains("choices"))
+    {
+        const auto choices = root.value("choices").toArray();
+        if (choices.isEmpty())
+            throw std::runtime_error("网关未返回可用的 choices，请确认所选模型支持非流式聊天。");
+        if (choices.size() != 1)
+            throw std::runtime_error("网关返回多个候选，请设置为单个回复。");
+        const auto result = choices.first().toObject();
+        const auto message = result.value("message").toObject();
+        const auto reason = result.value("finish_reason").toString();
+        if (hasTools(message) || (!reason.isEmpty() && reason != "stop"))
+            throw std::runtime_error("回复被截断、被过滤或包含未授权工具，已停止。");
+        const auto role = message.value("role").toString();
+        if (!role.isEmpty() && role != "assistant")
+            throw std::runtime_error("网关返回了非助手消息，已停止。");
+        return {textParts(message.value("content")), reason == "stop"};
+    }
+
+    const auto status = root.value("status").toString();
+    if (!status.isEmpty() && status != "completed")
+        throw std::runtime_error("网关未完成回答，请检查模型服务与输出长度限制。");
+    if (root.contains("output"))
+    {
+        // Responses 可能先返回推理条目。只读取最终助手消息，忽略内部推理，拒绝工具调用。
+        QString text;
+        bool found = false;
+        for (const auto &v : root.value("output").toArray())
+        {
+            const auto item = v.toObject();
+            if (item.value("type") == "reasoning")
+                continue;
+            const auto state = item.value("status").toString();
+            if (found || item.value("type") != "message" || item.value("role") != "assistant" || hasTools(item) ||
+                (!state.isEmpty() && state != "completed"))
+                throw std::runtime_error("Responses 返回了多条消息、未完成的消息或工具调用，已停止。");
+            found = true;
+            text = textParts(item.value("content"));
+        }
+        return {text, status == "completed"};
+    }
+    // 少数代理直接返回已提取的文本，缺少完成状态，一律按只读对话处理。
+    if (root.value("output_text").isString())
+        return {root.value("output_text").toString(), false};
+    throw std::runtime_error("HTTP 200，但没有聊天回复。请核对接口路径，应指向 /v1/chat/completions 或 /v1/responses。");
+}
+} // namespace
 
 Decision parse(Stage stage, const QByteArray &body)
 {
-    const auto choices = QJsonDocument::fromJson(body).object().value("choices").toArray();
-    if (choices.size() != 1)
-        throw std::runtime_error("模型回复缺少唯一的候选结果");
-    const auto result = choices.first().toObject();
-    const auto message = result.value("message").toObject();
-    if (result.value("finish_reason").toString() != "stop" || !message.value("tool_calls").isUndefined() ||
-        !message.value("function_call").isUndefined())
-        throw std::runtime_error("模型未正常结束或请求了未授权工具");
-    const auto content = QJsonDocument::fromJson(message.value("content").toString().toUtf8()).object();
+    const auto bytes = body.trimmed();
+    if (bytes.isEmpty())
+        throw std::runtime_error("HTTP 200，但网关返回空内容，请检查服务配置。");
+    if (bytes.startsWith('<'))
+        throw std::runtime_error("HTTP 200，但收到网页内容。请检查 API 路径，避免使用登录页或控制台地址。");
+    if (bytes.startsWith("data:") || bytes.startsWith("event:"))
+        throw std::runtime_error("网关返回了流式事件，请确认网关支持 stream=false 的非流式响应。");
+    const auto document = QJsonDocument::fromJson(bytes);
+    if (!document.isObject())
+        throw std::runtime_error("网关返回的内容不是有效 JSON 对象，请检查接口地址和响应格式。");
+
+    const auto reply = extract(document.object());
+    auto text = reply.text.trimmed();
+    if (text.isEmpty())
+        throw std::runtime_error("网关回复缺少可显示的文本，请检查模型输出和非流式设置。");
+    if (text.size() > 32000)
+        throw std::runtime_error("回复过长，请缩小提问范围。");
+    if (stage == Stage::Chat || !reply.complete)
+        return {"answer", text};
+
+    const auto content = QJsonDocument::fromJson(text.toUtf8()).object();
+    if (!content.contains("action"))
+        return {"answer", text};
     Decision decision{content.value("action").toString(), content.value("message").toString().trimmed()};
-    auto &intent = decision.action;
+    const auto &intent = decision.action;
     const bool allowed = intent == "answer" ||
                          (stage == Stage::Inspect ? intent == "check_holes" : (intent == "repair" || intent == "table" || intent == "repair_table"));
-    if (!allowed || content.size() != 2 || decision.message.isEmpty() || decision.message.size() > 1200)
+    if (!allowed || content.size() != 2 || decision.message.isEmpty() || decision.message.size() > (intent == "answer" ? 32000 : 1200))
         throw std::runtime_error("模型返回了无效 JSON 或未开放的动作，已停止");
     return decision;
 }
