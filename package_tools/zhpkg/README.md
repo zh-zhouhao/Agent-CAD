@@ -1,10 +1,23 @@
-# ODA Drawings 本机登记
+# 本机 CAD 开发包
 
-## 官方试用包
+## Open CASCADE
+
+默认桌面版可以使用 vcpkg 的 `opencascade`。如果希望跳过本地源码编译，在[官方 V7_9_1 发布页](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V7_9_1)取得 `occt_vc14-64-with-debug.zip` 和 `3rdparty-vc14-64.zip`，从仓库根目录执行以下命令。
+
+```powershell
+.\package_tools\zhpkg\Install-Occt.ps1 -SdkArchive C:\SDK\occt_vc14-64-with-debug.zip -DependenciesArchive C:\SDK\3rdparty-vc14-64.zip
+.\build_tools\cmake_configure.bat vs2022-x64-release
+```
+
+脚本只接受两份固定版本、SHA-512 匹配的官方归档，完整解压后将开发包发布到 `3rd/zhpkg/x64-windows-md-zh/occt-7.9.1`。第三方运行库仅放入 SDK 的 `bin` 和 `bind` 目录，保留原始组件和随附许可。Qt、停靠库和其他依赖继续由 vcpkg 管理。脚本拒绝覆盖已有目录。可在配置时显式使用 `-DAGENT_OCCT_PROVIDER=VCPKG` 切回源码包。
+
+## 可选 ODA Drawings 兼容版
+
+### 官方试用包
 
 仓库只管理适配代码和登记工具。由有权限的申请人使用官方激活器取得 C++ 包。不要将激活包、用户配置、含临时下载地址的日志、导入库或运行库加入 Git。SDK 始终留在原安装目录。
 
-构建 CAD 宿主需要 x64 CPython 3.13 和对应开发文件。在仓库根目录用 PowerShell 7 运行下列命令。本机已完成登记，只有换包或修改包配置后才需更新。
+构建 CAD 宿主需要 x64 CPython 3.13 和对应开发文件。在仓库根目录用 PowerShell 7 运行下列命令。已有登记的机器只在换包或修改包配置后更新。
 
 ```powershell
 $sdk = '.\3rd\oda-trial\activator\ODAToolkit'
@@ -24,7 +37,7 @@ $sdk = '.\3rd\oda-trial\activator\ODAToolkit'
 
 `ODA::Drawings` 限于 SDK 适配层、探针和测试夹具。试用版按实际官方工程传递 `_TOOLKIT_IN_DLL_` 和 `TEIGHA_TRIAL`，仅使用 Release。SDK 头文件需先包含 `OdaCommon.h`。开发机用命令行或 Ctrl+F5 运行，避免附加调试器。
 
-## 其他获准的动态开发包
+### 其他获准的动态开发包
 
 使用 [Register-OdaDrawings.ps1](Register-OdaDrawings.ps1) 的通用参数。按对应版本的示例工程核对目录和库，路径相对 `SdkRoot`。普通开发包不传 `-Trial`。调试包需单独登记，禁止把 Release 的文件当作 Debug 使用。
 
@@ -41,7 +54,7 @@ $params = @{
 .\package_tools\zhpkg\Register-OdaDrawings.ps1 @params
 ```
 
-## 验证分层
+### 验证分层
 
 1. `Packaging.OdaRegistration` 使用隔离测试目录和 GoogleTest PE 文件，验证登记、配置隔离、模块缺失和内容变化。
 2. `OdaSdk.LinkAndLoad` 用真实导出符号强制链接，比较加载的数据库 DLL 和登记文件的身份。
