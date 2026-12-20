@@ -16,6 +16,7 @@ TEST(PythonContract, SpatialScriptAndConsole)
     auto root = QFileInfo(CAD_BINDING_PATH).absolutePath().toStdWString() + L"/python";
     std::unique_ptr<Engine, decltype(close)> engine(create(root), close);
     ModelSnapshot snapshot;
+    snapshot.layers.emplace(L"0", LayerInfo{});
     Context host{};
     std::string view;
     host.view = [&](const std::string &name) { view = name; };
@@ -81,5 +82,36 @@ cad.ops.execute("VRIGHT")
     EXPECT_FALSE(run(L"cad.draw.sphere((0,0,float('nan')), 1)").ok);
     EXPECT_FALSE(run(L"cad.ops.execute('SUBTRACT', target=b)").ok);
     EXPECT_EQ(log.size(), 15u);
+
+    const auto replay = run(LR"PY(
+from cad import _recording
+steps = [
+    dict(op="box", points=[[1, 2], [41, 32]], z=3, sizes=[40, 30, 8], layer="0", out=1),
+    dict(op="cylinder", points=[[8, 9]], z=-1, sizes=[3, 15], layer="0", out=2),
+    dict(op="combine", kind="SUBTRACT", target=1, tool=2),
+    dict(op="move", ref=1, delta=[0, 0], dz=20, type="3DSOLID"),
+]
+template = _recording.build(dict(steps=steps))
+assert len(template["parameters"]) == 4
+scope = {"__name__": "template"}
+exec(template["source"], scope)
+scope["draw_recording"](insert_x=20, insert_y=30, length=80)
+)PY");
+    ASSERT_TRUE(replay.ok) << replay.output;
+    ASSERT_EQ(log.size(), 19u);
+    const auto &box = std::get<Box>(std::get<oda::AddSolid>(log[15]).shape);
+    EXPECT_EQ(box.corner.x, 20);
+    EXPECT_EQ(box.corner.z, 3);
+    EXPECT_EQ(box.length, 80);
+    EXPECT_EQ(box.height, 8);
+    const auto &drill = std::get<Cylinder>(std::get<oda::AddSolid>(log[16]).shape);
+    EXPECT_EQ(drill.base.x, 34);
+    EXPECT_EQ(drill.base.y, 37);
+    EXPECT_EQ(drill.radius, 3);
+    EXPECT_EQ(std::get<oda::CombineSolids>(log[17]).target, 16u);
+    EXPECT_EQ(std::get<oda::CombineSolids>(log[17]).tool, 17u);
+    EXPECT_EQ(std::get<oda::MoveEntity>(log[18]).delta.z, 20);
+    EXPECT_FALSE(run(L"_recording.build(dict(steps=steps[1:]))").ok);
+    EXPECT_EQ(log.size(), 19u);
 }
 } // namespace pythonoda::scripts

@@ -75,6 +75,26 @@ protected:
     }
 };
 
+TEST_F(DrawingRecorder, ReplaysSolidOperationsWithLocalReferencesAndElevation)
+{
+    auto &s = window.current()->session;
+    s.startRecording();
+    s.execute("BOX 1,2,3 40 30 8");
+    auto target = *s.selection().begin();
+    s.execute("CYLINDER 8,9,-1 3 15");
+    s.apply({oda::CombineSolids{target, *s.selection().begin(), oda::BooleanKind::Subtract}});
+    s.select({target}, false, false);
+    s.execute("MOVE 0,0,20");
+    DrawingTemplate drawing(window.scripts, s.stopRecording());
+    ASSERT_EQ(drawing.parameters().size(), 4);
+    window.addDrawing();
+    auto *out = window.current();
+    drawing.play(*out);
+    EXPECT_EQ(firstDifference(byCreationOrder(s.model()), byCreationOrder(out->session.model())), "");
+    out->execute("UNDO");
+    EXPECT_TRUE(out->session.model().entities.empty());
+}
+
 TEST_F(DrawingRecorder, ReplaysDimensionsAndTextWithoutChangingPlateParameters)
 {
     auto *page = window.current();

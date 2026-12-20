@@ -53,6 +53,41 @@ QJsonArray describe(const Recording &recording)
                         step["op"] = "layer";
                         step["layer"] = QString::fromStdWString(edit.name);
                     }
+                    else if constexpr (std::is_same_v<T, AddSolid>)
+                    {
+                        if (auto *box = std::get_if<Box>(&edit.shape))
+                        {
+                            create("box", edit.layer, {xy(box->corner), xy(bounds(edit.shape).maximum)});
+                            step["z"] = box->corner.z;
+                            step["sizes"] = QJsonArray{box->length, box->width, box->height};
+                        }
+                        else if (auto *c = std::get_if<Cylinder>(&edit.shape))
+                        {
+                            create("cylinder", edit.layer, {QJsonValue(xy(c->base))});
+                            step["z"] = c->base.z;
+                            step["sizes"] = QJsonArray{c->radius, c->height};
+                        }
+                        else
+                        {
+                            const auto &s = std::get<Sphere>(edit.shape);
+                            create("sphere", edit.layer, {QJsonValue(xy(s.center))});
+                            step["z"] = s.center.z;
+                            step["sizes"] = QJsonArray{s.radius};
+                        }
+                    }
+                    else if constexpr (std::is_same_v<T, ExtrudeProfile>)
+                    {
+                        create("extrude", edit.layer, {});
+                        ref(edit.profile);
+                        step["height"] = edit.height;
+                    }
+                    else if constexpr (std::is_same_v<T, CombineSolids>)
+                    {
+                        step["op"] = "combine";
+                        step["target"] = symbol(edit.target);
+                        step["tool"] = symbol(edit.tool);
+                        step["kind"] = edit.kind == BooleanKind::Unite ? "UNION" : edit.kind == BooleanKind::Subtract ? "SUBTRACT" : "INTERSECT";
+                    }
                     else if constexpr (std::is_same_v<T, AddLine>)
                         create("line", edit.layer, {xy(edit.line.start), xy(edit.line.end)});
                     else if constexpr (std::is_same_v<T, AddCircle>)
@@ -140,6 +175,8 @@ QJsonArray describe(const Recording &recording)
                         ref(edit.handle);
                         step["op"] = "move";
                         step["delta"] = QJsonArray{edit.delta.x, edit.delta.y};
+                        if (edit.delta.z != 0)
+                            step["dz"] = edit.delta.z;
                         if constexpr (std::is_same_v<T, CopyEntity>)
                         {
                             step["op"] = "copy";

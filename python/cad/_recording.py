@@ -1,4 +1,4 @@
-"""把宿主提交的二维编辑转换为可独立阅读的 cad 脚本。预览阶段不访问图纸。"""
+"""把宿主提交的绘图和建模编辑转换为可独立阅读的 cad 脚本。预览阶段不访问图纸。"""
 from collections import Counter, defaultdict
 from math import isfinite
 
@@ -13,7 +13,7 @@ def _number(value, positive=False):
 
 def _parameters(steps, values):
     rows = []
-    points = [p for step in steps if step["op"] in ("line", "circle", "polyline", "arc")
+    points = [p for step in steps if step["op"] in ("line", "circle", "polyline", "arc", "box", "cylinder", "sphere")
               for p in step["points"]]
     # 有主体轮廓时，标注界线与文字不能改变 W、H 的测量范围。
     if not points:
@@ -140,6 +140,25 @@ def _operations(steps, names, transform):
                 vertices = ",\n            ".join(map(point, s["points"]))
                 args = f"[\n            {vertices},\n        ], closed={s['closed']!r}"
             lines.append(f"{name} = cad.draw.{op}({args}, layer={layer!r})")
+        elif op in ("box", "cylinder", "sphere"):
+            at = point(s["points"][0])
+            args = [repr(_number(size, True)) for size in s["sizes"]]
+            # W、H 只改变 XY 布局，球径、孔径和板厚保持原值。
+            if op == "box" and transform:
+                args[0] += " * scale_x"
+                args[1] += " * scale_y"
+            lines.append(f"{name} = cad.draw.{op}((*{at}, {_number(s['z'])!r}), "
+                         f"{', '.join(args)}, layer={layer!r})")
+        elif op == "extrude":
+            lines.append(f"{name} = cad.draw.extrude({target}, {_number(s['height'])!r}, layer={layer!r})")
+        elif op == "combine":
+            # 回放会消耗工具体，不允许据旧图纸的句柄或选集顺序推断参与运算的实体。
+            operands = [names.get(s[role]) for role in ("target", "tool")]
+            if any(not item or item.startswith("target_") for item in operands):
+                raise ValueError("请从创建主体和工具体开始录制布尔运算")
+            if s["kind"] not in ("UNION", "SUBTRACT", "INTERSECT"):
+                raise ValueError("无法识别布尔操作")
+            lines.append(f'cad.ops.execute({s["kind"]!r}, target={operands[0]}, tool={operands[1]})')
         elif op in ("text", "set_text"):
             args = f"{s['text']!r}, height={s['height']!r}, rotation={s['rotation']!r}"
             if op == "text":
@@ -174,6 +193,8 @@ def _operations(steps, names, transform):
         elif op in ("move", "copy"):
             x, y = s["delta"]
             delta = f"({x!r} * scale_x, {y!r} * scale_y)" if transform else repr((x, y))
+            if "dz" in s:
+                delta = f"(*{delta}, {_number(s['dz'])!r})"
             call = f'cad.ops.execute("{op.upper()}", entities=[{target}], delta={delta})'
             lines.append(f"{name} = {call}.entity" if op == "copy" else call)
         elif op == "rotate":
@@ -188,6 +209,8 @@ def _operations(steps, names, transform):
             lines.append(f"{target}.delete()")
         else:
             raise ValueError(f"无法安全转换操作 {op}，已停止导出")
+    if any(s["op"] in ("box", "cylinder", "sphere", "extrude") for s in steps):
+        lines.append('cad.ops.execute("VISO")')
     return lines
 
 
