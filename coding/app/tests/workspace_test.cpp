@@ -575,6 +575,131 @@ TEST(Workspace, DraftingToolsAcceptMouseAndKeyboardWithoutPartialWrites)
     EXPECT_EQ(firstDifference(before, s.model()), "");
 }
 
+TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1550, 930);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    auto action = [&](QString name)
+    {
+        auto *act = window.findChild<QAction *>("action." + name);
+        ASSERT_TRUE(act && act->isEnabled());
+        act->trigger();
+    };
+    auto click = [&](Point3d point)
+    { QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, (page->view.project(point) / page->devicePixelRatioF()).toPoint()); };
+    page->execute("RECTANG 0,0 120,60");
+    page->execute("CIRCLE 15,15 6");
+    page->execute("ZOOM_EXTENTS");
+    click({21, 15});
+    ASSERT_EQ(s.selection().size(), 1u);
+
+    page->execute("BLOCK 安装孔 15,15");
+    QTimer::singleShot(0,
+                       [&]
+                       {
+                           auto *d = window.findChild<QDialog *>("blockManager");
+                           ASSERT_TRUE(d);
+                           EXPECT_TRUE(d->grab().save("block-manager.png"));
+                           d->accept();
+                       });
+    action("blocks");
+    ASSERT_EQ(page->tool(), Canvas::Tool::Insert);
+    page->execute("105,15");
+    auto ref = s.model().entities.rbegin()->first;
+    page->execute("INSERT 安装孔 105,45");
+    page->execute("INSERT 安装孔 15,45");
+    action("dimdiameter");
+    page->execute("28,28");
+    action("dimlinear");
+    page->execute("0,0");
+    page->execute("120,0");
+    page->execute("60,-12");
+    action("dimvertical");
+    page->execute("120,0");
+    page->execute("120,60");
+    page->execute("134,30");
+    QTimer::singleShot(0,
+                       [&]
+                       {
+                           auto *d = window.findChild<QDialog *>("textForm");
+                           ASSERT_TRUE(d);
+                           d->findChild<QLineEdit *>("textContent")->setText("安装板  W120 × H60");
+                           d->accept();
+                       });
+    action("text");
+    page->execute("37,29");
+    page->execute("ZOOM_EXTENTS");
+    EXPECT_EQ(s.model().blocks.at(L"安装孔").references, 3);
+    ASSERT_EQ(s.model().entities.size(), 9u);
+    click({111, 15});
+    EXPECT_EQ(s.selection().count(ref), 1u);
+    QTest::keyClick(page, Qt::Key_Escape);
+    QApplication::processEvents();
+    EXPECT_TRUE(window.grab().save("engineering-drawing.png"));
+    QTemporaryDir dir;
+    auto path = dir.filePath("标注图.dwg").toStdWString();
+    s.saveCopy(path);
+    auto doc = oda::Drawing::open(runtime, path);
+    EXPECT_EQ(firstDifference(s.model(), doc->snapshot()), "");
+}
+
+TEST(Workspace, DraftingPickExtendFilletAndArray)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    auto click = [&](Point3d point)
+    { QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, (page->view.project(point) / page->devicePixelRatioF()).toPoint()); };
+    page->execute("LINE 0,0 35,0");
+    page->execute("LINE 50,-5 50,25");
+    page->execute("ZOOM_EXTENTS");
+    click({50, 15});
+    page->execute("EXTEND");
+    click({32, 0});
+    EXPECT_NEAR(std::get<Line>(s.model().entities.begin()->second.geometry).end.x, 50, 1e-8);
+    auto before = s.model();
+    page->execute("FILLET");
+    page->execute("5");
+    click({40, 0});
+    QTest::keyClick(page, Qt::Key_Escape);
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+    page->execute("FILLET");
+    page->execute("5");
+    click({40, 0});
+    click({50, 13});
+    EXPECT_EQ(s.model().entities.size(), 3u);
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+    click({20, 0});
+    page->execute("MIRROR");
+    page->execute("0,1");
+    page->execute("1,1");
+    EXPECT_EQ(s.model().entities.size(), 3u);
+    QTimer::singleShot(0,
+                       [&]
+                       {
+                           auto *d = window.findChild<QDialog *>("arrayForm");
+                           ASSERT_TRUE(d);
+                           d->accept();
+                       });
+    page->execute("ARRAY");
+    EXPECT_EQ(s.model().entities.size(), 8u);
+    page->execute("UNDO");
+    EXPECT_EQ(s.model().entities.size(), 3u);
+}
+
 TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
 {
     oda::Runtime runtime;

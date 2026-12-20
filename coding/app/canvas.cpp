@@ -6,6 +6,7 @@
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
+#include <pythonoda/commands/drafting.h>
 
 namespace pythonoda
 {
@@ -32,10 +33,16 @@ void Canvas::activate(Tool tool)
 {
     cancelPreview();
     const auto &selection = session.selection();
-    if ((tool == Tool::Copy || tool == Tool::Rotate || tool == Tool::Trim) && selection.empty())
+    if ((tool == Tool::Copy || tool == Tool::Rotate || tool == Tool::Trim || tool == Tool::Mirror || tool == Tool::Extend || tool == Tool::Block ||
+         tool == Tool::Polar) &&
+        selection.empty())
         throw std::invalid_argument(tool == Tool::Trim ? "请先选择修剪边界" : "请先选择要编辑的对象");
     if (tool == Tool::Offset && selection.size() != 1)
         throw std::invalid_argument("请先选择一条要偏移的曲线");
+    if ((tool == Tool::DimRadius || tool == Tool::DimDiameter) &&
+        (selection.size() != 1 || !std::holds_alternative<Circle>(session.model().entities.at(*selection.begin()).geometry) ||
+         !session.model().entities.at(*selection.begin()).planar()))
+        throw std::invalid_argument("请先选择一个平面圆");
     tool_ = tool;
     if (toolChanged)
         toolChanged();
@@ -78,6 +85,36 @@ void Canvas::prompt()
     case Tool::Offset:
         note(offset_ ? "点选偏移方向一侧" : "输入正的偏移距离后按 Enter");
         break;
+    case Tool::Mirror:
+        note(first ? "指定镜像轴第一点，保留原件" : "指定镜像轴第二点");
+        break;
+    case Tool::Extend:
+        note("已选择边界，点击待延伸直线靠近目标的一端");
+        break;
+    case Tool::Fillet:
+        note(!filletRadius_ ? "输入圆角半径，0 表示尖角" : first ? "点击第一条直线要保留的一侧" : "点击第二条直线要保留的一侧");
+        break;
+    case Tool::DimHorizontal:
+    case Tool::DimVertical:
+    case Tool::DimAligned:
+        note(first ? "指定第一条尺寸界线原点" : points_.size() == 1 ? "指定第二条尺寸界线原点" : "指定尺寸线位置");
+        break;
+    case Tool::DimRadius:
+    case Tool::DimDiameter:
+        note("指定圆尺寸的方向和引线长度");
+        break;
+    case Tool::Text:
+        note("指定单行文字插入点");
+        break;
+    case Tool::Block:
+        note("指定块基点，保留源对象");
+        break;
+    case Tool::Insert:
+        note("指定块参照插入点");
+        break;
+    case Tool::Polar:
+        note("指定环形阵列中心");
+        break;
     case Tool::Trim:
         note("点选需要剪掉的区段，红色移除、绿色保留，避开交点");
         break;
@@ -105,6 +142,8 @@ void Canvas::cancelPreview()
     clearCurvePreview();
     points_.clear();
     offset_.reset();
+    filletFirst_.reset();
+    filletRadius_.reset();
     preview_.reset();
     hit_.reset();
     box_.reset();
@@ -137,7 +176,8 @@ Point3d Canvas::pickPoint(QPointF pixel)
     const auto ratio = devicePixelRatioF();
     const auto pos = view.onPlane(pixel * ratio);
     // 侧点和修剪点表达用户点击的区域，吸到边界上反而丢失方向。
-    if (!drawingTool() || tool_ == Tool::Offset || tool_ == Tool::Trim || pan_)
+    if (!drawingTool() || tool_ == Tool::Offset || tool_ == Tool::Trim || tool_ == Tool::Extend || tool_ == Tool::Fillet ||
+        tool_ == Tool::DimRadius || tool_ == Tool::DimDiameter || pan_)
         return pos;
     std::optional<Point3d> base;
     if (!points_.empty())
@@ -163,7 +203,8 @@ Point3d Canvas::pickPoint(QPointF pixel)
         if (hit_)
             return hit_->point;
     }
-    if (ortho_ && base && tool_ != Tool::Rectangle && tool_ != Tool::Arc)
+    if (ortho_ && base && tool_ != Tool::Rectangle && tool_ != Tool::Arc && tool_ != Tool::DimHorizontal && tool_ != Tool::DimVertical &&
+        tool_ != Tool::DimAligned)
         return orthogonal(*base, pos);
     return pos;
 }
@@ -192,6 +233,27 @@ void Canvas::clearCurvePreview()
 void Canvas::updateCurvePreview()
 {
     clearCurvePreview();
+    if (preview_ && !pan_ && (tool_ == Tool::Extend || (tool_ == Tool::Fillet && filletFirst_)))
+    {
+        try
+        {
+            for (const auto &op : lineEdits(*preview_))
+            {
+                EntityInfo item;
+                if (auto *v = std::get_if<oda::SetGeometry>(&op))
+                    item.geometry = std::get<Line>(v->geometry);
+                else if (auto *arc = std::get_if<oda::AddArc>(&op))
+                    item.geometry = arc->arc;
+                resultPreview_.push_back(std::move(item));
+            }
+        }
+        catch (const std::exception &)
+        {
+            clearCurvePreview();
+        }
+        update();
+        return;
+    }
     if (!previewCurve || !preview_ || pan_ || (tool_ != Tool::Offset && tool_ != Tool::Trim))
         return;
     try
@@ -234,6 +296,55 @@ oda::Edit Canvas::curveAt(Point3d point)
     return oda::TrimEntity{*target, {boundaries.begin(), boundaries.end()}, point};
 }
 
+Handle Canvas::pickLine(Point3d point, bool skipBoundaries)
+{
+    const auto p = view.project(point);
+    const auto r = QPointF(4, 4) * devicePixelRatioF();
+    std::optional<Handle> target;
+    for (auto id : view.select((p - r).toPoint(), (p + r).toPoint(), true))
+    {
+        if ((skipBoundaries && session.selection().count(id)) || !session.model().visible(id) ||
+            !std::holds_alternative<Line>(session.model().entities.at(id).geometry))
+            continue;
+        if (target && *target != id)
+            throw std::invalid_argument("附近有多条直线，请放大或远离交点再试");
+        target = id;
+    }
+    if (!target)
+        throw std::invalid_argument("请点选目标直线");
+    return *target;
+}
+
+std::vector<oda::Edit> Canvas::lineEdits(Point3d point)
+{
+    auto &ids = session.selection();
+    if (tool_ == Tool::Extend)
+        return drafting::extend(session.model(), pickLine(point, true), {ids.begin(), ids.end()}, point);
+    return drafting::fillet(session.model(), filletFirst_.value(), points_.at(0), pickLine(point, false), point, filletRadius_.value());
+}
+
+Dimension Canvas::dimensionAt(Point3d point) const
+{
+    if (tool_ == Tool::DimRadius || tool_ == Tool::DimDiameter)
+    {
+        if (session.selection().size() != 1)
+            throw std::invalid_argument("请重新选择一个圆");
+        const auto &circle = std::get<Circle>(session.model().entities.at(*session.selection().begin()).geometry);
+        const auto c = circle.center;
+        const auto x = point.x - c.x, y = point.y - c.y, d = std::hypot(x, y);
+        if (d <= distanceTolerance)
+            throw std::invalid_argument("指定圆心以外的位置");
+        return {tool_ == Tool::DimRadius ? DimensionKind::Radius : DimensionKind::Diameter,
+                c,
+                {c.x + x / d * circle.radius, c.y + y / d * circle.radius},
+                {},
+                0,
+                std::max(0.0, d - circle.radius)};
+    }
+    return {tool_ == Tool::DimAligned ? DimensionKind::Aligned : DimensionKind::Linear, points_.at(0), points_.at(1), point,
+            tool_ == Tool::DimVertical ? pi / 2 : 0};
+}
+
 void Canvas::acceptPoint(Point3d point, std::optional<double> value)
 {
     const auto &ids = session.selection();
@@ -242,13 +353,45 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
         finishPolyline(true);
         return;
     }
-    if (tool_ == Tool::Trim || tool_ == Tool::Offset)
+    if (tool_ == Tool::Text)
+    {
+        label_.position = point;
+        session.apply({oda::AddText{label_, session.layer()}});
+    }
+    else if (tool_ == Tool::Block)
+        session.apply({oda::DefineBlock{insert_.name, point, {ids.begin(), ids.end()}}});
+    else if (tool_ == Tool::Insert)
+    {
+        insert_.position = point;
+        insert_.layer = session.layer();
+        session.apply({insert_});
+    }
+    else if (tool_ == Tool::Polar)
+        session.apply(drafting::polar({ids.begin(), ids.end()}, point, polarCount_, polarDegrees_));
+    else if (tool_ == Tool::DimRadius || tool_ == Tool::DimDiameter)
+        session.apply({oda::AddDimension{dimensionAt(point), session.layer()}});
+    else if (tool_ == Tool::Extend || tool_ == Tool::Fillet)
+    {
+        if (tool_ == Tool::Fillet && !filletFirst_)
+        {
+            if (!filletRadius_)
+                throw std::invalid_argument("请先输入半径");
+            filletFirst_ = pickLine(point, false);
+            points_.push_back(point);
+            prompt();
+            update();
+            return;
+        }
+        session.apply(lineEdits(point));
+    }
+    else if (tool_ == Tool::Trim || tool_ == Tool::Offset)
     {
         clearCurvePreview();
         update();
         session.apply({curveAt(point)});
     }
-    else if (points_.empty() || tool_ == Tool::Polyline || (tool_ == Tool::Arc && points_.size() == 1))
+    else if (points_.empty() || tool_ == Tool::Polyline ||
+             ((tool_ == Tool::Arc || tool_ == Tool::DimHorizontal || tool_ == Tool::DimVertical || tool_ == Tool::DimAligned) && points_.size() == 1))
     {
         if (!points_.empty())
             validatePlanar(Line{points_.back(), point});
@@ -276,6 +419,14 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
             break;
         case Tool::Rectangle:
             session.apply({oda::AddPolyline{rectangle(base, point), session.layer()}});
+            break;
+        case Tool::DimHorizontal:
+        case Tool::DimVertical:
+        case Tool::DimAligned:
+            session.apply({oda::AddDimension{dimensionAt(point), session.layer()}});
+            break;
+        case Tool::Mirror:
+            session.apply(drafting::mirror({ids.begin(), ids.end()}, base, point));
             break;
         case Tool::Copy:
         case Tool::Rotate:
@@ -328,10 +479,28 @@ void Canvas::execute(const QString &command)
 {
     const auto text = command.trimmed();
     const auto token = text.toUpper();
-    static const std::pair<const char *, Tool> tools[] = {{"LINE", Tool::Line},           {"CIRCLE", Tool::Circle},  {"PLINE", Tool::Polyline},
-                                                          {"POLYLINE", Tool::Polyline},   {"RECT", Tool::Rectangle}, {"RECTANG", Tool::Rectangle},
-                                                          {"RECTANGLE", Tool::Rectangle}, {"ARC", Tool::Arc},        {"COPY", Tool::Copy},
-                                                          {"ROTATE", Tool::Rotate},       {"OFFSET", Tool::Offset},  {"TRIM", Tool::Trim}};
+    if (draftingDialog(token))
+        return;
+    static const std::pair<const char *, Tool> tools[] = {{"MIRROR", Tool::Mirror},
+                                                          {"EXTEND", Tool::Extend},
+                                                          {"FILLET", Tool::Fillet},
+                                                          {"DIMLINEAR", Tool::DimHorizontal},
+                                                          {"DIMVERTICAL", Tool::DimVertical},
+                                                          {"DIMALIGNED", Tool::DimAligned},
+                                                          {"DIMRADIUS", Tool::DimRadius},
+                                                          {"DIMDIAMETER", Tool::DimDiameter},
+                                                          {"LINE", Tool::Line},
+                                                          {"CIRCLE", Tool::Circle},
+                                                          {"PLINE", Tool::Polyline},
+                                                          {"POLYLINE", Tool::Polyline},
+                                                          {"RECT", Tool::Rectangle},
+                                                          {"RECTANG", Tool::Rectangle},
+                                                          {"RECTANGLE", Tool::Rectangle},
+                                                          {"ARC", Tool::Arc},
+                                                          {"COPY", Tool::Copy},
+                                                          {"ROTATE", Tool::Rotate},
+                                                          {"OFFSET", Tool::Offset},
+                                                          {"TRIM", Tool::Trim}};
     for (auto [name, tool] : tools)
         if (token == name)
         {
@@ -356,7 +525,17 @@ void Canvas::execute(const QString &command)
     // 精确键入的坐标不经过正交和捕捉，鼠标与键盘共用提交逻辑。
     if (drawingTool() && !text.isEmpty() && (text.at(0).isDigit() || QString("+-.,").contains(text.at(0))))
     {
-        if (tool_ == Tool::Offset && !text.contains(','))
+        if (tool_ == Tool::Fillet && !text.contains(','))
+        {
+            double r = input::number(text);
+            if (r < 0)
+                throw std::invalid_argument("半径不能为负");
+            filletRadius_ = r;
+            clearCurvePreview();
+            prompt();
+            update();
+        }
+        else if (tool_ == Tool::Offset && !text.contains(','))
         {
             const auto distance = input::number(text);
             if (distance <= distanceTolerance)
@@ -434,6 +613,33 @@ void Canvas::paintEvent(QPaintEvent *)
                 vertices << vertices.first();
             p.drawPolyline(vertices);
         };
+        auto grip = [&](Point3d point) { p.drawRect(QRectF(project(point) - QPointF(4, 4), QSizeF(8, 8))); };
+        auto drawDim = [&](const Dimension &dim, bool value)
+        {
+            const auto a = dim.first, b = dim.second;
+            const auto angle = dim.kind == DimensionKind::Aligned ? std::atan2(b.y - a.y, b.x - a.x) : dim.rotation;
+            const auto co = std::cos(angle), si = std::sin(angle);
+            auto projectToDim = [&](Point3d q)
+            {
+                const auto t = (q.x - dim.location.x) * co + (q.y - dim.location.y) * si;
+                return Point3d{dim.location.x + t * co, dim.location.y + t * si};
+            };
+            auto left = a, right = b;
+            if (dim.kind == DimensionKind::Linear || dim.kind == DimensionKind::Aligned)
+            {
+                left = projectToDim(a);
+                right = projectToDim(b);
+                p.drawLine(project(a), project(left));
+                p.drawLine(project(b), project(right));
+            }
+            else if (dim.kind == DimensionKind::Diameter)
+                left = {2 * a.x - b.x, 2 * a.y - b.y};
+            p.drawLine(project(left), project(right));
+            grip(left);
+            grip(right);
+            if (value)
+                p.drawText((project(left) + project(right)) / 2 + QPointF(5, -6), QString::number(dim.measurement(), 'g', 8));
+        };
         auto drawEntity = [&](const EntityInfo &entity)
         {
             const auto &geometry = entity.geometry;
@@ -443,6 +649,12 @@ void Canvas::paintEvent(QPaintEvent *)
                 ring(circle->center, circle->radius);
             else if (entity.planar())
             {
+                if (auto *d = std::get_if<Dimension>(&geometry))
+                    drawDim(*d, false);
+                if (auto *t = std::get_if<TextLabel>(&geometry))
+                    grip(t->position);
+                if (auto *b = std::get_if<BlockInstance>(&geometry))
+                    grip(b->position);
                 if (auto *arc = std::get_if<Arc>(&geometry))
                     drawArc(*arc);
                 if (auto *path = std::get_if<Polyline>(&geometry))
@@ -456,6 +668,26 @@ void Canvas::paintEvent(QPaintEvent *)
         };
         p.setPen(QPen(QColor("#48d8f2"), 2));
         drawSelection();
+        if (filletFirst_ && session.model().visible(*filletFirst_))
+            drawEntity(session.model().entities.at(*filletFirst_));
+        if (preview_ && (tool_ == Tool::Text || tool_ == Tool::Insert || tool_ == Tool::Block || tool_ == Tool::Polar))
+        {
+            grip(*preview_);
+            if (tool_ == Tool::Text || tool_ == Tool::Insert)
+                p.drawText(project(*preview_) + QPointF(7, -6), QString::fromStdWString(tool_ == Tool::Text ? label_.content : insert_.name));
+        }
+        if (preview_ && (tool_ == Tool::DimRadius || tool_ == Tool::DimDiameter))
+        {
+            try
+            {
+                auto d = dimensionAt(*preview_);
+                drawDim(d, true);
+                p.drawLine(project(d.second), project(*preview_));
+            }
+            catch (const std::invalid_argument &)
+            {
+            }
+        }
         if (trimTarget_)
         {
             // 红色底线中没有被绿色保留段覆盖的部分，就是将要删除的区段。
@@ -468,7 +700,7 @@ void Canvas::paintEvent(QPaintEvent *)
             for (const auto &entity : resultPreview_)
                 drawEntity(entity);
         }
-        if (!points_.empty())
+        if (!points_.empty() && tool_ != Tool::Fillet)
         {
             p.setPen(QPen(QColor("#60d8ed"), 1.3, Qt::DashLine));
             const auto base = points_.back();
@@ -476,6 +708,8 @@ void Canvas::paintEvent(QPaintEvent *)
             const auto dx = end.x - base.x, dy = end.y - base.y;
             if (tool_ == Tool::Rectangle)
                 stroke({base, {end.x, base.y}, end, {base.x, end.y}}, true);
+            else if ((tool_ == Tool::DimHorizontal || tool_ == Tool::DimVertical || tool_ == Tool::DimAligned) && points_.size() == 2)
+                drawDim(dimensionAt(end), true);
             else if (tool_ == Tool::Arc && points_.size() == 2)
             {
                 try
@@ -493,7 +727,7 @@ void Canvas::paintEvent(QPaintEvent *)
                 p.drawLine(project(base), project(end));
                 if (tool_ == Tool::Circle)
                     ring(base, std::hypot(dx, dy));
-                else if (preview_ && (tool_ == Tool::Copy || tool_ == Tool::Rotate))
+                else if (preview_ && (tool_ == Tool::Copy || tool_ == Tool::Rotate || tool_ == Tool::Mirror))
                 {
                     p.save();
                     if (tool_ == Tool::Copy)
@@ -502,6 +736,11 @@ void Canvas::paintEvent(QPaintEvent *)
                     {
                         p.translate(project(base));
                         p.rotate(-std::atan2(dy, dx) * 180 / pi);
+                        if (tool_ == Tool::Mirror)
+                        {
+                            p.scale(1, -1);
+                            p.rotate(std::atan2(dy, dx) * 180 / pi);
+                        }
                         p.translate(-project(base));
                     }
                     drawSelection();
@@ -591,7 +830,7 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
         }
         const auto pos = pickPoint(e->localPos());
         preview_ = pos;
-        if ((tool_ == Tool::Trim || offset_) && !pan_ && !previewTimer_.isActive())
+        if ((tool_ == Tool::Trim || tool_ == Tool::Extend || filletFirst_ || offset_) && !pan_ && !previewTimer_.isActive())
             previewTimer_.start();
         if (coordinates)
         {

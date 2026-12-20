@@ -229,6 +229,31 @@ void Workspace::sync()
     entry("类型", displayName(item.type));
     entry("句柄", QString::fromStdString(formatHandle(id)));
     entry("图层", displayName(item.layer));
+    if (const auto *t = std::get_if<TextLabel>(&item.geometry))
+    {
+        entry("文字", displayName(t->content));
+        entry("插入点", formatPoint(t->position));
+        entry("字高", QString::number(t->height, 'g', 10));
+        entry("旋转角", QString::number(t->rotation * 180 / pi, 'g', 10) + "°");
+    }
+    if (const auto *d = std::get_if<Dimension>(&item.geometry))
+    {
+        entry("标注", d->kind == DimensionKind::Aligned  ? "对齐"
+                      : d->kind == DimensionKind::Linear ? "线性"
+                      : d->kind == DimensionKind::Radius ? "半径"
+                                                         : "直径");
+        if (item.planar())
+            entry("几何尺寸", QString::number(d->measurement(), 'g', 10));
+        entry("第一点", formatPoint(d->first));
+        entry("第二点", formatPoint(d->second));
+    }
+    if (const auto *b = std::get_if<BlockInstance>(&item.geometry))
+    {
+        entry("块名", displayName(b->name));
+        entry("插入点", formatPoint(b->position));
+        entry("比例 X / Y", QString("%1 / %2").arg(b->scale.x).arg(b->scale.y));
+        entry("旋转角", QString::number(b->rotation * 180 / pi, 'g', 10) + "°");
+    }
     if (const auto *line = std::get_if<Line>(&item.geometry))
     {
         entry("起点", formatPoint(line->start), editPoint("STARTPOINT", line->start));

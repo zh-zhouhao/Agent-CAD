@@ -25,7 +25,19 @@ public:
         Copy,
         Rotate,
         Offset,
-        Trim
+        Trim,
+        Mirror,
+        Extend,
+        Fillet,
+        DimHorizontal,
+        DimVertical,
+        DimAligned,
+        DimRadius,
+        DimDiameter,
+        Text,
+        Block,
+        Insert,
+        Polar
     };
     explicit Canvas(std::unique_ptr<oda::Drawing> drawing, QString name, bool recovered = false);
     std::unique_ptr<RecoverySlot> recovery;
@@ -89,6 +101,17 @@ protected:
     void keyPressEvent(QKeyEvent *) override;
 
 private:
+    bool draftingDialog(const QString &token);
+    void blockManager();
+    Handle pickLine(Point3d point, bool skipBoundaries);
+    std::vector<oda::Edit> lineEdits(Point3d point);
+    Dimension dimensionAt(Point3d point) const;
+    std::optional<Handle> filletFirst_;
+    std::optional<double> filletRadius_;
+    TextLabel label_;
+    oda::InsertBlock insert_;
+    int polarCount_ = 0;
+    double polarDegrees_ = 360;
     void report(const std::exception &e);
     Point3d pickPoint(QPointF pixel);
     void acceptPoint(Point3d point, std::optional<double> value = {});

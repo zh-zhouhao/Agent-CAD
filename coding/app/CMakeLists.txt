@@ -3,7 +3,7 @@ find_package(Qt5Widgets CONFIG REQUIRED)
 find_package(qtadvanceddocking-qt5 CONFIG REQUIRED)
 set(VCPKG_APPLOCAL_DEPS OFF)
 add_library(cad_workspace STATIC
-    workspace.h workspace.cpp workspace_actions.cpp workspace_files.cpp workspace_docks.cpp workspace_panels.cpp
+    drafting_dialogs.cpp workspace.h workspace.cpp workspace_actions.cpp workspace_files.cpp workspace_docks.cpp workspace_panels.cpp
     ui/icons.h ui/icons.cpp ui/theme.h ui/theme.cpp
     ui/drafting_guides.h ui/drafting_guides.cpp
     snap_index.cpp snap_index.h recovery.cpp recovery.h

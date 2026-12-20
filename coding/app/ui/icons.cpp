@@ -93,6 +93,53 @@ void drawGlyph(QPainter &p, Glyph glyph, bool active)
         fill("#558ec2", {{4, 3}, {20, 12}, {13, 13}, {17, 20}, {14, 22}, {10, 15}, {5, 20}});
         path({{4, 3}, {20, 12}, {13, 13}, {17, 20}, {14, 22}, {10, 15}, {5, 20}, {4, 3}});
         break;
+    case Glyph::Dimension:
+        line(3, 5, 3, 20);
+        line(21, 5, 21, 20);
+        pen(blue);
+        line(3, 11, 21, 11);
+        path({{7, 8}, {3, 11}, {7, 14}});
+        path({{17, 8}, {21, 11}, {17, 14}});
+        break;
+    case Glyph::Text:
+        path({{4, 8}, {4, 4}, {20, 4}, {20, 8}});
+        line(12, 4, 12, 20);
+        pen(blue);
+        line(8, 20, 16, 20);
+        break;
+    case Glyph::Block:
+        path({{3, 7}, {12, 2}, {21, 7}, {21, 17}, {12, 22}, {3, 17}, {3, 7}, {12, 12}, {21, 7}});
+        pen(blue);
+        line(12, 12, 12, 22);
+        break;
+    case Glyph::Array:
+        for (int x : {3, 10, 17})
+            for (int y : {3, 10, 17})
+            {
+                pen(x == 3 && y == 17 ? amber : blue);
+                box(x, y, 4, 4);
+            }
+        break;
+    case Glyph::Mirror:
+        path({{3, 18}, {9, 6}, {9, 18}, {3, 18}});
+        pen(blue);
+        path({{21, 18}, {15, 6}, {15, 18}, {21, 18}});
+        pen(amber);
+        line(12, 2, 12, 22);
+        break;
+    case Glyph::Extend:
+        line(20, 3, 20, 21);
+        line(3, 12, 9, 12);
+        pen(green);
+        line(10, 12, 20, 12);
+        path({{15, 8}, {19, 12}, {15, 16}});
+        break;
+    case Glyph::Fillet:
+        line(4, 21, 4, 13);
+        line(13, 4, 21, 4);
+        pen(green);
+        p.drawArc(QRectF(4, 4, 18, 18), 90 * 16, 90 * 16);
+        break;
     case Glyph::Line:
         line(5, 19, 19, 5);
         pen(blue);

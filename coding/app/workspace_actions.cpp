@@ -147,6 +147,27 @@ void Workspace::buildActions()
     tool(edit, "rotate", Glyph::Rotate, "旋转", Canvas::Tool::Rotate);
     tool(edit, "offset", Glyph::Offset, "偏移", Canvas::Tool::Offset);
     tool(edit, "trim", Glyph::Trim, "修剪", Canvas::Tool::Trim);
+    auto dialogAction = [&](QMenu *menu, const char *id, Glyph glyph, const QString &label, const char *token)
+    { action(menu, id, glyph, label, {}, [this, token] { command(token); }); };
+    tool(edit, "mirror", Glyph::Mirror, "镜像", Canvas::Tool::Mirror);
+    dialogAction(edit, "array", Glyph::Array, "矩形阵列…", "ARRAY");
+    dialogAction(edit, "polar", Glyph::Array, "环形阵列…", "ARRAYPOLAR");
+    tool(edit, "extend", Glyph::Extend, "延伸", Canvas::Tool::Extend);
+    tool(edit, "fillet", Glyph::Fillet, "圆角", Canvas::Tool::Fillet);
+    auto *dim = menuBar()->addMenu("标注(&A)");
+    tool(dim, "dimlinear", Glyph::Dimension, "水平尺寸", Canvas::Tool::DimHorizontal);
+    tool(dim, "dimvertical", Glyph::Dimension, "垂直尺寸", Canvas::Tool::DimVertical);
+    tool(dim, "dimaligned", Glyph::Dimension, "对齐尺寸", Canvas::Tool::DimAligned);
+    dim->addSeparator();
+    tool(dim, "dimradius", Glyph::Circle, "半径（先选圆）", Canvas::Tool::DimRadius);
+    tool(dim, "dimdiameter", Glyph::Circle, "直径（先选圆）", Canvas::Tool::DimDiameter);
+    dim->addSeparator();
+    dialogAction(dim, "text", Glyph::Text, "单行文字…", "TEXT");
+    dialogAction(dim, "textedit", Glyph::Edit, "编辑文字…", "TEXTEDIT");
+    draw->addAction(actions_->get("text"));
+    auto *blocks = menuBar()->addMenu("块(&B)");
+    dialogAction(blocks, "block", Glyph::Add, "从选集创建块…", "BLOCK");
+    dialogAction(blocks, "blocks", Glyph::Block, "管理与插入块…", "BLOCKS");
     action(edit, "move", Glyph::Move, "移动", {},
            [this]
            {
@@ -229,6 +250,10 @@ void Workspace::buildActions()
                    "PLINE 逐点绘制，Enter 完成，C 闭合，U 撤回一点。ARC 依次指定起点、经过点、终点。RECTANG 指定两个对角点。\n"
                    "先选择对象，再 COPY 10,0 或 ROTATE 0,0 90。OFFSET 输入距离再点选一侧。\n"
                    "先选择一条或多条边界，TRIM 点选要剪掉的区段。\n"
+                   "标注  DIMLINEAR 水平、DIMVERTICAL 垂直、DIMALIGNED 对齐。先选圆再 DIMRADIUS 或 DIMDIAMETER。\n"
+                   "TEXT 0,0 3 0 零件A    单行文字，TEXTEDIT 编辑。BLOCK 创建块，BLOCKS 管理与插入。\n"
+                   "选对象后 MIRROR 指定轴线。ARRAY 2 3 40 20 矩形阵列，ARRAYPOLAR 0,0 6 环形阵列。\n"
+                   "EXTEND 先选边界再点直线端。FILLET 输入半径再点两条直线的保留侧。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
                    "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\nThis application incorporates Open "
@@ -253,6 +278,22 @@ void Workspace::buildActions()
     group({"undo", "redo"});
     group({"select", "line", "pline", "circle", "arc", "rect"});
     group({"move", "duplicate", "rotate", "offset", "trim", "erase"});
+    // 工程工具在宽屏上提供一键展开入口，窄屏仍可通过对应菜单访问。
+    auto *more = bar->addAction(icon(Glyph::Dimension), "制图");
+    more->setObjectName("draftingMenu");
+    auto *menu = new QMenu(bar);
+    for (const auto *id :
+         std::initializer_list<const char *>{"dimlinear", "dimvertical", "dimaligned", "dimradius", "dimdiameter", "text", "textedit", nullptr,
+                                             "block", "blocks", nullptr, "mirror", "array", "polar", "extend", "fillet"})
+    {
+        if (id)
+            menu->addAction(actions_->get(id));
+        else
+            menu->addSeparator();
+    }
+    more->setMenu(menu);
+    if (auto *button = qobject_cast<QToolButton *>(bar->widgetForAction(more)))
+        button->setPopupMode(QToolButton::InstantPopup);
     group({"extents"});
     group({"pythonConsole", "run", "recorder", "plugins"});
 
@@ -303,6 +344,7 @@ void Workspace::updateToolDensity()
 {
     // 直接收紧整组按钮，避免窄屏下“保存副本”等文字被截断、图层标签与下拉框分离。
     const bool compact = width() < 1280;
+    toolsBar_->findChild<QAction *>("draftingMenu")->setVisible(!compact);
     const auto style = compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon;
     if (toolsBar_->toolButtonStyle() == style && !toolsBar_->styleSheet().isEmpty())
         return;
@@ -319,16 +361,23 @@ void Workspace::syncActions()
     const bool selected = page && !page->session.selection().empty();
     for (const auto *id : {"save", "saveAs", "copy", "close", "select", "line", "circle", "pline", "rect", "arc", "extents", "run"})
         actions_->get(id)->setEnabled(page != nullptr);
-    for (auto id : {"move", "duplicate", "rotate", "trim"})
+    for (auto id : {"dimlinear", "dimvertical", "dimaligned", "text", "blocks", "fillet"})
+        actions_->get(id)->setEnabled(page != nullptr);
+    const auto *item =
+        selected && page->session.selection().size() == 1 ? &page->session.model().entities.at(*page->session.selection().begin()) : nullptr;
+    for (auto id : {"dimradius", "dimdiameter"})
+        actions_->get(id)->setEnabled(item && item->planar() && std::holds_alternative<Circle>(item->geometry));
+    actions_->get("textedit")->setEnabled(item && item->planar() && std::holds_alternative<TextLabel>(item->geometry));
+    for (auto id : {"move", "duplicate", "rotate", "trim", "mirror", "array", "polar", "extend", "block"})
         actions_->get(id)->setEnabled(selected);
     actions_->get("offset")->setEnabled(selected && page->session.selection().size() == 1);
     actions_->get("erase")->setEnabled(selected);
     actions_->get("undo")->setEnabled(page && page->session.canUndo());
     actions_->get("redo")->setEnabled(page && page->session.canRedo());
     const auto mode = page ? page->tool() : Canvas::Tool::Select;
-    for (auto *item : toolsBar_->actions())
-        if (item->property("toolMode").isValid() && item->property("toolMode").toInt() == int(mode))
-            item->setChecked(true);
+    for (auto *tool : findChildren<QAction *>())
+        if (tool->property("toolMode").isValid() && tool->property("toolMode").toInt() == int(mode))
+            tool->setChecked(true);
     currentLayer_->setEnabled(page != nullptr);
     addLayer_->setEnabled(page != nullptr);
 }
