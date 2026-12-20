@@ -1,0 +1,69 @@
+#include <cmath>
+#include <pythonoda/core/model_snapshot.h>
+
+namespace pythonoda
+{
+namespace
+{
+bool near(double a, double b)
+{
+    return std::abs(a - b) <= distanceTolerance;
+}
+
+template <class T> bool sameCoordinates(const T &a, const T &b)
+{
+    return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
+}
+
+bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
+{
+    if (a.geometry.index() != b.geometry.index() || !near(a.thickness, b.thickness))
+        return false;
+    if (const auto *line = std::get_if<Line>(&a.geometry))
+    {
+        const auto &other = std::get<Line>(b.geometry);
+        return sameCoordinates(line->start, other.start) && sameCoordinates(line->end, other.end) && sameCoordinates(line->normal, other.normal);
+    }
+    if (const auto *circle = std::get_if<Circle>(&a.geometry))
+    {
+        const auto &other = std::get<Circle>(b.geometry);
+        return sameCoordinates(circle->center, other.center) && near(circle->radius, other.radius) && sameCoordinates(circle->normal, other.normal);
+    }
+    // 未解析的实体只比对类型、句柄和所属图层，不能据此判定块、文字和代理对象完全保真。
+    return true;
+}
+} // namespace
+
+std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &actual)
+{
+    if (expected.insertionUnits != actual.insertionUnits)
+        return "Drawing units changed";
+    if (expected.currentLayer != actual.currentLayer)
+        return "Current layer changed";
+    if (expected.layers.size() != actual.layers.size())
+        return "Layer count changed";
+    for (const auto &[name, layer] : expected.layers)
+    {
+        const auto found = actual.layers.find(name);
+        if (found == actual.layers.end())
+            return "Layer missing";
+        const auto &other = found->second;
+        if (layer.locked != other.locked || layer.off != other.off || layer.frozen != other.frozen)
+            return "Layer flags changed";
+    }
+    if (expected.entities.size() != actual.entities.size())
+        return "Model space entity count changed";
+    for (const auto &[handle, entity] : expected.entities)
+    {
+        const auto found = actual.entities.find(handle);
+        if (found == actual.entities.end())
+            return "Missing entity " + std::to_string(handle);
+        const auto &other = found->second;
+        if (entity.type != other.type || entity.layer != other.layer)
+            return "Type or layer changed for entity " + std::to_string(handle);
+        if (!sameGeometry(entity, other))
+            return "Geometry changed for entity " + std::to_string(handle);
+    }
+    return {};
+}
+} // namespace pythonoda
