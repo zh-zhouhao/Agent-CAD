@@ -5,6 +5,10 @@ set(3RD_ZHPKG_PATH "${PYTHONODA_ROOT}/3rd/zhpkg" CACHE PATH "本机自管依赖"
 set(VCPKG_TRIPLET_NAME "x64-windows-md-zh" CACHE STRING "目标 ABI")
 set(ZHPKG_PREFIX "${3RD_ZHPKG_PATH}/${VCPKG_TRIPLET_NAME}")
 set(VCPKG_INSTALLED_ROOT "${3RD_VCPKG_PATH}/vcpkg_installed-${VCPKG_TRIPLET_NAME}")
+if(PYTHONODA_WITH_PYTHON)
+    # 分开安装树，避免切换到基础预设时 vcpkg 移除脚本运行时。
+    string(APPEND VCPKG_INSTALLED_ROOT "-python")
+endif()
 # 只查找当前 triplet 下的包，避免 Debug 误链接别的架构。
 file(GLOB local_packages LIST_DIRECTORIES true "${ZHPKG_PREFIX}/*")
 foreach(prefix IN LISTS local_packages)

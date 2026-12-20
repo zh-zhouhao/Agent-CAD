@@ -16,6 +16,9 @@ set(VCPKG_MANIFEST_DIR "${PKG_TOOL_PATH}" CACHE PATH "vcpkg.json 所在路径")
 set(VCPKG_INSTALLED_DIR "${VCPKG_INSTALLED_ROOT}" CACHE PATH "按 triplet 分隔的安装树")
 set(VCPKG_OVERLAY_TRIPLETS "${overlay}/triplets" CACHE PATH "自定义 triplet")
 set(VCPKG_OVERLAY_PORTS "${overlay}/ports" CACHE PATH "自定义 ports")
+if(PYTHONODA_WITH_PYTHON)
+    list(PREPEND VCPKG_OVERLAY_PORTS "${PKG_TOOL_PATH}/ports")
+endif()
 set(VCPKG_INSTALL_OPTIONS
     "--x-downloads-root=${3RD_VCPKG_PATH}/vcpkg_downloads"
     "--x-buildtrees-root=${3RD_VCPKG_PATH}/vcpkg_buildtrees"

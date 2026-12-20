@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.25)
 # vcpkg 工具链必须在第一次启用编译器之前加载，否则会混用系统 Qt。
+option(PYTHONODA_WITH_PYTHON "启用可选的宿主 Python 运行时" OFF)
+if(PYTHONODA_WITH_PYTHON)
+    if(NOT PYTHONODA_WITH_ODA)
+        message(FATAL_ERROR "Python integration requires the native ODA host")
+    endif()
+    list(APPEND VCPKG_MANIFEST_FEATURES scripting)
+endif()
 include(cmake/init_path.cmake)
 include(cmake/init_vcpkg.cmake)
 project(PythonOda VERSION 0.1.0 LANGUAGES CXX)
