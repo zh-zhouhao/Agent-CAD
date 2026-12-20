@@ -512,7 +512,7 @@ void RecordingWindow::updateButtons()
     reset_->setEnabled(!fields_.isEmpty());
     hint_->setText(!product_           ? "停止后可调整插入点、长度和高度。"
                    : fields_.isEmpty() ? "这段录制没有可调尺寸。"
-                                       : "按图纸单位输入。长度沿 X 轴，高度沿 Y 轴。圆半径保持录制值。");
+                                       : "按图纸单位输入。长度 W 沿 X 轴，高度 H 沿 Y 轴。圆半径保持录制值。");
     fresh_->setEnabled(ready && product_->targets().isEmpty());
     std::set<int> assigned;
     for (auto *choice : choices_)

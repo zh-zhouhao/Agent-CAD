@@ -45,8 +45,8 @@ def draw_recording(*, insert_x=200, insert_y=100, length=200, height=120):
 @cad.command('PLATE4', parameters={
     'insert_x': ('插入点 X', 200, False),
     'insert_y': ('插入点 Y', 100, False),
-    'length': ('长度', 200, True),
-    'height': ('高度', 120, True),
+    'length': ('长度（W）', 200, True),
+    'height': ('高度（H）', 120, True),
 })
 def replay():
     draw_recording(**cad.context.parameters)

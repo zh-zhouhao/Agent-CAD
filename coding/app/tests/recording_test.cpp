@@ -93,6 +93,8 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     for (const auto &row : plate.parameters())
         keys.append(row.toObject().value("key").toString());
     EXPECT_EQ(keys, QStringList({"insert_x", "insert_y", "length", "height"}));
+    EXPECT_EQ(plate.parameters().at(2).toObject().value("label").toString(), "长度（W）");
+    EXPECT_EQ(plate.parameters().at(3).toObject().value("label").toString(), "高度（H）");
     EXPECT_FALSE(plate.source().contains("doc.entity("));
     EXPECT_TRUE(plate.targets().isEmpty());
     EXPECT_FALSE(plate.validated());

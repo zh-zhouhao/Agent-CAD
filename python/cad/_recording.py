@@ -27,9 +27,9 @@ def _parameters(steps, values):
         add("insert_x", "插入点 X", min(xs))
         add("insert_y", "插入点 Y", min(ys))
         if stretch and max(xs) > min(xs):
-            add("length", "长度", max(xs) - min(xs), True)
+            add("length", "长度（W）", max(xs) - min(xs), True)
         if stretch and max(ys) > min(ys):
-            add("height", "高度", max(ys) - min(ys), True)
+            add("height", "高度（H）", max(ys) - min(ys), True)
     if set(values) - {row["key"] for row in rows}:
         raise ValueError("录制参数已失效，请重新生成预览")
     return rows
