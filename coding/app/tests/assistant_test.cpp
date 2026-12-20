@@ -635,6 +635,140 @@ QByteArray modelReply(const QString &json, const QString &reason = "stop")
 }
 } // namespace
 
+TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoableDwgEdit)
+{
+    TestGateway gateway;
+    ASSERT_TRUE(gateway.listen(QHostAddress::LocalHost, 0));
+    const auto reply = modelReply(R"({"action":"draw_circle","message":"核对","args":{"x":50,"y":30,"radius":15,"layer":"零件"}})");
+    gateway.replies << reply << reply;
+    field("endpoint")->setText(QString("http://127.0.0.1:%1").arg(gateway.serverPort()));
+    field("model")->setText("local-model");
+    panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
+    const QString text = "帮我在坐标（50，30）的位置画一个半径为15的圆，放在零件图层。";
+    panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText(text);
+    panel->findChild<QComboBox *>("ai.knowledge")->setCurrentIndex(-1);
+    auto &s = page->session;
+    const auto before = s.model();
+    const auto revision = s.revision();
+    auto *locate = button("locate");
+    ASSERT_TRUE(locate && locate->isHidden());
+    auto send = [&]
+    {
+        button("send")->click();
+        return QTest::qWaitFor([&] { return confirm->isEnabled() || button("send")->isEnabled(); }, 5000) && confirm->isEnabled();
+    };
+    ASSERT_TRUE(send()) << output->toPlainText().toStdString();
+    ASSERT_EQ(gateway.bodies.size(), 1);
+    const auto messages = QJsonDocument::fromJson(gateway.bodies.first()).object()["messages"].toArray();
+    EXPECT_TRUE(messages.first().toObject()["content"].toString().contains("draw_circle"));
+    const auto payload = QJsonDocument::fromJson(messages.last().toObject()["content"].toString().toUtf8()).object();
+    EXPECT_EQ(payload["task"].toString(), text);
+    EXPECT_EQ(payload["observation"].toObject()["entities"].toInt(-1), 0);
+    EXPECT_TRUE(output->toPlainText().contains("圆心 (50, 30)"));
+    EXPECT_TRUE(output->toPlainText().contains("半径 15"));
+    EXPECT_TRUE(output->toPlainText().contains("新建图层“零件”"));
+    ASSERT_FALSE(locate->isHidden());
+    locate->click();
+    QApplication::processEvents();
+    const auto center = page->view.project({50, 30}) / page->devicePixelRatioF();
+    EXPECT_NEAR(center.x(), page->width() * 0.5, 2);
+    EXPECT_NEAR(center.y(), page->height() * 0.5, 2);
+    const auto overlay = page->grab().toImage();
+    EXPECT_TRUE(overlay.save("assistant-circle-canvas.png"));
+    EXPECT_TRUE(panel->window()->grab().save("assistant-circle.png"));
+    EXPECT_EQ(revision, s.revision());
+    EXPECT_FALSE(s.modified() || s.canUndo());
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    button("cancel")->click();
+    EXPECT_TRUE(locate->isHidden());
+    EXPECT_FALSE(confirm->isEnabled());
+    const auto clear = page->grab().toImage();
+    EXPECT_NE(overlay, clear);
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    EXPECT_FALSE(s.canUndo());
+    ASSERT_TRUE(send()) << output->toPlainText().toStdString();
+    EXPECT_EQ(gateway.bodies.size(), 2);
+    EXPECT_EQ(overlay, page->grab().toImage());
+    confirm->click();
+    confirm->click();
+    ASSERT_TRUE(output->toPlainText().contains("绘制并复核 1 个圆")) << output->toPlainText().toStdString();
+    EXPECT_FALSE(confirm->isEnabled());
+    EXPECT_TRUE(locate->isHidden());
+    EXPECT_EQ(gateway.bodies.size(), 2);
+    const auto drawn = s.model();
+    ASSERT_EQ(drawn.entities.size(), 1u);
+    ASSERT_EQ(drawn.layers.size(), 2u);
+    const auto &item = drawn.entities.begin()->second;
+    EXPECT_EQ(item.layer, L"零件");
+    const auto *circle = std::get_if<Circle>(&item.geometry);
+    ASSERT_TRUE(circle && item.planar());
+    EXPECT_DOUBLE_EQ(circle->center.x, 50);
+    EXPECT_DOUBLE_EQ(circle->center.y, 30);
+    EXPECT_DOUBLE_EQ(circle->radius, 15);
+    const auto file = dir.filePath("助手绘圆.dwg").toStdWString();
+    s.saveCopy(file);
+    EXPECT_EQ(firstDifference(drawn, oda::Drawing::open(*runtime, file)->snapshot()), "");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    EXPECT_FALSE(s.canUndo());
+    page->execute("REDO");
+    EXPECT_EQ(firstDifference(drawn, s.model()), "");
+}
+
+TEST_F(CadAssistant, CircleViaResponsesRespectsChatModeSelectionAndInvalidation)
+{
+    TestGateway gateway;
+    ASSERT_TRUE(gateway.listen(QHostAddress::LocalHost, 0));
+    const QByteArray reply =
+        R"({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"action\":\"draw_circle\",\"message\":\"核对\",\"args\":{\"x\":-5,\"y\":2,\"diameter\":9}}"}]}]})";
+    field("endpoint")->setText(QString("http://127.0.0.1:%1/v1/responses").arg(gateway.serverPort()));
+    field("model")->setText("local-model");
+    panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
+    auto *chat = panel->findChild<QCheckBox *>("ai.chatOnly");
+    auto *task = panel->findChild<QPlainTextEdit *>("ai.task");
+    task->setPlainText("在 (-5,2) 处画一个直径 9 的圆");
+    auto send = [&]
+    {
+        gateway.replies << reply;
+        button("send")->click();
+        return QTest::qWaitFor([&] { return confirm->isEnabled() || button("send")->isEnabled(); }, 5000) && confirm->isEnabled();
+    };
+    auto &s = page->session;
+    run("cad.draw.line((1,1),(2,3))");
+    const auto before = s.model();
+    s.select({before.entities.begin()->first}, false, false);
+    chat->setChecked(true);
+    EXPECT_FALSE(send());
+    EXPECT_TRUE(output->toPlainText().contains("本次只读"));
+    chat->setChecked(false);
+    ASSERT_TRUE(send()) << output->toPlainText().toStdString();
+    EXPECT_TRUE(output->toPlainText().contains("半径 4.5"));
+    EXPECT_TRUE(output->toPlainText().contains("已有图层“0”"));
+    EXPECT_TRUE(QJsonDocument::fromJson(gateway.bodies.last()).object()["instructions"].toString().contains("draw_circle"));
+    button("locate")->click();
+    const auto overlay = page->grab().toImage();
+    task->appendPlainText("请使用 0 层");
+    EXPECT_FALSE(confirm->isEnabled());
+    const auto clear = page->grab().toImage();
+    EXPECT_NE(overlay, clear);
+    ASSERT_TRUE(send());
+    page->activate(Canvas::Tool::Line);
+    EXPECT_FALSE(confirm->isEnabled());
+    page->activate(Canvas::Tool::Select);
+    EXPECT_EQ(clear, page->grab().toImage());
+    ASSERT_TRUE(send());
+    s.select({}, false, false);
+    confirm->click();
+    EXPECT_FALSE(confirm->isEnabled());
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    ASSERT_TRUE(send());
+    window.addDrawing();
+    EXPECT_FALSE(confirm->isEnabled());
+    EXPECT_TRUE(button("locate")->isHidden());
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    EXPECT_FALSE(window.current()->session.modified());
+}
+
 TEST_F(CadAssistant, CircleProtocolNormalizesOneSizeAndRejectsUnsafeArguments)
 {
     using namespace assistant;
