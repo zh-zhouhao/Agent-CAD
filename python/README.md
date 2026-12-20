@@ -1,6 +1,18 @@
 # 宿主内 Python 开发
 
-使用 [CAD 启动器](../build_tools/start_cad.bat)。宿主在开图前初始化 CPython，导入依赖内置模块 `_cad_native` 的 `cad` 包并验证 `cad._host.dispatch`。进入工作区后按 Ctrl+Shift+R 运行脚本。开发编辑器可将本目录加入分析路径，类型提示见 [__init__.pyi](cad/__init__.pyi)。本机验证环境是 CPython 3.13.1 x64 和 pybind11 3.0.0。
+使用 [CAD 启动器](../build_tools/start_cad.bat)。宿主在开图前初始化 CPython，导入依赖内置模块 `_cad_native` 的 `cad` 包并验证 `cad._host.dispatch`。进入工作区后按 Ctrl+Shift+P 打开交互窗口，按 Ctrl+Shift+R 运行本地脚本文件。开发编辑器可将本目录加入分析路径，类型提示见 [__init__.pyi](cad/__init__.pyi)。本机验证环境是 CPython 3.13.1 x64 和 pybind11 3.0.0。
+
+## 在图纸里直接输入
+
+选择 **Python → Python 控制台**。在 `>>>` 后输入 `r = 5` 并回车，再输入 `r * 2`，结果应为 `10`。把下方代码粘到多行编辑器，按 Ctrl+Enter 执行。
+
+```python
+for x in (10, 30, 50):
+    cad.draw.circle((x, 10), r)
+cad.ops.execute("ZOOM_EXTENTS")
+```
+
+单行和多行共享本图变量，已导入 `cad`。脚本文件和插件各自使用独立的名字空间。图纸关闭后清除交互会话。操作、报错与撤销见 [05 Python 交互控制台](../docs/05_Python交互控制台.md)。
 
 ## 第一次运行
 
@@ -13,7 +25,7 @@
 
 ## 业务脚本示例
 
-将下列代码另存为 UTF-8 的 `.py` 文件并从桌面运行。一次执行形成一个顶层命令。
+将下列代码粘到多行编辑器，或另存为 UTF-8 的 `.py` 文件并从桌面运行。一次执行形成一个顶层命令。
 
 ```python
 import cad
@@ -32,10 +44,10 @@ if doc is not None:
 | 入口 | 当前行为 |
 | --- | --- |
 | `cad.context.active_document` | 本次执行的文档代理。可读名称、路径、图层和模型空间。`doc.has_working_file` 表示本次会话已另存工作图，保存仍需通过磁盘与冲突检查 |
-| `cad.context.selection` | 入口时的选择快照。代理不能在下一条命令复用 |
+| `cad.context.selection` | 每次执行开始时的选择快照。切换选集后要重新读取 |
 | `doc.model_space`、`doc.entity(id)` | 枚举直接实体、按当前图纸的句柄重新获取。不会展开块定义 |
-| `doc.layers.get(name)`、`ensure(name)` | 查询与按需创建，返回短期图层代理。`name`、`frozen` 只读，`locked`、`visible` 可读写，状态仅接受布尔值 |
-| `cad.draw.line`、`cad.draw.circle` | 默认图层为 0。只允许有限数值、零高程和正 Z 法向，返回当前命令内的实体代理 |
+| `doc.layers.get(name)`、`ensure(name)` | 查询与按需创建，返回图层代理。`name`、`frozen` 只读，`locked`、`visible` 可读写，状态仅接受布尔值 |
+| `cad.draw.line`、`cad.draw.circle` | 默认图层为 0。只允许有限数值、零高程和正 Z 法向，返回实体代理 |
 | `entity.layer`、`entity.delete()` | 改层、删除。空间对象的移动和删除会受到平面校验限制 |
 | `entity.start`、`end`、`center`、`radius`、`normal` | 二维直线的 `start`、`end` 及二维圆的 `center`、`radius` 可直接赋值。法向只读。空间坐标使用 `start3d`、`end3d`、`center3d`，禁止静默压平 |
 | `cad.ops.execute` | 支持 LINE、CIRCLE、PLINE、ARC、RECTANG、COPY、ROTATE、OFFSET、TRIM、CHPROP、MOVE、ERASE、ZOOM_EXTENTS、RADIUS、LAYLOCK、LAYUNLOCK、LAYON、LAYOFF。编辑结果提供 `status`、`changed_count` 和结果 `entity`、`entities` |
@@ -65,7 +77,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 
 - 圆心和端点接收二维坐标或 Z 为零的三维坐标。不能用写属性绕过锁层、厚度、高程和法向检查。写入后可立即读回，句柄保持不变。
 - `cad.ops.execute("RADIUS", entities=circles, radius=6)` 按句柄去重，批量提交一次。省略 `entities` 使用入口选集，显式传空列表时零修改。列表包含非圆会拒绝整批，示例脚本提前筛出圆。数值以图纸单位计。
-- `cad.ops.execute("LAYOFF", layer="定位孔")` 隐藏图层，`LAYON` 显示，`LAYLOCK` 锁定，`LAYUNLOCK` 解锁。隐藏与冻结都会令 `visible` 为假，首版无法解冻。图层代理与实体代理一样，命令结束即失效。
+- `cad.ops.execute("LAYOFF", layer="定位孔")` 隐藏图层，`LAYON` 显示，`LAYLOCK` 锁定，`LAYUNLOCK` 解锁。隐藏与冻结都会令 `visible` 为假，首版无法解冻。脚本文件和插件命令结束后，图层与实体代理失效。在同一图纸的控制台里，可在后续输入中复用仍然有效的对象。
 - 构建 `PythonOda` 目标会自动生成同版本的 `cad_python.dll` 并复制 `python/cad`。内部引擎入口已更新为 `createCadPythonV4`，插件清单 `api_version` 仍为 1。
 
 ## 命令和权限边界
@@ -74,4 +86,4 @@ cad.ops.execute("ZOOM_EXTENTS")
 - 插件入口在注册阶段没有当前文档。只在入口完整执行成功后发布新命令。清单必须包含 `id`、`name`、`version`、整数 `api_version` 1 及位于插件目录内的 `entry`。重复命令、重复 ID、保留名称和越界入口会被拒绝。
 - Python 使用隔离初始化、关闭 site 自动导入，当前工作目录不会自动成为模块搜索路径。运行时拥有当前用户的权限，不能作为安全沙箱。脚本在 UI 线程同步运行，耗时脚本会阻塞窗口。只加载本机可信内容。
 - 当前没有脚本侧文档打开、关闭、覆盖保存、交互取点、异步任务或递归调度。脚本侧不允许 UNDO 和 REDO。原生界面负责文档切换、保存、另存为和保存副本。
-- 运行时 DLL 和 C++ 工作区必须来自同一次构建。解释器侧只持有本次回调和短期代理，不依赖 ODA 官方 Python 封装。
+- 运行时 DLL 和 C++ 工作区必须来自同一次构建。解释器只在执行期间绑定宿主回调，交互会话通过标识重新查询图纸对象，不依赖 ODA 官方 Python 封装。

@@ -4,13 +4,15 @@
 
 **工作区操作**　拖动图层、属性或命令行的标题可改变停靠位置。关闭后可在“视图”菜单找回，Ctrl+9 直接唤起命令行。F7 控制栅格和 XY 方向，F9 单独控制对象捕捉。详见 [工程工作区操作与界面架构](docs/03_工程工作区操作与界面架构.md)。
 
+**Python 控制台**　按 **Ctrl+Shift+P** 打开独立窗口。单行输入 `len(cad.context.active_document.model_space)` 后按 Enter。多行代码可以直接粘贴，按 Ctrl+Enter 运行全部或选区。详见 [Python 交互控制台](docs/05_Python交互控制台.md)。
+
 ## 在已配置的开发机上运行
 
 1. 双击 [start_cad.bat](build_tools/start_cad.bat)，也可以把 DWG 拖到这个入口。启动脚本检查登记的运行库并为当前进程准备依赖路径。直接从资源管理器双击构建目录里的 exe 可能找不到 DLL。
 2. 在工具栏点“插件”，再点“加载清单”，选择 [四孔板清单](python/plugins/plate/plugin.json)，关闭插件管理器。
 3. 在底部命令栏输入 `PLATE` 并回车。预期为 160 × 90 的轮廓、4 个半径为 5 的孔，以及每个孔的十字中心线。点选圆周查看圆心、半径、法向与图层。
 4. 点“保存副本”，指定新的 DWG 文件。再点“打开”检查副本。保存副本保持当前工作路径和修改标记。切回原标签，输入 `UNDO` 一次撤销整板，`REDO` 恢复。
-5. 点“运行脚本”选择 [inspect_current.py](python/examples/inspect_current.py)，在底部查看模型空间统计。更多示例见 [Python 开发说明](python/README.md)。
+5. 点“运行脚本”选择 [inspect_current.py](python/examples/inspect_current.py)，在 Python 控制台查看模型空间统计。更多示例见 [Python 开发说明](python/README.md)。
 
 脚本在当前用户权限下同步执行。只运行已审查的可信脚本和插件。激活器、开发包、本机配置、生成的图纸都不进入 Git。
 
@@ -57,7 +59,7 @@ git submodule update --init --recursive
 ## 用 VS Code 调试桌面程序
 
 1. 在 VS Code 打开仓库根目录，确保已安装 Microsoft C/C++ 扩展。按 **F5** 启动 **PythonOda · 调试 CAD**。首次会构建两个目标，后续按源文件变动增量构建。
-2. 例如在 [ScriptController::execute](coding/app/script_controller.cpp#L64) 的 `auto &session = canvas.session;` 设置断点。进入 CAD 后按 **Ctrl+Shift+R**，选择 [inspect_current.py](python/examples/inspect_current.py)。这个断点在选择脚本后触发，程序启动时不会自动执行脚本。
+2. 例如在 [ScriptController::execute](coding/app/script_controller.cpp#L83) 的 `auto &session = canvas.session;` 设置断点。进入 CAD 后按 **Ctrl+Shift+R**，选择 [inspect_current.py](python/examples/inspect_current.py)。这个断点在选择脚本后触发，程序启动时不会自动执行脚本。
 3. 按 **F10** 执行当前行后查看 `session`，按 **F5** 继续。也可以在界面、命令、几何和 Python 绑定的 C++ 源文件中设置断点。
 
 调试器只附加到 Debug 版桌面进程。它通过本机匿名管道调用独立的 Release 进程，后者使用原有 ODA 适配层和真实数据库。请勿将调试器附加到试用版 SDK 进程。位于 `coding/oda/src` 的 SDK 适配代码及在该进程内执行的文件存储代码不会命中桌面进程的断点。正常 Release 构建和 `Start-Oda.ps1` 仍使用单进程。
@@ -84,6 +86,7 @@ ctest --preset vs2022-x64-cad-debug
 | [捕捉](coding/app/snap_index.cpp) | 逻辑像素索引、端点和圆心 |
 | [视口](coding/oda/src/viewport.cpp) 和 [画布](coding/app/canvas.cpp) | ODA WinBitmap、投影、平移缩放、拾取与预览 |
 | [会话](coding/commands/src/session.cpp) 和 [主窗口](coding/app/workspace.cpp) | 文档级选择、精确输入、命令、交互、关闭确认 |
+| [Python 控制台](coding/app/python_console.cpp)、[代码编辑](coding/app/ui/python_editor.cpp)、[交互解释](python/cad/_console.py) | 每图一份输入和变量，运行整段或选区，输出与 CAD 命令历史分开 |
 | [脚本调度](coding/app/script_controller.cpp)、[绑定](coding/python/engine.cpp)、[Python 包](python/cad) | 解释器、GIL、短期对象代理、注册和失败处理 |
 | [桌面集成测试](coding/app/tests)、[数据库测试](coding/oda/tests) | 可运行的验收场景与边界情况 |
 
