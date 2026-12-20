@@ -25,11 +25,13 @@ cad.ops.execute("ZOOM_EXTENTS")
 
 ## 从绘图录制到带参数的插件
 
-按 **Ctrl+Shift+M** 打开录制器，开始录制并绘制零件，再从状态栏停止。导出的 [四孔板脚本](examples/recorded_plate.py) 可通过 Ctrl+Shift+R 运行。要改变默认尺寸，编辑脚本末尾的调用，例如 `draw_recording(insert_x=50, insert_y=30, length=160, height=90, diameter=10)`。完整步骤见 [06 绘图录制与 Python 模板](../docs/06_绘图录制与Python模板.md)。
+按 **Ctrl+Shift+M** 打开录制器，开始录制并绘制零件，再从状态栏停止。导出的 [四孔板脚本](examples/recorded_plate.py) 可通过 Ctrl+Shift+R 运行。要改变默认尺寸，编辑脚本末尾的调用，例如 `draw_recording(insert_x=50, insert_y=30, length=160, height=90)`。完整步骤见 [06 绘图录制与 Python 模板](../docs/06_绘图录制与Python模板.md)。
 
 也可加载 [录制生成的 PLATE4 插件](plugins/recording_PLATE4/plugin.json)，在原生命令行输入 `PLATE4`。弹窗接受本次尺寸和插入点。已有的 `PLATE` 命令保持原行为。
 
-插件仍注册同步零参数函数。可在装饰器上声明数值参数，元组依次是显示名、默认值、是否必须大于零。各项都要求有限数值。宿主在执行命令前收集参数，取消不会进入函数。`cad.context.parameters` 返回本次已校验的副本，其他命令和控制台看不到上次输入。
+录制模板只提取插入点 X、插入点 Y、长度和高度。每个圆的半径直接使用录制值。
+
+手写插件仍可自行定义参数，并注册同步零参数函数。可在装饰器上声明数值参数，元组依次是显示名、默认值、是否必须大于零。各项都要求有限数值。宿主在执行命令前收集参数，取消不会进入函数。`cad.context.parameters` 返回本次已校验的副本，其他命令和控制台看不到上次输入。
 
 ```python
 import cad

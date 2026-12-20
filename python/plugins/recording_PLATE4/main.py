@@ -3,14 +3,7 @@ import cad
 from math import isfinite
 
 
-def draw_recording(
-    *,
-    insert_x=200,
-    insert_y=100,
-    length=200,
-    height=120,
-    diameter=12,
-):
+def draw_recording(*, insert_x=200, insert_y=100, length=200, height=120):
     doc = cad.context.active_document
     if doc is None:
         raise RuntimeError("请先打开图纸")
@@ -22,10 +15,8 @@ def draw_recording(
         raise ValueError('length 必须是正的有限数值')
     if not isfinite(height) or height <= 0:
         raise ValueError('height 必须是正的有限数值')
-    if not isfinite(diameter) or diameter <= 0:
-        raise ValueError('diameter 必须是正的有限数值')
 
-    # 插入点取录制端点、顶点和圆心的最小坐标。孔径单独控制。
+    # 插入点取录制端点、顶点和圆心的最小坐标。圆半径保持录制值。
     scale_x = length / 100
     scale_y = height / 60
 
@@ -45,18 +36,17 @@ def draw_recording(
             point(10, 80),
         ], closed=True, layer='外框')
         doc.layers.ensure('安装孔')
-        circle_1 = cad.draw.circle(point(20, 30), diameter / 2, layer='安装孔')
-        circle_2 = cad.draw.circle(point(100, 30), diameter / 2, layer='安装孔')
-        circle_3 = cad.draw.circle(point(20, 70), diameter / 2, layer='安装孔')
-        circle_4 = cad.draw.circle(point(100, 70), diameter / 2, layer='安装孔')
+        circle_1 = cad.draw.circle(point(20, 30), 6, layer='安装孔')
+        circle_2 = cad.draw.circle(point(100, 30), 6, layer='安装孔')
+        circle_3 = cad.draw.circle(point(20, 70), 6, layer='安装孔')
+        circle_4 = cad.draw.circle(point(100, 70), 6, layer='安装孔')
 
 
 @cad.command('PLATE4', parameters={
     'insert_x': ('插入点 X', 200, False),
     'insert_y': ('插入点 Y', 100, False),
-    'length': ('长度 X', 200, True),
-    'height': ('高度 Y', 120, True),
-    'diameter': ('孔径 1', 12, True),
+    'length': ('长度', 200, True),
+    'height': ('高度', 120, True),
 })
 def replay():
     draw_recording(**cad.context.parameters)
