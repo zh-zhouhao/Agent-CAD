@@ -11,8 +11,11 @@ Model readStep(const QString &path, Handle &next)
     // 使用宽路径打开流，避免转换为本地代码页时丢失中文文件名。
     std::ifstream in(std::filesystem::path(path.toStdWString()), std::ios::binary);
     STEPControl_Reader reader;
-    if (!in || reader.ReadStream("model.step", in) != IFSelect_RetDone || reader.TransferRoots() <= 0)
-        throw std::runtime_error("无法读取 STEP 实体");
+    if (!in || reader.ReadStream("model.step", in) != IFSelect_RetDone)
+        throw std::runtime_error("无法读取 STEP 文件");
+    const int roots = reader.NbRootsForTransfer();
+    if (roots <= 0 || reader.TransferRoots() != roots)
+        throw std::runtime_error("STEP 根对象未能全部转换，请检查原文件");
     Model model;
     // 根装配已由 OCCT 展开位置。首版将各实例转换为独立实体，不把孤立面、线误作实体。
     for (TopExp_Explorer it(reader.OneShape(), TopAbs_SOLID); it.More(); it.Next())

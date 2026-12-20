@@ -14,6 +14,28 @@ bool isStep(const QString &path)
     return extension == "step" || extension == "stp";
 }
 
+bool sameDefinitions(const occt::Model &expected, const occt::Model &actual)
+{
+    // 模型空间快照只有块名称、基点和引用数。单独核对块内成员，防止重开后插入空块或错位的图元。
+    if (expected.definitions.size() != actual.definitions.size())
+        return false;
+    for (const auto &[id, members] : expected.definitions)
+    {
+        const auto found = actual.definitions.find(id);
+        if (found == actual.definitions.end() || members.size() != found->second.size())
+            return false;
+        ModelSnapshot before, after;
+        for (size_t i = 0; i < members.size(); ++i)
+        {
+            before.entities.emplace(i, members[i]);
+            after.entities.emplace(i, found->second[i]);
+        }
+        if (!firstDifference(before, after).empty())
+            return false;
+    }
+    return true;
+}
+
 double totalVolume(const occt::Model &model)
 {
     double v = 0;
@@ -233,7 +255,8 @@ std::filesystem::path Drawing::publish(const std::filesystem::path &file, Output
                     return;
                 }
                 auto reopened = occt::readProject(temp, next);
-                if (s.next != next || reopened.layerIds != s.model->layerIds || !firstDifference(s.model->data, reopened.data).empty())
+                if (s.next != next || reopened.layerIds != s.model->layerIds || !firstDifference(s.model->data, reopened.data).empty() ||
+                    !sameDefinitions(*s.model, reopened))
                     throw std::runtime_error("工程重开校验失败，取消保存");
             });
     };

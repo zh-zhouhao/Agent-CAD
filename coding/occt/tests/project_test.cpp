@@ -101,6 +101,17 @@ TEST(OcctProject, HiddenLineAndBlockGeometrySurviveReload)
     EXPECT_TRUE(visible == frame(*copy, true));
 }
 
+TEST(OcctProject, CircleCenterIsAValidOffsetSide)
+{
+    Runtime runtime;
+    auto doc = Drawing::create(runtime);
+    const auto id = doc->apply({AddCircle{{{15, 8}, 5}, L"0"}}).front();
+    auto preview = doc->previewCurve(OffsetEntity{id, 2, Point3d{15, 8}});
+    ASSERT_EQ(preview.size(), 1u);
+    EXPECT_DOUBLE_EQ(std::get<Circle>(preview.front().geometry).radius, 3);
+    EXPECT_EQ(doc->snapshot().entities.size(), 1u);
+}
+
 TEST(OcctProject, TouchingIsNotInterferenceAndRolledBackIdsAreNotReused)
 {
     Runtime runtime;

@@ -109,8 +109,9 @@ void validate(const EntityInfo &e)
             if constexpr (std::is_same_v<T, TextLabel>)
             {
                 checkPoint(v.position);
-                if (v.content.empty() || v.content.size() > 255 || v.content.find_first_of(L"\n\r\0", 0, 3) != std::wstring::npos ||
-                    !(v.height > 0) || !std::isfinite(v.height) || !std::isfinite(v.rotation))
+                if (QString::fromStdWString(v.content).trimmed().isEmpty() || v.content.size() > 255 ||
+                    v.content.find_first_of(L"\n\r\0", 0, 3) != std::wstring::npos || !(v.height > 0) || !std::isfinite(v.height) ||
+                    !std::isfinite(v.rotation))
                     throw std::invalid_argument("请输入有效的单行文字、字高及角度");
             }
             else if constexpr (std::is_same_v<T, Dimension>)
@@ -300,6 +301,7 @@ std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
                                 b->name = op.newName;
                         data.blocks.erase(it);
                         data.blocks[op.newName] = block;
+                        return block.handle;
                     }
                     else
                     {
@@ -307,8 +309,8 @@ std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
                             throw std::invalid_argument("块仍被引用，不能删除");
                         definitions.erase(block.handle);
                         data.blocks.erase(it);
+                        return block.handle;
                     }
-                    return block.handle;
                 }
                 else
                 {
@@ -376,15 +378,18 @@ std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
                             auto s = transform(shapes.at(op.handle), base, degrees, delta);
                             if constexpr (std::is_same_v<T, CopyEntity>)
                                 return addSolid(s, e.layer);
-                            return updateSolid(op.handle, s);
+                            else
+                                return updateSolid(op.handle, s);
                         }
                         auto copy = e;
                         planarTransform(copy, base, std::remainder(degrees, 360.0) * (pi / 180), delta, false);
                         if constexpr (std::is_same_v<T, CopyEntity>)
                             return append(std::move(copy));
-                        e = std::move(copy);
+                        else
+                            e = std::move(copy);
                     }
-                    return op.handle;
+                    if constexpr (!std::is_same_v<T, MirrorEntity> && !std::is_same_v<T, CopyEntity>)
+                        return op.handle;
                 }
             },
             change));

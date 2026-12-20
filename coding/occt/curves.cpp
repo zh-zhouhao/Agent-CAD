@@ -176,7 +176,8 @@ EntityInfo offset(EntityInfo e, const OffsetEntity &op)
     if (op.side)
     {
         checkPoint(*op.side);
-        const auto &s = source.spans[source.nearest(*op.side).first];
+        // 圆心也是合法的向内偏移侧点，仅在修剪时才需要确定圆周参数。
+        const auto &s = source.spans.front().round() ? source.spans.front() : source.spans[source.nearest(*op.side).first];
         const double side =
             s.round() ? length(xy(*op.side) - xy(s.arc.center)) - s.arc.radius : QPointF::dotProduct(normal(s.end - s.start), xy(*op.side) - s.start);
         if (std::abs(side) < eps)
