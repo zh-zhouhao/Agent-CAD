@@ -24,6 +24,12 @@ public:
     void cancel(const QString &reason);
     void sync();
     void confirm();
+    void locateCircle();
+
+    bool circlePreview() const
+    {
+        return state_ == State::Preview && pending_.value("intent") == "draw_circle";
+    }
 
     State state() const
     {
@@ -34,7 +40,7 @@ private:
     bool valid() const;
     void post(assistant::Stage stage, const QJsonObject &summary);
     QJsonObject tool(const std::string &name, const QJsonObject &args = {});
-    void preview(const QString &intent);
+    void preview(const QString &intent, const QJsonObject &arguments = {});
     void publish(State state, const QString &text);
     void finish(const QString &text);
     ScriptController &scripts_;

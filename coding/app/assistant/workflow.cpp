@@ -25,6 +25,8 @@ void AssistantWorkflow::publish(State state, const QString &text)
 void AssistantWorkflow::finish(const QString &text)
 {
     client_.cancel();
+    if (page_ && circlePreview())
+        page_->setAssistantCircle(std::nullopt);
     connection_ = {};
     pending_ = {};
     task_.clear();
@@ -113,6 +115,9 @@ void AssistantWorkflow::post(assistant::Stage stage, const QJsonObject &summary)
                          const auto decision = parse(stage, body);
                          if (decision.action == "answer")
                              return finish("模型回复\n" + decision.message + "\n\n本次只读，图纸未修改。");
+                         // 画圆独立于孔位规则。参数明细由宿主重新生成，避免模型说明与实际写入不一致。
+                         if (decision.action == "draw_circle")
+                             return preview(decision.action, decision.arguments);
                          auto display = decision.message;
                          display.replace("\r", " ").replace("\n", " ");
                          publish(State::Waiting, "模型建议  ·  " + display);
@@ -138,22 +143,40 @@ void AssistantWorkflow::post(assistant::Stage stage, const QJsonObject &summary)
                  });
 }
 
-void AssistantWorkflow::preview(const QString &intent)
+void AssistantWorkflow::preview(const QString &intent, const QJsonObject &arguments)
 {
     connection_ = {};
-    pending_ = {{"rule", rule_}, {"intent", intent}};
+    const bool circle = intent == "draw_circle";
+    pending_ = {{"intent", intent}};
+    if (circle)
+        pending_["args"] = arguments;
+    else
+        pending_["rule"] = rule_;
     const auto plan = tool("assistant_plan", pending_);
     const auto stamp = plan.value("stamp").toString();
     const auto detail = plan.value("detail").toString();
     if (stamp.isEmpty())
         return finish(detail + "\n图纸未修改。");
     pending_["stamp"] = stamp;
+    if (circle)
+    {
+        page_->setAssistantCircle(Circle{{arguments["x"].toDouble(), arguments["y"].toDouble()}, arguments["radius"].toDouble()});
+        return publish(State::Preview,
+                       QString("03  绘圆预览  ·  %1\n%2\n\n绿色虚线为预览，图纸尚未修改。\n请核对参数后再确认执行。").arg(page_->title, detail));
+    }
     publish(State::Preview, QString("待确认  ·  %1\n%2\n%3")
                                 .arg(page_->title,
                                      intent == "table"    ? "只生成或更新孔位表"
                                      : intent == "repair" ? "只修正异常孔"
                                                           : "修正异常孔并生成或更新孔位表",
                                      detail));
+}
+
+void AssistantWorkflow::locateCircle()
+{
+    sync();
+    if (circlePreview())
+        page_->locateAssistantCircle();
 }
 
 void AssistantWorkflow::confirm()
@@ -163,6 +186,8 @@ void AssistantWorkflow::confirm()
     if (!valid())
         return finish("图纸或选集已变化，方案已失效");
     // 唯一的写入入口。先消费本次确认，防止双击或画布同步导致重复提交。
+    if (circlePreview())
+        page_->setAssistantCircle(std::nullopt);
     auto approved = std::move(pending_);
     publish(State::Applying, "正在执行并复核…");
     try

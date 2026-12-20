@@ -1,4 +1,5 @@
 #include "workspace/workspace.h"
+#include "assistant/assistant_panel.h"
 #include "ui/icons.h"
 #include <QAction>
 #include <QFileInfo>
@@ -65,7 +66,13 @@ void Workspace::attach(std::unique_ptr<Canvas> canvas)
         input_->insert(text);
     };
     canvas->note = [this](const auto &message) { log(message); };
-    canvas->toolChanged = [this] { syncActions(); };
+    canvas->toolChanged = [this]
+    {
+        syncActions();
+        // 进入绘图工具时即使版本不变，也必须使待确认的助手方案失效。
+        if (assistantPanel_)
+            assistantPanel_->sync();
+    };
     canvas->changed = [this] { sync(); };
     canvas->coordinates = [this](const auto &text) { coords_->setText(text); };
     auto *page = canvas.get();

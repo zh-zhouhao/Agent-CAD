@@ -1,6 +1,6 @@
 #pragma once
-#include "workspace/recovery.h"
 #include "drawing/snap_index.h"
+#include "workspace/recovery.h"
 #include <QTimer>
 #include <QUuid>
 #include <QWidget>
@@ -75,6 +75,8 @@ public:
     }
 
     void cancelPreview();
+    void setAssistantCircle(std::optional<Circle> circle);
+    void locateAssistantCircle();
 
     bool drawingTool() const
     {
@@ -136,6 +138,8 @@ private:
     std::vector<Point3d> points_;
     std::optional<double> offset_;
     std::optional<Point3d> preview_;
+    // 与交互命令隔离。重绘、缩放和平移只改变投影，预览不进入模型、选择集或捕捉索引。
+    std::optional<Circle> assistantCircle_;
     std::optional<QPoint> box_, pan_;
     QPoint cursor_;
     bool initial_ = true;

@@ -18,6 +18,9 @@ namespace pythonoda
 {
 namespace
 {
+const QString taskHint = "例如，在零件层画一个圆，圆心 (50, 30)，半径 15。也可以检查孔位并生成孔位表。";
+const QString resultHint = "点“发送给模型”可按描述画圆，无需选孔位规则。“本地预览”只处理孔位。所有写入均需确认。";
+
 QLabel *label(const QString &text)
 {
     auto *item = new QLabel(text);
@@ -56,6 +59,10 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
     chatOnly_ = new QCheckBox("仅对话 · 不读取或修改图纸");
     chatOnly_->setObjectName("ai.chatOnly");
     box->addWidget(chatOnly_);
+    auto *holes = new QWidget;
+    auto *options = new QVBoxLayout(holes);
+    options->setContentsMargins(0, 0, 0, 0);
+    options->setSpacing(box->spacing());
     auto *pick = new QHBoxLayout;
     source_ = new QComboBox;
     source_->setObjectName("ai.knowledge");
@@ -65,17 +72,18 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
     auto *open = button("load", "载入知识库");
     pick->addWidget(search);
     pick->addWidget(open);
-    box->addLayout(pick);
+    options->addLayout(pick);
     scope_ = new QComboBox;
     scope_->setObjectName("ai.scope");
     scope_->addItems({"按知识库范围", "仅检查手选圆"});
-    box->addWidget(scope_);
+    options->addWidget(scope_);
     rule_ = label({});
     rule_->setStyleSheet("color:#b4c9df;background:#1b2632;padding:7px;");
-    box->addWidget(rule_);
+    options->addWidget(rule_);
+    box->addWidget(holes);
     task_ = new QPlainTextEdit;
     task_->setObjectName("ai.task");
-    task_->setPlaceholderText("输入问题或任务，例如，检查法兰孔位并重新生成孔位表");
+    task_->setPlaceholderText(taskHint);
     task_->setFixedHeight(65);
     box->addWidget(task_);
     auto *actions = new QHBoxLayout;
@@ -95,7 +103,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
     box->addLayout(actions);
     output_ = new QPlainTextEdit;
     output_->setObjectName("ai.output");
-    output_->setPlaceholderText("本地预览使用左侧模式。发送给模型将按上方自然语言任务分析。两种模式均需确认后才写图。");
+    output_->setPlaceholderText(resultHint);
     output_->setReadOnly(true);
     box->addWidget(output_, 1);
     tabs_->addTab(modelTab(preferences), "模型");
@@ -106,15 +114,29 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
     cancel_ = button("cancel", "取消任务");
     confirm_ = button("confirm", "确认执行");
     confirm_->setStyleSheet("QPushButton:enabled{background:#13745f;color:white;padding:7px;font-weight:bold}");
+    auto *locate = button("locate", "定位预览");
+    locate->setToolTip("居中显示待确认的圆，只改变视图");
+    locate->hide();
+    connect(locate, &QPushButton::clicked, this, [this] { flow_.locateCircle(); });
     footer->addWidget(cancel_);
+    footer->addWidget(locate);
     footer->addWidget(confirm_, 1);
     layout->addLayout(footer);
     cancel_->setEnabled(false);
     confirm_->setEnabled(false);
 
     using State = AssistantWorkflow::State;
-    flow_.notify = [this](State state, const QString &message)
+    // 确认绘圆时只展示本次任务，避免把孔位规则误认为圆的尺寸约束。
+    const auto showHoles = [this, holes](bool visible)
     {
+        holes->setVisible(visible);
+        localIntent_->setVisible(visible);
+        local_->setVisible(visible);
+    };
+    flow_.notify = [this, locate, showHoles](State state, const QString &message)
+    {
+        locate->setVisible(flow_.circlePreview());
+        showHoles(!chatOnly_->isChecked() && !flow_.circlePreview());
         if (!message.isEmpty())
             output_->appendPlainText(message);
         confirm_->setEnabled(state == State::Preview && tabs_->currentIndex() == 0);
@@ -122,7 +144,8 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
         send_->setEnabled(state == State::Idle);
         local_->setEnabled(state == State::Idle);
         test_->setEnabled(state == State::Idle);
-        status_->setText(state == State::Idle      ? "就绪  ·  查看上方结果"
+        status_->setText(flow_.circlePreview()     ? "待确认  ·  请核对圆心、半径和图层"
+                         : state == State::Idle    ? "就绪  ·  查看上方结果"
                          : state == State::Waiting ? "分析中  ·  助手只读"
                          : state == State::Preview ? "待确认  ·  请核对图纸、规则和变更明细"
                                                    : "执行中  ·  正在复核");
@@ -130,20 +153,13 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
     // 只有看得见本地变更明细时才接受确认，切换到配置页不能盲点执行。
     connect(tabs_, &QTabWidget::currentChanged, this, [this](int index) { confirm_->setEnabled(index == 0 && flow_.state() == State::Preview); });
     connect(chatOnly_, &QCheckBox::toggled, this,
-            [this, search, open](bool chat)
+            [this, showHoles](bool chat)
             {
                 cancel();
                 output_->clear();
-                source_->setVisible(!chat);
-                search->setVisible(!chat);
-                open->setVisible(!chat);
-                scope_->setVisible(!chat);
-                rule_->setVisible(!chat);
-                localIntent_->setVisible(!chat);
-                local_->setVisible(!chat);
-                task_->setPlaceholderText(chat ? "直接输入问题，例如，你好" : "输入问题或任务，例如，检查法兰孔位并重新生成孔位表");
-                output_->setPlaceholderText(chat ? "仅发送本次问题，不附带图纸统计、规则或历史消息。"
-                                                 : "本地预览使用左侧模式。发送给模型将按自然语言任务分析。");
+                showHoles(!chat);
+                task_->setPlaceholderText(chat ? "直接输入问题，例如，你好" : taskHint);
+                output_->setPlaceholderText(chat ? "仅发送本次问题，不附带图纸统计、规则或历史消息。" : resultHint);
             });
     connect(send_, &QPushButton::clicked, this, [this] { start(true); });
     connect(local_, &QPushButton::clicked, this, [this] { start(false); });
@@ -172,7 +188,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
                 const int index = assistant::retrieve(entries_, task_->toPlainText());
                 source_->setCurrentIndex(index);
                 if (index < 0)
-                    output_->setPlainText("没有匹配的唯一规则。普通问答可直接发送，检查孔位请手选规则。");
+                    output_->setPlainText("没有匹配的唯一规则。绘圆和问答可直接发送，检查孔位请手选规则。");
             });
     load(QApplication::applicationDirPath() + "/knowledge/hole_rules.json");
     sync();
@@ -204,17 +220,18 @@ void AssistantPanel::describe()
     const int i = source_->currentIndex();
     if (i < 0 || i >= entries_.size())
     {
-        rule_->setText("请选择适用的知识库条目");
+        rule_->setText("检查孔位时请选择规则。绘圆和问答无需选择。");
         return;
     }
     const auto &entry = entries_[i];
     const auto &r = entry.rule;
     const bool selected = scope_->currentIndex() == 1 || r.value("scope") == "selection";
-    auto text = entry.citation() + QString("\n%1  ·  Ø%2  ·  公差 %3  ·  最小净距 %4")
-                                       .arg(selected ? "手选圆" : "图层 " + r.value("layer").toString())
-                                       .arg(r.value("diameter").toDouble(), 0, 'g', 15)
-                                       .arg(r.value("tolerance").toDouble(), 0, 'g', 15)
-                                       .arg(r.value("gap").toDouble(), 0, 'g', 15);
+    auto text = "孔位规则  ·  " + entry.citation() +
+                QString("\n%1  ·  Ø%2  ·  公差 %3  ·  最小净距 %4")
+                    .arg(selected ? "手选圆" : "图层 " + r.value("layer").toString())
+                    .arg(r.value("diameter").toDouble(), 0, 'g', 15)
+                    .arg(r.value("tolerance").toDouble(), 0, 'g', 15)
+                    .arg(r.value("gap").toDouble(), 0, 'g', 15);
     if (r.value("layout").toBool())
         text += QString("\n%1 孔均布  ·  PCD %2  ·  圆心 (%3, %4)  ·  首孔 %5°")
                     .arg(r.value("count").toInt())
@@ -392,8 +409,9 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
                 settings.sync();
                 notice->setText(settings.status() == QSettings::NoError ? "已保存地址和模型名。密钥仅本次运行有效。" : "配置写入失败。");
             });
-    layout->addWidget(label("仅对话只发送本次问题。CAD 任务最多发送两次，附带对象数量和异常统计。不会自动上传 "
-                            "DWG、文件路径、文字、坐标、句柄或规则原文。请勿输入敏感内容。"));
+    layout->addWidget(
+        label("任务原文会发送给网关，包括你输入的坐标和图层名。仅对话不附带统计。CAD 任务最多发送两次，附带对象数量和异常统计。不会自动上传 "
+              "DWG、路径、图纸文字、坐标、句柄或规则原文。"));
     consent_ = new QCheckBox("允许向当前网关发送上述内容");
     consent_->setObjectName("ai.consent");
     layout->addWidget(consent_);

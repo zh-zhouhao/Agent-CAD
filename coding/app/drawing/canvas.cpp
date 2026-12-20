@@ -450,6 +450,40 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
     finishEdit();
 }
 
+void Canvas::setAssistantCircle(std::optional<Circle> circle)
+{
+    if (circle)
+        validatePlanar(*circle);
+    assistantCircle_ = circle;
+    update();
+}
+
+void Canvas::locateAssistantCircle()
+{
+    if (!assistantCircle_ || !ready())
+        return;
+    try
+    {
+        const auto &circle = *assistantCircle_;
+        const auto center = view.project(circle.center);
+        auto edge = circle.center;
+        edge.x += circle.radius;
+        const double radius = QLineF(center, view.project(edge)).length();
+        if (!std::isfinite(radius) || radius <= 0)
+            throw std::runtime_error("当前视图无法定位预览，请检查圆心和尺寸");
+        // ODA 视口使用物理像素。仅应用户要求移动视图，取消任务不需要恢复数据库。
+        const auto ratio = devicePixelRatioF();
+        const QPointF anchor = QPointF(width(), height()) * (ratio / 2);
+        view.pan(anchor - center);
+        view.zoomAt(anchor, 0.32 * std::min(width(), height()) * ratio / radius);
+        refresh();
+    }
+    catch (const std::exception &error)
+    {
+        report(error);
+    }
+}
+
 void Canvas::refresh(bool fit)
 {
     clearCurvePreview();
@@ -699,6 +733,29 @@ void Canvas::paintEvent(QPaintEvent *)
             p.setPen(QPen(QColor("#77ebae"), 2.5, trimTarget_ ? Qt::SolidLine : Qt::DashLine));
             for (const auto &entity : resultPreview_)
                 drawEntity(entity);
+        }
+        if (assistantCircle_)
+        {
+            const auto &circle = *assistantCircle_;
+            const auto center = project(circle.center);
+            const QColor green("#77ebae");
+            const double radius = QLineF(center, project({circle.center.x + circle.radius, circle.center.y})).length();
+            const QRectF bounds(center - QPointF(radius, radius), QSizeF(2 * radius, 2 * radius));
+            // 圆可能远在视野外。避免向 Qt 提交超大虚线圆，定位前仍给出可见提示。
+            if (bounds.intersects(rect()) && radius <= 4.0 * std::max(width(), height()))
+            {
+                p.setPen(QPen(green, 2, Qt::DashLine));
+                p.drawEllipse(center, radius, radius);
+                p.setPen(QPen(green, 1.5));
+                p.drawLine(center - QPointF(7, 0), center + QPointF(7, 0));
+                p.drawLine(center - QPointF(0, 7), center + QPointF(0, 7));
+                p.drawText(center + QPointF(10, -10), QString("预览  R%1").arg(circle.radius, 0, 'g', 10));
+            }
+            if (radius < 4 || !QRectF(rect()).contains(bounds))
+            {
+                p.setPen(green);
+                p.drawText(QPointF(12, 24), "请在 AI 助手点击“定位预览”查看完整圆");
+            }
         }
         if (!points_.empty() && tool_ != Tool::Fillet)
         {
