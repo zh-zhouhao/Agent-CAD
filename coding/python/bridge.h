@@ -18,6 +18,7 @@ struct Context
     std::function<void()> fit;
     std::function<std::size_t(const std::vector<Handle> &, oda::GeometryField, const oda::FieldValue &)> geometry;
     bool workingFile;
+    std::function<void(const std::string &)> view;
     std::function<std::optional<SnapHit>(Point3d, double, std::optional<Point3d>)> nearest;
 };
 

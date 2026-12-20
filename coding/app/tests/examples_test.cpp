@@ -89,6 +89,26 @@ protected:
     }
 };
 
+TEST_F(PythonExamples, SolidMountingPlateRunsAsOneCommand)
+{
+    auto &s = page->session;
+    const auto blank = s.model();
+    EXPECT_TRUE(script("mounting_plate_3d").contains("四孔安装板"));
+    ASSERT_EQ(s.model().entities.size(), 1u);
+    EXPECT_FALSE(page->topView());
+    run(R"PY(
+plate, = cad.context.active_document.model_space
+assert plate.type == "3DSOLID" and not plate.planar
+assert abs(plate.bounds3d[1][2] - 10) < 1e-6
+assert plate.volume is None or abs(plate.volume - (96000 - 640 * __import__("math").pi)) < 1e-4
+)PY");
+    checkDrawing("mounting_plate_3d");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(blank, s.model()), "");
+    page->execute("REDO");
+    EXPECT_EQ(s.model().entities.size(), 1u);
+}
+
 TEST_F(PythonExamples, ShaftAndFrameRemainSeparateUndoSteps)
 {
     auto &s = page->session;

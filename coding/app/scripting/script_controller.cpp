@@ -10,7 +10,7 @@ ScriptController::ScriptController() : library_(QCoreApplication::applicationDir
 {
     // 只从应用目录加载配套引擎和 SDK。启动自检与正常开图必须经过同一初始化过程。
     library_.setLoadHints(QLibrary::PreventUnloadHint);
-    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV5"));
+    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV6"));
     if (!create)
         throw std::runtime_error(("无法加载 cad_python.dll，请检查宿主版本及 CPython 3.13 运行库。\n" + library_.errorString()).toStdString());
 
@@ -83,6 +83,7 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
 {
     auto &session = canvas.session;
     bool fit = false;
+    std::optional<ViewAngles> orientation;
     // 脚本可在同一事务内先画再捕捉。只缓存两次写入之间的模型索引。
     std::optional<SnapIndex> snaps;
     // 固定文档与选择快照。脚本只能经业务服务写入，不向解释器暴露数据库或 Qt 指针。
@@ -102,6 +103,12 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                                  return session.setGeometry(ids, field, value);
                              },
                              session.drawing().hasWorkingFile(),
+                             [&](const std::string &name)
+                             {
+                                 orientation = input::viewPreset(QString::fromStdString(name));
+                                 if (!orientation)
+                                     throw std::invalid_argument("未知标准视图");
+                             },
                              [&](Point3d point, double tolerance, std::optional<Point3d> base)
                              {
                                  if (!snaps)
@@ -122,7 +129,14 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
     }
     if (canvas.changed)
         canvas.changed();
-    canvas.refresh(fit);
+    // 仅在整条脚本提交成功后切换相机。中途异常不能留下半完成的视图操作。
+    if (orientation)
+    {
+        canvas.cancelPreview();
+        canvas.setView(*orientation);
+    }
+    else
+        canvas.refresh(fit);
     return output;
 }
 } // namespace pythonoda

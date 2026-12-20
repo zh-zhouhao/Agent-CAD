@@ -1,0 +1,85 @@
+#include "bridge.h"
+#include <QFileInfo>
+#include <QLibrary>
+#include <gtest/gtest.h>
+
+namespace pythonoda::scripts
+{
+// 此处只验证真实 CPython、pybind11 和宿主之间的命令契约。实体运算与 DWG 回读另由 ODA 集成测试验收。
+TEST(PythonContract, SpatialScriptAndConsole)
+{
+    QLibrary library(CAD_BINDING_PATH);
+    library.setLoadHints(QLibrary::PreventUnloadHint);
+    const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV6"));
+    ASSERT_TRUE(create) << library.errorString().toStdString();
+    auto close = [](Engine *engine) { engine->release(); };
+    auto root = QFileInfo(CAD_BINDING_PATH).absolutePath().toStdWString() + L"/python";
+    std::unique_ptr<Engine, decltype(close)> engine(create(root), close);
+    ModelSnapshot snapshot;
+    Context host{};
+    std::string view;
+    host.view = [&](const std::string &name) { view = name; };
+    host.model = [&]() -> const ModelSnapshot & { return snapshot; };
+    std::vector<oda::Edit> log;
+    host.edit = [&](const std::vector<oda::Edit> &batch)
+    {
+        std::vector<Handle> results;
+        for (const auto &edit : batch)
+        {
+            log.push_back(edit);
+            Handle id = log.size();
+            if (auto *layer = std::get_if<oda::CreateLayer>(&edit))
+                snapshot.layers[layer->name] = {};
+            else if (auto *combine = std::get_if<oda::CombineSolids>(&edit))
+            {
+                id = combine->target;
+                snapshot.entities.erase(combine->tool);
+            }
+            else if (auto *erase = std::get_if<oda::EraseEntity>(&edit))
+                snapshot.entities.erase(erase->handle);
+            else if (auto *poly = std::get_if<oda::AddPolyline>(&edit))
+                snapshot.entities[id].geometry = poly->path;
+            else if (auto *solid = std::get_if<oda::AddSolid>(&edit))
+                snapshot.entities[id].geometry = SolidInfo{bounds(solid->shape), {}};
+            else
+                snapshot.entities[id].geometry = SolidInfo{};
+            results.push_back(id);
+        }
+        return results;
+    };
+
+    const auto result = engine->run("script", CAD_SCRIPT_ROOT L"/examples/mounting_plate_3d.py", &host);
+    ASSERT_TRUE(result.ok) << result.output;
+    ASSERT_EQ(log.size(), 12u);
+    EXPECT_EQ(view, "VISO");
+    EXPECT_EQ(std::get<oda::ExtrudeProfile>(log[2]).profile, 2u);
+    EXPECT_EQ(std::get<oda::EraseEntity>(log[3]).handle, 2u);
+    for (size_t i = 4; i < log.size(); i += 2)
+    {
+        const auto &cylinder = std::get<Cylinder>(std::get<oda::AddSolid>(log[i]).shape);
+        EXPECT_EQ(cylinder.base.z, -1);
+        EXPECT_EQ(cylinder.base.x, i < 8 ? 12 : 108);
+        EXPECT_EQ(cylinder.base.y, i % 4 == 0 ? 12 : 68);
+        EXPECT_EQ(cylinder.height, 12);
+        const auto &combine = std::get<oda::CombineSolids>(log[i + 1]);
+        EXPECT_EQ(combine.target, 3u);
+        EXPECT_EQ(combine.tool, i + 1);
+        EXPECT_EQ(combine.kind, oda::BooleanKind::Subtract);
+    }
+    EXPECT_EQ(snapshot.entities.size(), 1u);
+    auto run = [&](const std::wstring &code) { return engine->run("console:block:contract", code, &host); };
+    const auto console = run(LR"PY(
+b = cad.draw.box((1,2,3), 4,5,6)
+assert b.type == "3DSOLID" and b.bounds3d == ((1,2,3),(5,7,9)) and b.volume is None
+s = cad.ops.execute("SPHERE", center=(2,3,4), radius=3).entity
+assert cad.ops.execute("UNION", target=b, tool=s).entity.id == b.id
+cad.ops.execute("VRIGHT")
+)PY");
+    ASSERT_TRUE(console.ok) << console.output;
+    EXPECT_EQ(view, "VRIGHT");
+    EXPECT_FALSE(run(L"s.id").ok);
+    EXPECT_FALSE(run(L"cad.draw.sphere((0,0,float('nan')), 1)").ok);
+    EXPECT_FALSE(run(L"cad.ops.execute('SUBTRACT', target=b)").ok);
+    EXPECT_EQ(log.size(), 15u);
+}
+} // namespace pythonoda::scripts

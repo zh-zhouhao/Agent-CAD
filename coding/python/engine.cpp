@@ -37,6 +37,13 @@ py::dict describe(Handle id)
     py::dict data;
     data["type"] = entity.scriptType();
     data["layer"] = entity.layer;
+    if (const auto *solid = std::get_if<SolidInfo>(&entity.geometry))
+    {
+        data["bounds3d"] = py::none();
+        if (solid->extents)
+            data["bounds3d"] = py::make_tuple(coordinates(solid->extents->minimum), coordinates(solid->extents->maximum));
+        data["volume"] = py::cast(solid->volume);
+    }
     if (const auto *line = std::get_if<Line>(&entity.geometry))
     {
         data["start"] = coordinates(line->start);
@@ -161,6 +168,24 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
     m.def("circle", [](const std::array<double, 3> &c, double radius, const std::wstring &layer)
           { return context().edit({oda::AddCircle{{point(c), radius}, layer}}).at(0); });
     using XYZ = std::array<double, 3>;
+    m.def("box", [](const XYZ &corner, double length, double width, double height, const std::wstring &layer)
+          { return context().edit({oda::AddSolid{Box{point(corner), length, width, height}, layer}}).at(0); });
+    m.def("cylinder", [](const XYZ &base, double radius, double height, const std::wstring &layer)
+          { return context().edit({oda::AddSolid{Cylinder{point(base), radius, height}, layer}}).at(0); });
+    m.def("sphere", [](const XYZ &center, double radius, const std::wstring &layer)
+          { return context().edit({oda::AddSolid{Sphere{point(center), radius}, layer}}).at(0); });
+    m.def("extrude", [](Handle profile, double height, const std::wstring &layer)
+          { return context().edit({oda::ExtrudeProfile{profile, height, layer}}).at(0); });
+    m.def("combine",
+          [](const std::string &name, Handle target, Handle tool)
+          {
+              using Kind = oda::BooleanKind;
+              if (name != "UNION" && name != "SUBTRACT" && name != "INTERSECT")
+                  throw std::invalid_argument("未知实体运算");
+              const auto kind = name == "UNION" ? Kind::Unite : name == "INTERSECT" ? Kind::Intersect : Kind::Subtract;
+              return context().edit({oda::CombineSolids{target, tool, kind}}).at(0);
+          });
+    m.def("view", [](const std::string &name) { context().view(name); });
     m.def("arc", [](const XYZ &a, const XYZ &b, const XYZ &c, const std::wstring &layer)
           { return context().edit({oda::AddArc{threePointArc(point(a), point(b), point(c)), layer}}).at(0); });
     m.def("rectangle", [](const XYZ &a, const XYZ &b, const std::wstring &layer)
@@ -380,7 +405,7 @@ private:
 };
 } // namespace
 
-extern "C" __declspec(dllexport) Engine *createCadPythonV5(const std::wstring &packageRoot)
+extern "C" __declspec(dllexport) Engine *createCadPythonV6(const std::wstring &packageRoot)
 {
     return new Interpreter(packageRoot);
 }

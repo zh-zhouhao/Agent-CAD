@@ -12,3 +12,17 @@ add_custom_target(cad_script_package ALL
     VERBATIM)
 add_dependencies(cad_python cad_script_package)
 set_target_properties(cad_script_package PROPERTIES FOLDER "Agent-ODA/Python")
+
+if(BUILD_TESTING)
+    # 直接加载随应用交付的 CPython 绑定，测试宿主只采集编辑请求，不链接建模器。
+    add_executable(python_contract_tests contract_test.cpp)
+    target_include_directories(python_contract_tests PRIVATE ../oda/include)
+    target_link_libraries(python_contract_tests PRIVATE Qt5::Core Agent-ODA::Core GTest::gtest_main)
+    target_compile_definitions(python_contract_tests PRIVATE
+        CAD_BINDING_PATH="$<TARGET_FILE:cad_python>" CAD_SCRIPT_ROOT=L"${PYTHONODA_ROOT}/python")
+    add_dependencies(python_contract_tests cad_python)
+    set_target_properties(python_contract_tests PROPERTIES FOLDER "Agent-ODA/Tests")
+    add_test(NAME Python.SpatialContract COMMAND python_contract_tests)
+    set_tests_properties(Python.SpatialContract PROPERTIES LABELS "python"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${python_home};PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
+endif()

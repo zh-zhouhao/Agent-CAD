@@ -99,6 +99,8 @@ class Entity(_Reference):
             raise ValueError("该多段线不支持二维直段编辑，请读取 points3d 和 bulges")
         return tuple(point[:2] for point in info["points"])
 
+    bounds3d = property(lambda self: self._field("bounds3d"))
+    volume = property(lambda self: self._field("volume"))
     position = property(lambda self: self._xy("position"))
     position3d = property(lambda self: self._field("position"))
     text = property(lambda self: self._field("text"))
@@ -293,6 +295,22 @@ class _Context:
 
 
 class _Draw:
+    def box(self, corner, length, width, height, layer="0"):
+        """以世界坐标最小角和沿 X、Y、Z 的三个尺寸创建长方体。"""
+        return Entity(_write(lambda: _native.box(_point(corner), _number(length), _number(width),
+                                                  _number(height), layer)))
+
+    def cylinder(self, base, radius, height, layer="0"):
+        """从底面圆心沿 +Z 创建圆柱。"""
+        return Entity(_write(lambda: _native.cylinder(_point(base), _number(radius), _number(height), layer)))
+
+    def sphere(self, center, radius, layer="0"):
+        return Entity(_write(lambda: _native.sphere(_point(center), _number(radius), layer)))
+
+    def extrude(self, profile, height, layer="0"):
+        """拉伸平面圆或闭合直线段多段线，负高度沿 -Z，保留轮廓。"""
+        return Entity(_write(lambda: _native.extrude(profile.id, _number(height), layer)))
+
     def text(self, position, text, height=3.5, rotation=0, layer="0"):
         return Entity(_write(lambda: _native.text(_point(position), text, _number(height), _number(rotation), layer)))
 
@@ -374,7 +392,15 @@ class _Operations:
     def _execute(self, name, params):
         if name == "DIMVERTICAL":
             return _result([draw.dim_linear(**params, angle=90).id])
-        creators = {"TEXT": draw.text, "DIMALIGNED": draw.dim_aligned, "DIMLINEAR": draw.dim_linear,
+        if name in ("VISO", "VTOP", "VFRONT", "VRIGHT", "VLEFT", "VBACK", "VBOTTOM") and not params:
+            _native.view(name)
+            return _result([])
+        if name in ("UNION", "SUBTRACT", "INTERSECT"):
+            if set(params) != {"target", "tool"}:
+                raise ValueError("实体布尔运算需要明确指定 target 和 tool")
+            return _result([_native.combine(name, params["target"].id, params["tool"].id)])
+        creators = {"BOX": draw.box, "CYLINDER": draw.cylinder, "SPHERE": draw.sphere, "EXTRUDE": draw.extrude,
+                    "TEXT": draw.text, "DIMALIGNED": draw.dim_aligned, "DIMLINEAR": draw.dim_linear,
                     "DIMRADIUS": draw.dim_radius, "DIMDIAMETER": draw.dim_diameter, "LINE": draw.line, "CIRCLE": draw.circle, "ARC": draw.arc,
                     "PLINE": draw.polyline, "POLYLINE": draw.polyline,
                     "RECT": draw.rectangle, "RECTANG": draw.rectangle, "RECTANGLE": draw.rectangle}
