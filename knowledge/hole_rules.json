@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "id": "EX-FLANGE-08",
+      "version": "1.0",
+      "title": "八孔法兰 · 示例",
+      "source": "PythonOda 法兰案例 / 默认 FLANGE，非企业标准",
+      "keywords": [
+        "法兰",
+        "螺栓孔",
+        "孔位",
+        "均布",
+        "分度圆",
+        "法兰盘"
+      ],
+      "rule": {
+        "scope": "layer",
+        "layer": "螺栓孔",
+        "diameter": 14,
+        "tolerance": 0.1,
+        "gap": 2,
+        "layout": true,
+        "count": 8,
+        "pitch": 120,
+        "angle": 22.5,
+        "cx": 0,
+        "cy": 0,
+        "tx": 110,
+        "ty": 80,
+        "height": 3.5
+      }
+    },
+    {
+      "id": "EX-PLATE4",
+      "version": "1.0",
+      "title": "四孔板 · 示例",
+      "source": "PythonOda 录制模板 / PLATE4，非企业标准",
+      "keywords": [
+        "四孔板",
+        "安装孔",
+        "PLATE4",
+        "录制"
+      ],
+      "rule": {
+        "scope": "layer",
+        "layer": "安装孔",
+        "diameter": 12,
+        "tolerance": 0.1,
+        "gap": 2,
+        "layout": false,
+        "count": 4,
+        "pitch": 100,
+        "angle": 0,
+        "cx": 0,
+        "cy": 0,
+        "tx": 430,
+        "ty": 220,
+        "height": 3.5
+      }
+    },
+    {
+      "id": "EX-PLATE",
+      "version": "1.0",
+      "title": "定位孔 · 示例",
+      "source": "PythonOda 四孔板 / PLATE，非企业标准",
+      "keywords": [
+        "HOLES",
+        "定位孔",
+        "归层"
+      ],
+      "rule": {
+        "scope": "layer",
+        "layer": "HOLES",
+        "diameter": 10,
+        "tolerance": 0.1,
+        "gap": 2,
+        "layout": false,
+        "count": 4,
+        "pitch": 100,
+        "angle": 0,
+        "cx": 0,
+        "cy": 0,
+        "tx": 180,
+        "ty": 90,
+        "height": 3.5
+      }
+    }
+  ]
+}
