@@ -12,32 +12,40 @@ Api apiForEndpoint(const QUrl &url)
     return path.endsWith("/responses") ? Api::Responses : Api::ChatCompletions;
 }
 
-QJsonObject request(const QString &model, const QString &task, Stage stage, const QJsonObject &summary, Api api)
+QJsonObject request(const QString &model, const QString &task, Stage stage, const QJsonObject &summary, Api api, const QJsonArray &recent)
 {
-    // 纯对话与连通性检查只包含用户问题，不附加图纸上下文，也不声明任何工具。
-    QString policy = "你是 CAD 助手。请用用户的语言直接回答，当前只读，无法访问或修改图纸。";
-    QString input = task;
+    // 历史只含同一网关已经收到的任务与有限回复，不读取屏幕上的本地日志或几何明细。
+    QString policy = "你是 CAD 助手。结合上下文，用用户的语言简洁回答。当前仅对话，不能访问或修改图纸。";
+    QJsonObject turn{{"task", task}};
+    if (!recent.isEmpty())
+        turn["recent"] = recent;
     if (stage != Stage::Chat)
     {
-        policy = "你是 CAD 制图助手。只输出一个 JSON 对象，不加 Markdown、代码或命令。"
-                 "action 表示动作，message 是简短的中文说明，不得声称已改图。默认只有 action 和 message 两个字符串字段。"
-                 "问候、普通对话或不支持的请求用 answer 回答，示例 {\"action\":\"answer\",\"message\":\"你好！\"}。";
+        policy = "你是 PythonOda 内的 CAD 助手。优先解决 task，recent 是之前几轮的参考，不重复执行旧任务。"
+                 "普通技术问题、用法、Python 示例或闲聊请直接回答；追问时利用之前给出的信息。"
+                 "只返回一个 JSON 对象，不加 Markdown 围栏。action 为动作，message 为简洁答复。"
+                 "答疑或补问示例 {\"action\":\"answer\",\"message\":\"圆心在哪里？\"}。"
+                 "用户只问方法或假设时用 answer。执行操作只能提出方案，宿主另行请求确认，不能宣称已写入。"
+                 "缺参数只问缺少的部分，不猜数值。多项操作先澄清顺序。禁止返回工具调用或执行脚本。";
         if (stage == Stage::Inspect)
-            policy +=
-                "可依据统计回答图纸问题。只有用户要求检查、修正孔或生成孔位表时用 check_holes。"
-                "用户明确要求新画一个二维圆时，直接提出 draw_circle 方案，额外提供一个 args 对象。空白图也能画圆，宿主会在用户确认后建层并绘制。"
-                "示例：在轮廓层以 (10,-20) 为圆心画半径 5 的圆，输出"
-                "{\"action\":\"draw_circle\",\"message\":\"请核对圆心、尺寸和图层。\",\"args\":{\"x\":10,\"y\":-20,\"radius\":5,\"layer\":\"轮廓\"}}"
-                "。"
-                "x、y 是绝对坐标。用户给直径时用 diameter 替代 radius，直接填写原直径，二者只能给一个。"
-                "坐标和尺寸用 JSON 数字，按图形单位。layer 是图层名字符串，未指定时用 \"0\"。"
-                "只使用本次任务中的参数，缺少圆心或尺寸、有歧义或需多项操作时用 answer 请用户补全整条指令，禁止猜测。";
+            policy += "observation 是本次统计。图纸具体参数由本地工具查询，不因缺少坐标而拒绝。"
+                      "只有孔位规范检查、修孔或生成孔位表用 check_holes（无 args）。"
+                      "以下动作必须增加一个 args 对象，所有坐标、尺寸及比例用 JSON 数字。"
+                      "describe 查询：topic 为 drawing、layers、selection、object 或 circle。"
+                      "draw_circle 新画二维圆：x,y 和 radius 或 diameter，二选一，另可给 layer 字符串，默认 0 层。"
+                      "draw_line 画直线、draw_rectangle 画矩形：x1,y1,x2,y2 两端点或对角点，可选 layer。"
+                      "resize_circle 改已有圆：radius 新半径、diameter 新直径、factor 倍数、delta 半径增量四选一。"
+                      "减半示例 {\"action\":\"resize_circle\",\"message\":\"请核对新半径\",\"args\":{\"factor\":0.5}}。"
+                      "set_center 改已有圆心：x,y。move 移动或 copy 复制一份：dx,dy 相对位移。"
+                      "set_layer 改层、create_layer 建层：layer 字符串。move、copy、set_layer 可加 target，"
+                      "明确要求选中对象用 selected，圆用 circle，否则 auto。"
+                      "本地自动定位选中对象、上次操作对象或唯一对象，无需提供句柄。一次只操作一个目标。";
         else
-            policy += "当前为孔位检查后的决策阶段。用户只要求检查或存在阻断时必须用 answer。"
-                      "明确要求修改时可选 repair，单独制表选 table，修正并制表选 repair_table。"
-                      "只能遵循面板已设规则，其他需求用 answer 说明限制。";
-        input = QString::fromUtf8(QJsonDocument(QJsonObject{{"task", task}, {"observation", summary}}).toJson(QJsonDocument::Compact));
+            policy += "已完成孔位检查。只要求检查或有阻断用 answer。要求修正选 repair，仅制表选 table，修正并制表选 repair_table。"
+                      "只能遵循已选规则，不附加 args。";
+        turn["observation"] = summary;
     }
+    const auto input = stage == Stage::Chat && recent.isEmpty() ? task : QString::fromUtf8(QJsonDocument(turn).toJson(QJsonDocument::Compact));
 
     // 部分兼容网关不支持 response_format。结构化动作一律在本地验证，普通文本只能展示。
     if (api == Api::Responses)
@@ -63,6 +71,69 @@ QJsonObject circleArguments(const QJsonObject &args)
     if (layer.isEmpty() || layer.size() > 255 || layer != layer.trimmed() || layer.toUtf8().contains('\0'))
         throw std::runtime_error("绘圆图层名无效，请核对名称。");
     return {{"x", x}, {"y", y}, {"radius", radius}, {"layer", layer}};
+}
+
+QJsonObject toolArguments(const QString &action, QJsonObject args)
+{
+    if (action == "draw_circle")
+        return circleArguments(args);
+    const bool line = action == "draw_line" || action == "draw_rectangle";
+    const bool offset = action == "move" || action == "copy";
+    const bool resize = action == "resize_circle";
+    const bool layer = action == "create_layer" || action == "set_layer";
+    const bool center = action == "set_center";
+    const bool query = action == "describe";
+    if (!(line || offset || resize || layer || center || query))
+        throw std::runtime_error("模型返回了未开放的动作，已停止。");
+
+    // 白名单以外的字段一律拒绝，尤其不能由网关提供目标句柄或内部方案快照。
+    auto fields = args;
+    if (offset || action == "set_layer")
+    {
+        if (fields.contains("target"))
+        {
+            const auto target = fields.take("target").toString();
+            if (target != "auto" && target != "circle" && target != "selected")
+                throw std::runtime_error("目标范围不明确，请先选择一个对象。");
+        }
+    }
+    if (layer || (line && fields.contains("layer")))
+    {
+        const auto name = fields.take("layer").toString();
+        if (name.trimmed().isEmpty() || name.size() > 255 || name.contains(QChar::Null))
+            throw std::runtime_error("图层名无效。");
+    }
+    if (query)
+    {
+        const auto topic = fields.take("topic").toString();
+        if (topic != "drawing" && topic != "layers" && topic != "selection" && topic != "object" && topic != "circle")
+            throw std::runtime_error("请说明要查看图纸、图层、选集还是对象。");
+    }
+    auto number = [&](const char *key)
+    {
+        const auto value = fields.take(key);
+        if (!value.isDouble() || !std::isfinite(value.toDouble()))
+            throw std::runtime_error("缺少有效的数值参数，请补充尺寸或坐标。");
+    };
+    if (resize)
+    {
+        if (fields.size() != 1)
+            throw std::runtime_error("修改圆的尺寸时，请只给出一个尺寸或比例。");
+        for (auto key : {"radius", "diameter", "factor", "delta"})
+            if (fields.contains(key))
+                number(key);
+    }
+    if (line)
+        for (auto key : {"x1", "y1", "x2", "y2"})
+            number(key);
+    if (center || offset)
+    {
+        number(center ? "x" : "dx");
+        number(center ? "y" : "dy");
+    }
+    if (!fields.isEmpty())
+        throw std::runtime_error("模型返回了未开放的参数，已停止。");
+    return args;
 }
 
 struct Reply
@@ -174,13 +245,14 @@ Decision parse(Stage stage, const QByteArray &body)
         return {"answer", text};
     Decision decision{content.value("action").toString(), content.value("message").toString().trimmed()};
     const auto &intent = decision.action;
-    const bool circle = stage == Stage::Inspect && intent == "draw_circle";
-    const bool allowed = circle || intent == "answer" ||
+    const bool tool = stage == Stage::Inspect && intent != "answer" && intent != "check_holes";
+    const bool allowed = tool || intent == "answer" ||
                          (stage == Stage::Inspect ? intent == "check_holes" : (intent == "repair" || intent == "table" || intent == "repair_table"));
-    if (!allowed || content.size() != (circle ? 3 : 2) || decision.message.isEmpty() || decision.message.size() > (intent == "answer" ? 32000 : 1200))
+    if (!allowed || content.size() != (tool ? 3 : 2) || decision.message.isEmpty() || decision.message.size() > (intent == "answer" ? 32000 : 1200) ||
+        (tool && !content.value("args").isObject()))
         throw std::runtime_error("模型返回了无效 JSON 或未开放的动作，已停止");
-    if (circle)
-        decision.arguments = circleArguments(content.value("args").toObject());
+    if (tool)
+        decision.arguments = toolArguments(intent, content.value("args").toObject());
     return decision;
 }
 } // namespace pythonoda::assistant

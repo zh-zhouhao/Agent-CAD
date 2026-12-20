@@ -1,4 +1,5 @@
 #pragma once
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QUrl>
 
@@ -22,10 +23,11 @@ struct Decision
 {
     QString action;
     QString message;
-    // 仅绘圆动作携带本地校验、归一化后的参数，不透传模型提供的其他字段。
+    // 模型只建议白名单参数。文档身份、选集和对象引用由宿主独立维护。
     QJsonObject arguments{};
 };
 
-QJsonObject request(const QString &model, const QString &task, Stage stage, const QJsonObject &summary, Api api = Api::ChatCompletions);
+QJsonObject request(const QString &model, const QString &task, Stage stage, const QJsonObject &summary, Api api = Api::ChatCompletions,
+                    const QJsonArray &recent = {});
 Decision parse(Stage stage, const QByteArray &body);
 } // namespace pythonoda::assistant
