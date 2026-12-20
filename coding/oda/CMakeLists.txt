@@ -37,7 +37,10 @@ target_link_libraries(oda_adapter PUBLIC PythonOda::Core Qt5::Gui PRIVATE ODA::D
 set_target_properties(oda_adapter PROPERTIES FOLDER "PythonOda/SDK")
 
 if(BUILD_TESTING)
-    add_executable(oda_integration_tests tests/runtime_test.cpp tests/drawing_test.cpp tests/viewport_test.cpp)
+    add_library(oda_fixture_tests OBJECT tests/spatial_roundtrip_test.cpp)
+    target_link_libraries(oda_fixture_tests PRIVATE PythonOda::Oda PythonOda::Storage ODA::Drawings GTest::gtest)
+    set_target_properties(oda_fixture_tests PROPERTIES FOLDER "PythonOda/Tests")
+    add_executable(oda_integration_tests $<TARGET_OBJECTS:oda_fixture_tests> tests/runtime_test.cpp tests/drawing_test.cpp tests/viewport_test.cpp)
     target_link_libraries(oda_integration_tests PRIVATE PythonOda::Oda PythonOda::Storage GTest::gtest_main)
     set_target_properties(oda_integration_tests PROPERTIES FOLDER "PythonOda/Tests")
     add_test(NAME OdaSdk.Integration COMMAND oda_integration_tests)
