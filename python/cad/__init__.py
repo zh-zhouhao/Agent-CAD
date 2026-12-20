@@ -31,6 +31,8 @@ def _write(operation, *args):
 
 
 class _Reference:
+    __slots__ = ("_generation",)
+
     def __init__(self):
         self._generation = _generation
 
@@ -40,6 +42,9 @@ class _Reference:
 
 
 class Entity(_Reference):
+    # 禁止 Python 悄悄创建同名属性。所有几何写入必须经过宿主事务和可写性检查。
+    __slots__ = ("_handle",)
+
     def __init__(self, handle):
         super().__init__()
         self._handle = handle
@@ -71,25 +76,80 @@ class Entity(_Reference):
     def delete(self):
         _write(_native.erase, [self.id])
 
-    def __getattr__(self, name):
-        if name not in ("start", "end", "center", "radius", "normal", "start3d", "end3d", "center3d"):
-            raise AttributeError(name)
+    def _field(self, name):
         info = self._data()
-        key = name.removesuffix("3d")
-        if key not in info:
-            raise AttributeError(name)
-        value = info[key]
-        if key in ("start", "end", "center") and key == name:
-            if value[2] != 0 or info["normal"] != (0, 0, 1):
-                raise ValueError("空间几何请使用 3d 属性")
-            return value[:2]
-        return value
+        if name not in info:
+            raise AttributeError(f"{info['type']} 没有属性 {name}")
+        return info[name]
+
+    def _xy(self, name):
+        point = self._field(name)
+        if point[2] != 0 or self.normal != (0, 0, 1):
+            raise ValueError("空间几何请使用 3d 属性")
+        return point[:2]
+
+    def _set_point(self, name, value):
+        _write(lambda: _native.set_point(self.id, name, _point(value)))
+
+    start3d = property(lambda self: self._field("start"))
+    end3d = property(lambda self: self._field("end"))
+    center3d = property(lambda self: self._field("center"))
+    normal = property(lambda self: self._field("normal"))
+    start = property(lambda self: self._xy("start"), lambda self, v: self._set_point("start", v))
+    end = property(lambda self: self._xy("end"), lambda self, v: self._set_point("end", v))
+    center = property(lambda self: self._xy("center"), lambda self, v: self._set_point("center", v))
+
+    @property
+    def radius(self):
+        return self._field("radius")
+
+    @radius.setter
+    def radius(self, value):
+        _write(lambda: _native.set_radius([self.id], _number(value)))
+
+
+class Layer(_Reference):
+    __slots__ = ("_name",)
+
+    def __init__(self, name):
+        super().__init__()
+        self._name = name
+
+    @property
+    def name(self):
+        self._check()
+        return self._name
+
+    def _set(self, lock, value):
+        if not isinstance(value, bool):
+            raise ValueError("图层状态必须是布尔值")
+        return _native.set_layer(self.name, lock, value if lock else not value)
+
+    @property
+    def locked(self):
+        return _native.layer_state(self.name)[0]
+
+    @locked.setter
+    def locked(self, value):
+        _write(self._set, True, value)
+
+    @property
+    def visible(self):
+        return _native.layer_state(self.name)[1]
+
+    @visible.setter
+    def visible(self, value):
+        _write(self._set, False, value)
+
+    @property
+    def frozen(self):
+        return _native.layer_state(self.name)[2]
 
 
 class _Layers(_Reference):
     def __iter__(self):
         self._check()
-        return iter(SimpleNamespace(name=name) for name in _native.layers())
+        return iter(tuple(Layer(name) for name in _native.layers()))
 
     def get(self, name):
         return next((layer for layer in self if layer.name.casefold() == name.casefold()), None)
@@ -103,6 +163,11 @@ class _Layers(_Reference):
 
 
 class Document(_Reference):
+    @property
+    def has_working_file(self):
+        self._check()
+        return _native.has_working_file()
+
     @property
     def name(self):
         self._check()
@@ -175,6 +240,11 @@ class _Operations:
         elif name == "CIRCLE":
             created = draw.circle(**params)
             changed = 1
+        elif name in ("LAYLOCK", "LAYUNLOCK", "LAYON", "LAYOFF") and set(params) == {"layer"}:
+            layer = _Layers().get(params["layer"])
+            if layer is None:
+                raise ValueError("图层不存在")
+            changed = layer._set(name in ("LAYLOCK", "LAYUNLOCK"), name in ("LAYLOCK", "LAYON"))
         elif name == "ZOOM_EXTENTS" and not params:
             _native.fit()
             changed = 0
@@ -185,6 +255,8 @@ class _Operations:
                 changed = _native.change(handles, params["layer"])
             elif name == "MOVE" and set(params) == {"delta"}:
                 changed = _native.move(handles, _point(params["delta"]))
+            elif name == "RADIUS" and set(params) == {"radius"}:
+                changed = _native.set_radius(handles, _number(params["radius"]))
             elif name == "ERASE" and not params:
                 changed = _native.erase(handles)
             else:

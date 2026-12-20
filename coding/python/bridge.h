@@ -15,6 +15,8 @@ struct Context
     std::function<const ModelSnapshot &()> model;
     std::function<std::vector<Handle>(const std::vector<oda::Edit> &)> edit;
     std::function<void()> fit;
+    std::function<std::size_t(const std::vector<Handle> &, oda::GeometryField, const oda::FieldValue &)> geometry;
+    bool workingFile;
 };
 
 struct Plugin

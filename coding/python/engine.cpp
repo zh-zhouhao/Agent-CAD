@@ -56,6 +56,7 @@ py::dict describe(Handle id)
 PYBIND11_EMBEDDED_MODULE(_cad_native, m)
 {
     m.def("name", [] { return context().name; });
+    m.def("has_working_file", [] { return context().workingFile; });
     m.def("path", [] { return context().path; });
     m.def("selection", [] { return context().selection; });
     m.def("entity", &describe);
@@ -75,6 +76,31 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
                   out.push_back(entry.first);
               return out;
           });
+    m.def("layer_state",
+          [](const std::wstring &name)
+          {
+              const auto &flags = context().model().layers.at(name);
+              return py::make_tuple(flags.locked, !flags.off && !flags.frozen, flags.frozen);
+          });
+    m.def("set_layer",
+          [](const std::wstring &name, bool lock, bool value)
+          {
+              const auto &flags = context().model().layers.at(name);
+              if (!lock && flags.frozen)
+                  throw std::invalid_argument("冻结图层不支持显隐编辑");
+              if ((lock ? flags.locked : flags.off) == value)
+                  return std::size_t{0};
+              return context().edit({oda::SetLayerFlag{name, lock ? oda::LayerFlag::Locked : oda::LayerFlag::Off, value}}).size();
+          });
+    m.def("set_point",
+          [](Handle id, const std::string &key, const std::array<double, 3> &coords)
+          {
+              using Field = oda::GeometryField;
+              if (key != "start" && key != "end" && key != "center")
+                  throw std::invalid_argument("未知坐标属性");
+              return context().geometry({id}, key == "start" ? Field::Start : key == "end" ? Field::End : Field::Center, point(coords));
+          });
+    m.def("set_radius", [](const std::vector<Handle> &ids, double radius) { return context().geometry(ids, oda::GeometryField::Radius, radius); });
     m.def("ensure", [](const std::wstring &name) { context().edit({oda::CreateLayer{name}}); });
     m.def("line", [](const std::array<double, 3> &a, const std::array<double, 3> &b, const std::wstring &layer)
           { return context().edit({oda::AddLine{{point(a), point(b)}, layer}}).at(0); });
@@ -191,7 +217,7 @@ private:
 };
 } // namespace
 
-extern "C" __declspec(dllexport) Engine *createCadPythonV1()
+extern "C" __declspec(dllexport) Engine *createCadPythonV2()
 {
     return new Interpreter;
 }

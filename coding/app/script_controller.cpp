@@ -45,7 +45,7 @@ QString ScriptController::invoke(const std::string &action, const QString &arg, 
         throw std::runtime_error("脚本组件未安装");
     if (!engine_)
     {
-        auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV1"));
+        auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV2"));
         if (!create)
             throw std::runtime_error(library_.errorString().toStdString());
         engine_ = create();
@@ -72,7 +72,9 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                              {session.selection().begin(), session.selection().end()},
                              [&]() -> const ModelSnapshot & { return session.model(); },
                              [&](const auto &batch) { return session.apply(batch); },
-                             [&] { fit = true; }};
+                             [&] { fit = true; },
+                             [&](const auto &ids, auto field, const auto &value) { return session.setGeometry(ids, field, value); },
+                             session.drawing().hasWorkingFile()};
     QString output;
     try
     {

@@ -130,5 +130,61 @@ print(len(doc.model_space))
     EXPECT_EQ(firstDifference(before, session.model()), "");
     enter("UNDO");
     EXPECT_EQ(firstDifference(original, session.model()), "");
+
+    run(R"PY(import cad
+doc = cad.context.active_document
+assert not doc.has_working_file and not doc.path
+layer = doc.layers.ensure("加工孔")
+line = cad.draw.line((0,0),(1,2))
+line.start, line.end = (12, 20), (15, 22)
+assert line.start == (12, 20) and line.end == (15, 22)
+a = cad.draw.circle((0,0),2)
+a.center, a.radius = (50, 30), 4
+b = cad.draw.circle((10,10),3,layer=layer.name)
+assert doc.entity(a.id).center == (50, 30) and a.radius == 4
+assert layer.visible and not layer.frozen and not layer.locked
+layer.visible = False
+assert not layer.visible
+assert cad.ops.execute("LAYON", layer=layer.name).changed_count == 1
+layer.locked = True
+assert layer.locked and layer.visible
+cad.stale_layer = layer
+)PY");
+    const auto locked = session.model();
+    EXPECT_TRUE(locked.layers.at(L"加工孔").locked);
+    EXPECT_THROW(run("import cad\nprint(cad.stale_layer.locked)"), std::runtime_error);
+    EXPECT_THROW(run(R"PY(import cad
+line,a,b = cad.context.active_document.model_space
+line.end = (7, 9)
+try:
+    b.radius = 5
+except ValueError:
+    pass
+)PY"),
+                 std::runtime_error);
+    EXPECT_EQ(firstDifference(locked, session.model()), "");
+    EXPECT_THROW(run("import cad\ncad.context.active_document.model_space[0].center = (2,3)"), std::runtime_error);
+    EXPECT_THROW(run("import cad\ncad.context.active_document.model_space[0].start = (2,3,5)"), std::runtime_error);
+    EXPECT_THROW(run("import cad\ncad.context.active_document.model_space[1].radius = False"), std::runtime_error);
+    ids.clear();
+    for (const auto &entry : locked.entities)
+        ids.push_back(entry.first);
+    session.select(ids, false, false);
+    auto resize = [&] { return scripts.execute(*page, "script", root + "/examples/resize_holes.py"); };
+    EXPECT_THROW(resize(), std::runtime_error);
+    EXPECT_EQ(firstDifference(locked, session.model()), "");
+    run("import cad\ncad.context.active_document.layers.get('加工孔').locked = False");
+    const auto unlocked = session.model();
+    EXPECT_TRUE(resize().contains("实际修改 2 个"));
+    EXPECT_TRUE(resize().contains("实际修改 0 个"));
+    auto working = temp.filePath("孔径校验.dwg");
+    session.saveAs(working.toStdWString());
+    EXPECT_EQ(run("import cad\ndoc = cad.context.active_document\nassert doc.has_working_file\nprint(doc.path)"), working);
+    EXPECT_EQ(firstDifference(session.model(), oda::Drawing::open(runtime, working.toStdWString())->snapshot()), "");
+    enter("UNDO");
+    EXPECT_EQ(firstDifference(unlocked, session.model()), "");
+    EXPECT_TRUE(session.modified());
+    enter("REDO");
+    EXPECT_FALSE(session.modified());
 }
 } // namespace pythonoda
