@@ -1,48 +1,49 @@
-# 以 zhpkg 登记 ODA Drawings
+# ODA Drawings 本机登记
 
-## 取得可用开发包
+## 官方试用包
 
-从 [ODA 官方试用入口](https://www.opendesign.com/free-trial) 申请或使用企业获准的会员下载渠道。申请人需自行核对有效期、使用设备、用途、调试和分发限制。只在获准的安装位置使用 SDK。评估环境不生成发布包。
+仓库只管理适配代码和登记工具。由有权限的申请人使用官方激活器取得 C++ 包。不要将激活包、用户配置、含临时下载地址的日志、导入库或运行库加入 Git。SDK 始终留在原安装目录。
 
-本项目选择 Windows x64 动态库模式。需按实际包的开发说明确认与 MSVC v143、动态 CRT 的兼容性。先清点头文件目录、导入库、数据库 DLL、其余依赖模块、示例和激活方式。如果只有查看器或运行时文件，应向 ODA 确认 C++ 开发文件的获取途径。
-
-## 为什么采用本地登记
-
-保留 ZhFramework 的 `<zhpkg>/<triplet>/<包名>` 层次和 CMake Config 包发现方式。为减少复制和误分发，私有 SDK 文件原地保留。脚本只在下列目录生成本项目的查找配置和本机元数据。
-
-```text
-3rd/zhpkg/x64-windows-md-zh/oda-drawings/
-└── share/OdaDrawings/
-    ├── OdaDrawingsConfig.cmake
-    ├── Release.json
-    └── Debug.json       仅有匹配的调试包时登记
-```
-
-每份元数据包含包版本、配置、目录、两个入口头文件、指定的导入库及主 DLL 的路径与校验值。它只校验登记范围内的文件，不能证明供应商身份、许可证状态或其他动态模块完整性。首次接收时另行记录官方来源与压缩包校验值。不得将本机元数据、SDK、激活文件或密钥提交到 Git。
-
-## 操作步骤
-
-以下为 PowerShell 7 参数模板。角括号内名称必须根据实际下载内容及相应版本的示例工程替换。所有文件路径均相对于 `SdkRoot`，允许多个头文件目录和导入库。
+在仓库根目录用 PowerShell 7 运行下列命令。本机已完成登记，只有换包或修改包配置后才需更新。
 
 ```powershell
-$params = @{
-    SdkRoot          = '<获准使用的 SDK 根路径>'
-    Version          = '<SDK版本>'
-    Configuration    = 'Release'
-    IncludeDirectory = @('<包含 OdaCommon.h 的目录>', '<包含 DbDatabase.h 的目录>')
-    Library          = @('<数据库导入库相对路径.lib>', '<其他所需导入库相对路径.lib>')
-    DatabaseDll      = '<提供数据库符号的 DLL 相对路径.dll>'
-}
-.\package_tools\zhpkg\Register-OdaDrawings.ps1 @params
+$sdk = '.\3rd\oda-trial\activator\ODAToolkit'
+.\package_tools\zhpkg\Register-OdaTrial.ps1 -SdkRoot $sdk
+# 已有登记的机器确认版本后才加 -Replace
 .\build_tools\cmake_configure.bat vs2022-x64-oda-release
 .\build_tools\cmake_build.bat vs2022-x64-oda-release
 .\build_tools\cmake_test.bat vs2022-x64-oda-release
+.\build_tools\Start-Oda.ps1 -Target oda_sdk_probe
 ```
 
-若多个头文件在同一目录，仅列出该目录一次。升级时核实变化，再使用 `-Replace` 更新已有登记并重新配置。脚本先校验再替换清单。目标 `ODA::Drawings` 只向真实 SDK 使用方提供头文件和链接依赖。调试与 CTest 使用登记的运行目录，避免将整个 SDK 拷入输出目录。
+本机 `27.10` 安装树使用 `vc16_amd64dll`。脚本按唯一的 `TD_DbCore_<版本>_16.dll` 选择版本。该库导出 `OdDbDatabase::desc`。`TD_Db`、`TD_DbIO`、`TD_DbEntities`、`WinBitmap` 等模块也必须齐备。`OdTrial.dll` 从官方运行目录或 `ODAToolkit` 的上级激活器目录发现，核对 x64 PE 和 Open Design Alliance 签名。
 
-## 验证口径
+登记生成 `3rd/zhpkg/x64-windows-md-zh/oda-drawings/share/OdaDrawings/Release.json` 与同目录的 `OdaDrawingsConfig.cmake`。清单包含入口头、链接库和选定运行模块的路径及 SHA-256。CMake 配置时重算这些摘要，运行脚本重新检查运行模块。校验只覆盖清单内容。不能据此推断全部 SDK 文件完整、许可有效期或可分发权。
 
-- `Packaging.OdaRegistration` 使用隔离的测试文件验证包管理机制。`LoadedModule` 用 Windows 系统 DLL 验证路径识别。两者不依赖 ODA。
-- `OdaSdk.LinkAndLoad` 只在 SDK 预设中出现。候选探针使用 `OdaCommon.h`、`DbDatabase.h` 与 `OdDbDatabase::desc`，检查编译、链接和主 DLL 的文件身份。具体符号、预处理宏和依赖要按实包验证。探针不初始化数据库。
-- 通过该检查后，仍需按开发包规定完成授权和初始化、DWG 读取与遍历、创建图层和实体、另存副本、关闭重开、视图验证及兼容性记录。
+`ODA::Drawings` 限于 SDK 适配层、探针和测试夹具。试用版按实际官方工程传递 `_TOOLKIT_IN_DLL_` 和 `TEIGHA_TRIAL`，仅使用 Release。SDK 头文件需先包含 `OdaCommon.h`。开发机用命令行或 Ctrl+F5 运行，避免附加调试器。
+
+## 其他获准的动态开发包
+
+使用 [Register-OdaDrawings.ps1](Register-OdaDrawings.ps1) 的通用参数。按对应版本的示例工程核对目录和库，路径相对 `SdkRoot`。普通开发包不传 `-Trial`。调试包需单独登记，禁止把 Release 的文件当作 Debug 使用。
+
+```powershell
+$params = @{
+    SdkRoot          = '<获准的开发包根目录>'
+    Version          = '<版本>'
+    Configuration    = 'Release'
+    IncludeDirectory = @('<包含 OdaCommon.h 的目录>', '<包含 DbDatabase.h 的目录>', '<其他服务头目录>')
+    Library          = @('<数据库导入库.lib>', '<其他依赖.lib>')
+    DatabaseDll      = '<提供数据库导出符号的主 DLL>'
+    AdditionalRuntime = @('<同目录运行模块>')
+}
+.\package_tools\zhpkg\Register-OdaDrawings.ps1 @params
+```
+
+## 验证分层
+
+1. `Packaging.OdaRegistration` 使用隔离测试目录和 GoogleTest PE 文件，验证登记、配置隔离、模块缺失和内容变化。
+2. `OdaSdk.LinkAndLoad` 用真实导出符号强制链接，比较加载的数据库 DLL 和登记文件的身份。
+3. `OdaSdk.Integration` 验证真实初始化、数据库、几何、事务、三版 DWG、图形设备及文档级命令。
+4. `Desktop.Workspace` 通过 Qt 控件测试，脚本预设还加载 CPython 并从 CAD 命令行执行插件。`Desktop.Startup` 运行实际可执行文件的隐藏窗口自检。
+
+当 SDK、编译器、驱动或许可状态变化时，需重新完成以上检查。

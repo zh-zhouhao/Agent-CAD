@@ -1,57 +1,78 @@
 # PythonOda
 
-目标是用 ODA Drawings 构建独立桌面 CAD，再从同一文档和命令系统提供 Python 扩展。当前处于阶段 A，已实现本机依赖登记、运行库身份检查和样图文件保护。真实 ODA 链接、授权初始化、DWG 读写、桌面应用与 Python 扩展仍待验证或开发。
+基于 ODA Drawings 的 Windows 桌面 CAD，使用 Qt Widgets 构建工作区，按需加载 CPython 和 pybind11。当前是本机技术评估版本。原图保持共享只读，只允许写入不存在的新 DWG 副本。不要用它覆盖生产图纸或打包分发试用组件。
 
-## 工程导航
+## 在已配置的开发机上运行
 
-| 路径 | 作用 |
+1. 双击 [start_python_cad.bat](build_tools/start_python_cad.bat)。仅使用原生 CAD 可双击 [start_cad.bat](build_tools/start_cad.bat)。启动脚本检查登记的运行库并为当前进程准备依赖路径。直接从资源管理器双击构建目录里的 exe 可能找不到 DLL。
+2. 在工具栏点“插件”，再点“加载清单”，选择 [四孔板清单](python/plugins/plate/plugin.json)，关闭插件管理器。
+3. 在底部命令栏输入 `PLATE` 并回车。预期为 160 × 90 的轮廓、4 个半径为 5 的孔，以及每个孔的十字中心线。点选圆周查看圆心、半径、法向与图层。
+4. 点“保存副本”，指定新的 DWG 文件。再点“打开”检查副本。保存副本保持当前工作路径和修改标记。切回原标签，输入 `UNDO` 一次撤销整板，`REDO` 恢复。
+5. 点“运行脚本”选择 [inspect_current.py](python/examples/inspect_current.py)，在底部查看模型空间统计。更多示例见 [Python 开发说明](python/README.md)。
+
+脚本在当前用户权限下同步执行。只运行已审查的可信脚本和插件。激活器、开发包、本机配置、生成的图纸都不进入 Git。
+
+## 原生操作
+
+| 入口 | 行为 |
 | --- | --- |
-| [coding](coding/CMakeLists.txt) | CMake 源目录，使用 VS2022、C++17、x64 与动态 CRT |
-| [build_tools](build_tools) | 配置、构建与测试入口。失败时返回非零退出码 |
-| [package_tools](package_tools/vcpkg.json) | vcpkg、overlay、清单与 [ODA 自管包说明](package_tools/zhpkg/README.md) |
-| [coding/oda](coding/oda) | 真实 SDK 专用链接检查与 Windows 已加载模块的身份校验 |
-| [coding/storage](coding/storage) | 原图共享只读保护、分块指纹与文件错误分类 |
-| [tools/dwg_audit](tools/dwg_audit) | 生成与验证样图原件的 SHA-256 |
-| `3rd/`、`build/` | 本机缓存、私有包元数据和构建输出，已排除出 Git |
+| 新建、打开、标签页 | 每份图纸分别持有数据库、选择、绘制目标层和撤销历史。打开失败保留原标签 |
+| 鼠标操作 | 中键拖动平移，滚轮以光标为锚点缩放，F3 全图。左至右框选包含对象，右至左框选相交对象，Shift 加选，Ctrl 移除 |
+| 直线、圆 | 依次选取两点，Esc 或右键取消。命令栏可精确输入 `LINE 0,0 120,0`、`CIRCLE 60,30 12` |
+| 图层和属性 | `LAYER 轮廓` 新建绘制目标层，`CHPROP 轮廓` 批量改层。右侧列表指定后续绘制目标，不改变图纸中已有的 CLAYER |
+| 编辑 | `MOVE 10,-5` 和 `ERASE` 对选择集执行一次批量操作。`UNDO`、`REDO` 管理编辑历史。`ZOOM_EXTENTS` 显示全图 |
+| 保存副本 | 同卷暂存，独立数据库重开，按句柄核对已采集属性，目标文件已存在时拒绝覆盖。支持范围见 [验收记录](docs/01_本机评估记录.md) |
 
-保持 ZhFramework 的子模块版本、清单基线和 `x64-windows-md-zh` triplet。为满足单目录开发约束，`3rd` 和 `build` 位于本仓库中，独立于原项目。业务代码未从原项目移入。
+## 从源码构建
 
-## 第一次构建
-
-在仓库根目录使用 PowerShell 7，安装有 VS2022 的 C++ 桌面工作负载、Windows SDK、Git、CMake 3.25 或更新版本。子模块首次初始化需要对应仓库的读取权限。已初始化的工作区可直接运行三个批处理文件。
+在仓库根目录使用 PowerShell 7、VS2022 的 C++ 桌面工作负载、Windows SDK、CMake 3.25 及以上版本和 Git。脚本预设另需 x64 CPython 3.13 的解释器、开发头文件与导入库。使用试用包请按本机评估条件运行 Release，避免附加调试器。
 
 ```powershell
 git submodule update --init --recursive
-.\build_tools\cmake_configure.bat vs2022-x64-debug
-.\build_tools\cmake_build.bat vs2022-x64-debug
-.\build_tools\cmake_test.bat vs2022-x64-debug
+# 本机开发包已经登记。新设备应先按 package_tools/zhpkg/README.md 在许可范围内登记。
+$preset = 'vs2022-x64-oda-python-release'
+.\build_tools\cmake_configure.bat $preset
+.\build_tools\cmake_build.bat $preset
+.\build_tools\cmake_test.bat $preset
+.\build_tools\Start-Oda.ps1 -WithPython
 ```
 
-预设定义见 [CMakePresets.json](coding/CMakePresets.json)。`debug`、`release`、`relwithdebinfo` 三种基础预设构建存储库、检查工具和测试，独立于 ODA 授权。`vs2022-x64-oda-release` 另外要求登记真实 SDK，缺包时配置失败。生成的解决方案位于 `build/x64-windows-md-zh/out/<预设名>/PythonOda.sln`。
+| 预设 | 用途 |
+| --- | --- |
+| `vs2022-x64-debug`、`vs2022-x64-release`、`vs2022-x64-relwithdebinfo` | 不加载 ODA，构建核心值类型、文件保护、包检查、`dwg_audit` 和基础测试 |
+| `vs2022-x64-oda-release` | Qt/C++ 宿主与真实 ODA 集成测试，不加载脚本模块 |
+| `vs2022-x64-oda-python-release` | 原生能力、可选解释器 DLL、公开 `cad` 包和脚本插件测试 |
 
-CMake 配置时自动调用清单模式的 vcpkg。命中本机二进制缓存可减少编译时间。若被要求重建 Qt，请比对工具链、triplet、PowerShell 与 vcpkg 版本及 `vcpkg_abi_info.txt`，避免把旧安装树直接复制进新工程。
+生成的解决方案位于 `build/x64-windows-md-zh/out/<预设>/PythonOda.sln`。同一目录下的 `Testing/Temporary/LastTest.log` 包含内部 GoogleTest 用例。`app/` 保存界面截图和本次测试生成的独立 DWG。`build/acceptance/2026-12-20/` 是本机留存的一组证据，清理构建目录前可自行保留生成物。
 
-## 如何检查样图原件
+## 源码阅读顺序
 
-优先用获准的样图副本进行测试。以下路径和文件名需指向本机准备的输入。另存时指定新的输出文件，不能覆盖原图。
+| 文件或目录 | 重点 |
+| --- | --- |
+| [构建入口](coding/CMakeLists.txt) 和 [包工具](package_tools) | 沿用 ZhFramework 的 vcpkg 子模块、清单基线和 `x64-windows-md-zh`。原工程业务代码未移入 |
+| [ODA 登记](package_tools/zhpkg/README.md) | 原地登记、运行库校验、配置隔离 |
+| [运行时](coding/oda/src/runtime.cpp)、[文档](coding/oda/src/drawing.cpp)、[编辑](coding/oda/src/editing.cpp) | 初始化、数据库所有权、读写与事务撤销 |
+| [核心](coding/core) 和 [文件保护](coding/storage) | 空间几何、快照差异、原件保护、新副本发布 |
+| [视口](coding/oda/src/viewport.cpp) 和 [画布](coding/app/canvas.cpp) | ODA WinBitmap、投影、平移缩放、拾取与预览 |
+| [会话](coding/commands/src/session.cpp) 和 [主窗口](coding/app/workspace.cpp) | 文档级选择、精确输入、命令、交互、关闭确认 |
+| [脚本调度](coding/app/script_controller.cpp)、[绑定](coding/python/engine.cpp)、[Python 包](python/cad) | 解释器、GIL、短期对象代理、注册和失败处理 |
+| [桌面集成测试](coding/app/tests)、[数据库测试](coding/oda/tests) | 可运行的验收场景与边界情况 |
+
+## 原图字节审计
 
 ```powershell
-$tool = '.\build\x64-windows-md-zh\out\vs2022-x64-debug\bin\Debug\dwg_audit.exe'
-$inputDrawing = '.\.local\fixtures\输入 A.dwg'
-$record = & $tool $inputDrawing | ConvertFrom-Json
+$tool = '.\build\x64-windows-md-zh\out\vs2022-x64-oda-release\bin\Release\dwg_audit.exe'
+$source = '.\build\acceptance\2026-12-20\Python四孔板.dwg'
+$record = & $tool $source | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw $record.error }
-# 在此期间由单独的 SDK 验证流程完成读取、修改和另存副本。
-& $tool --expect $record.sha256 $inputDrawing
-if ($LASTEXITCODE -ne 0) { throw '原件核对失败，请保留输入、输出和日志' }
+& $tool --expect $record.sha256 $source
 ```
 
-工具返回 JSON，默认隐藏文件路径。退出码 0 表示字节指纹已取得或一致，2 表示参数错误，3 表示源文件检查失败，4 表示摘要不同，5 表示结果输出失败。文件头仅筛查 `AC` 后跟四位数字的候选文件，不能据此判定图纸有效或 SDK 支持。
+`dwg_audit` 验证文件头和 SHA-256。退出码 0 表示取得或匹配指纹，2 表示参数错误，3 表示源文件错误，4 表示摘要不同，5 表示输出失败。数据库语义由 ODA 重新读取后独立检查。
 
-`DrawingSource` 的只读保护持续至对象释放。独立命令行进程结束后保护随之释放。集成 ODA 时要在读写验证期间一直保留该对象，并验证 SDK 以兼容的共享读取方式打开原件。按实体重开核验几何、图层与空间方向是另一项工作。
+## 许可与开发纪律
 
-## 交付检查
+采用 `type(scope): 中文摘要` 分步提交，私有制品留在忽略的 `3rd/`、`build/`。商用、企业内分发、运行库与第三方脚本接口的授权均需单独确认。当前版本没有生产安装包。
 
-1. 包登记测试使用隔离的文件及 GoogleTest 的 PE 文件，覆盖包路径、文件完整性、配置隔离和失败恢复。模块身份测试只检查系统 DLL。两项均不计作 ODA 验收。
-2. 存储与命令行测试使用专门构造的字节，覆盖并发、非法输入、中文路径、分块摘要与变更检测。
-3. 获得开发包后先完成 SDK 专用预设和原生链接检查，再依据对应版本的官方示例实现初始化、DWG 创建、读取与副本重开。未验证的 SDK 接口不进入宿主公共头文件。
-4. 开发时按功能提交，采用 `type(scope): 中文摘要`。正文说明设计理由与影响，提交前执行 `git diff --cached --check`。禁止提交 SDK 文件、账号、激活信息、客户图纸、构建缓存和本机绝对路径配置。
+This application incorporates Open Design Alliance software pursuant to a license agreement with Open Design Alliance.
+Open Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.
