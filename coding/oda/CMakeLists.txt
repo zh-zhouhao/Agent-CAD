@@ -10,7 +10,10 @@ find_package(OdaDrawings CONFIG REQUIRED NO_DEFAULT_PATH PATHS "${OdaDrawings_DI
 set(VCPKG_APPLOCAL_DEPS OFF)
 add_executable(oda_sdk_probe sdk_probe.cpp)
 target_link_libraries(oda_sdk_probe PRIVATE ODA::Drawings)
-get_target_property(oda_bin ODA::Drawings ODA_RUNTIME_DIR)
+get_target_property(oda_bin ODA::Drawings ODA_RUNTIME_DIRS)
+set(oda_paths "${oda_bin}")
+list(REVERSE oda_paths)
+list(TRANSFORM oda_paths PREPEND "PATH=path_list_prepend:")
 get_target_property(oda_dll ODA::Drawings ODA_DATABASE_DLL)
 set_target_properties(oda_sdk_probe PROPERTIES
     FOLDER "PythonOda/SDK"
@@ -19,5 +22,5 @@ set_target_properties(oda_sdk_probe PROPERTIES
 if(BUILD_TESTING)
     add_test(NAME OdaSdk.LinkAndLoad COMMAND oda_sdk_probe "${oda_dll}")
     set_tests_properties(OdaSdk.LinkAndLoad PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${oda_bin}" LABELS "oda")
+        ENVIRONMENT_MODIFICATION "${oda_paths}" LABELS "oda")
 endif()

@@ -47,6 +47,14 @@ function(oda_define_target)
        OR NOT pkg_configuration STREQUAL configuration)
         message(FATAL_ERROR "Incompatible ODA package: ${descriptor}")
     endif()
+    set(definitions _TOOLKIT_IN_DLL_)
+    string(JSON trial ERROR_VARIABLE missing GET "${metadata}" trial)
+    if(NOT missing AND trial)
+        if(NOT CMAKE_CONFIGURATION_TYPES STREQUAL "Release")
+            message(FATAL_ERROR "ODA trial requires Release without debugger")
+        endif()
+        list(APPEND definitions TEIGHA_TRIAL)
+    endif()
     string(JSON size LENGTH "${metadata}" includes)
     math(EXPR last "${size}-1")
     foreach(index RANGE 0 ${last})
@@ -59,13 +67,23 @@ function(oda_define_target)
     oda_checked_files(headers headers)
     oda_checked_files(libraries libraries)
     oda_checked_files(runtime runtime)
-    get_filename_component(bin "${runtime}" DIRECTORY)
+    list(GET runtime 0 database)
+    get_filename_component(bin "${database}" DIRECTORY)
+    set(runtime_dirs)
+    foreach(module IN LISTS runtime)
+        get_filename_component(dir "${module}" DIRECTORY)
+        list(APPEND runtime_dirs "${dir}")
+    endforeach()
+    list(REMOVE_DUPLICATES runtime_dirs)
     add_library(ODA::Drawings INTERFACE IMPORTED GLOBAL)
     set_target_properties(ODA::Drawings PROPERTIES
+        INTERFACE_COMPILE_DEFINITIONS "${definitions}"
         INTERFACE_INCLUDE_DIRECTORIES "${includes}"
         INTERFACE_LINK_LIBRARIES "${libraries}"
         ODA_RUNTIME_DIR "${bin}"
-        ODA_DATABASE_DLL "${runtime}"
+        ODA_RUNTIME_DIRS "${runtime_dirs}"
+        ODA_DATABASE_DLL "${database}"
+        ODA_RUNTIME_FILES "${runtime}"
         ODA_SDK_VERSION "${pkg_version}")
     message(STATUS "ODA Drawings ${pkg_version} (${configuration}) registered, runtime: ${bin}")
 endfunction()

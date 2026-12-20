@@ -46,6 +46,9 @@ if (Test-Path $profile) { throw 'An invalid registration left a package' }
 $opts.Library = @('import.lib')
 # 使用测试依赖的真实 x64 PE 文件覆盖正向分支，不加载它。
 Copy-Item -LiteralPath $Dll -Destination "$root/image.dll" -Force
+$opts.AdditionalRuntime = @('render.txv')
+Assert-Rejected { & $Script @opts } 'render.txv'
+Copy-Item -LiteralPath $Dll -Destination "$root/render.txv" -Force
 & $Script @opts
 $before = (Get-FileHash -LiteralPath $profile).Hash
 Assert-Rejected { & $Script @opts } 'already registered'
@@ -61,6 +64,9 @@ function Invoke-PackageCheck([string]$Config, [string]$ExpectedFailure = '') {
 }
 Invoke-PackageCheck 'Release'
 Invoke-PackageCheck 'Debug' 'not registered'
+Add-Content -LiteralPath "$root/render.txv" -Value 'modified'
+Invoke-PackageCheck 'Release' 'changed since registration'
+Copy-Item -LiteralPath $Dll -Destination "$root/render.txv" -Force
 Add-Content -LiteralPath "$root/import.lib" -Value 'modified'
 Invoke-PackageCheck 'Release' 'changed since registration'
 Write-Output 'Registration, isolation and integrity checks passed.'

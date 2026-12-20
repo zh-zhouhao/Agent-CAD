@@ -14,7 +14,9 @@ param(
     [Parameter(Mandatory)][string[]]$IncludeDirectory,
     [Parameter(Mandatory)][string[]]$Library,
     [Parameter(Mandatory)][string]$DatabaseDll,
+    [string[]]$AdditionalRuntime = @(),
     [string]$ZhpkgRoot = (Join-Path $PSScriptRoot '../../3rd/zhpkg'),
+    [switch]$Trial,
     [switch]$Replace
 )
 Set-StrictMode -Version Latest
@@ -74,15 +76,39 @@ if ($imports.Count -eq 0) { throw 'No import libraries supplied' }
 $dll = Resolve-SdkEntry $DatabaseDll 'Leaf'
 if ([IO.Path]::GetExtension($dll) -ne '.dll') { throw "Expected .dll: $dll" }
 Assert-Amd64Dll $dll
+# 第一项始终是承载数据库入口的 DLL，其他项为本配置需要的同目录模块。
+$runtime = @(
+    Get-SdkFileInfo $dll
+    foreach ($entry in $AdditionalRuntime) {
+        $module = Resolve-SdkEntry $entry 'Leaf'
+        if ([IO.Path]::GetDirectoryName($module) -ne [IO.Path]::GetDirectoryName($dll)) {
+            throw "Runtime must be beside the database module: $module"
+        }
+        Assert-Amd64Dll $module
+        Get-SdkFileInfo $module
+    }
+)
+if ($Trial) {
+    # 官方激活器可能将授权运行库保留在 ODAToolkit 的上级目录。只接受官方签名，不复制文件。
+    $support = Join-Path (Split-Path -Parent $dll) 'OdTrial.dll'
+    if (!(Test-Path -LiteralPath $support)) { $support = Join-Path (Split-Path -Parent $root) 'OdTrial.dll' }
+    $signature = Get-AuthenticodeSignature -LiteralPath $support
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Open Design Alliance(,|$)') {
+        throw "Invalid ODA trial support DLL signature: $support"
+    }
+    Assert-Amd64Dll $support
+    $runtime += Get-SdkFileInfo ([IO.Path]::GetFullPath($support).Replace('\','/'))
+}
 $manifest = [ordered]@{
     schema = 1
     triplet = $triplet
     configuration = $Configuration
     version = $Version
+    trial = $Trial.IsPresent
     includes = $includes
     headers = $headers
     libraries = $imports
-    runtime = @(Get-SdkFileInfo $dll)
+    runtime = $runtime
 }
 # 所有检查通过后才更新登记。先写同目录临时文件，避免失败时留下半份清单。
 [IO.Directory]::CreateDirectory($package) | Out-Null
