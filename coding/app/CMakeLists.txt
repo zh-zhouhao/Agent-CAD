@@ -7,6 +7,8 @@ add_library(cad_workspace STATIC
     assistant/workflow.cpp
     assistant/workflow.h
     assistant/assistant_panel.cpp
+    assistant/assistant_settings.cpp
+    assistant/panel_widgets.h
     assistant/assistant_panel.h
     # workspace
     workspace/command_line.cpp

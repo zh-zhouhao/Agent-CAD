@@ -450,27 +450,48 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
     finishEdit();
 }
 
-void Canvas::setAssistantCircle(std::optional<Circle> circle)
+void Canvas::setAssistantPreview(std::optional<Circle> circle, Polyline path, double originalRadius)
 {
     if (circle)
         validatePlanar(*circle);
+    if (!path.points.empty())
+        validatePlanar(path);
     assistantCircle_ = circle;
+    assistantOriginalRadius_ = originalRadius;
+    assistantPath_ = std::move(path);
     update();
 }
 
-void Canvas::locateAssistantCircle()
+void Canvas::locateAssistantPreview()
 {
-    if (!assistantCircle_ || !ready())
+    if ((!assistantCircle_ && assistantPath_.points.empty()) || !ready())
         return;
     try
     {
-        const auto &circle = *assistantCircle_;
-        const auto center = view.project(circle.center);
-        auto edge = circle.center;
-        edge.x += circle.radius;
-        const double radius = QLineF(center, view.project(edge)).length();
+        QPointF center;
+        double radius = 0;
+        if (assistantCircle_)
+        {
+            const auto &circle = *assistantCircle_;
+            center = view.project(circle.center);
+            auto edge = circle.center;
+            edge.x += std::max(circle.radius, assistantOriginalRadius_);
+            radius = QLineF(center, view.project(edge)).length();
+        }
+        else
+        {
+            QPointF low = view.project(assistantPath_.points.front()), high = low;
+            for (auto point : assistantPath_.points)
+            {
+                const auto p = view.project(point);
+                low = {std::min(low.x(), p.x()), std::min(low.y(), p.y())};
+                high = {std::max(high.x(), p.x()), std::max(high.y(), p.y())};
+            }
+            center = (low + high) / 2;
+            radius = std::max(high.x() - low.x(), high.y() - low.y()) / 2;
+        }
         if (!std::isfinite(radius) || radius <= 0)
-            throw std::runtime_error("当前视图无法定位预览，请检查圆心和尺寸");
+            throw std::runtime_error("当前视图无法定位预览，请检查坐标和尺寸");
         // ODA 视口使用物理像素。仅应用户要求移动视图，取消任务不需要恢复数据库。
         const auto ratio = devicePixelRatioF();
         const QPointF anchor = QPointF(width(), height()) * (ratio / 2);
@@ -733,6 +754,11 @@ void Canvas::paintEvent(QPaintEvent *)
             p.setPen(QPen(QColor("#77ebae"), 2.5, trimTarget_ ? Qt::SolidLine : Qt::DashLine));
             for (const auto &entity : resultPreview_)
                 drawEntity(entity);
+        }
+        if (!assistantPath_.points.empty())
+        {
+            p.setPen(QPen(QColor("#77ebae"), 2, Qt::DashLine));
+            stroke(assistantPath_.points, assistantPath_.closed);
         }
         if (assistantCircle_)
         {

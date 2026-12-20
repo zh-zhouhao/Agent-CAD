@@ -18,17 +18,19 @@ public:
         Applying
     };
     std::function<void(State, const QString &)> notify;
+    std::function<void()> configure;
 
     void start(const QJsonObject &rule, const QString &task, const assistant::Connection *connection, const QString &localIntent,
-               bool chatOnly = false);
+               bool chatOnly = false, bool authorized = false);
     void cancel(const QString &reason);
     void sync();
     void confirm();
-    void locateCircle();
+    void locatePreview();
+    void resetConversation();
 
-    bool circlePreview() const
+    bool hasOverlay() const
     {
-        return state_ == State::Preview && pending_.value("intent") == "draw_circle";
+        return state_ == State::Preview && overlay_;
     }
 
     State state() const
@@ -42,6 +44,10 @@ private:
     QJsonObject tool(const std::string &name, const QJsonObject &args = {});
     void preview(const QString &intent, const QJsonObject &arguments = {});
     void publish(State state, const QString &text);
+    void remember(const QString &response);
+    void focus(const QJsonObject &result);
+    void showGeometry(const QJsonObject &shape);
+    QString ruleSummary() const;
     void finish(const QString &text);
     ScriptController &scripts_;
     std::function<Canvas *()> current_;
@@ -52,7 +58,15 @@ private:
     std::size_t revision_ = 0;
     std::set<Handle> selection_;
     QJsonObject rule_, pending_;
-    QString task_;
+    QString task_, checkDetail_;
+    // 消息历史不含助手在本机读取的数值。对象引用只在同一图纸版本中有意义。
+    QJsonArray recent_;
+    QJsonObject draft_;
+    QString focus_;
+    QPointer<Canvas> contextPage_;
+    std::size_t contextRevision_ = 0;
+    bool sent_ = false;
+    bool overlay_ = false;
     bool chatOnly_ = false;
 };
 } // namespace pythonoda
