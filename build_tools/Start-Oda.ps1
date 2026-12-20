@@ -7,7 +7,8 @@
 param(
     [ValidateSet('oda_sdk_probe','PythonOda','oda_integration_tests')]
     [string]$Target = 'PythonOda',
-    [string[]]$Arguments = @()
+    [string[]]$Arguments = @(),
+    [switch]$WithPython
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -26,10 +27,11 @@ foreach ($entry in $manifest.runtime) {
 }
 $database = $manifest.runtime[0].path
 $oda = ($manifest.runtime | ForEach-Object { Split-Path -Parent $_.path } | Select-Object -Unique) -join ';'
-$deps = "$root/3rd/vcpkg/vcpkg_installed-$triplet/$triplet"
-$bin = "$root/build/$triplet/out/vs2022-x64-oda-release/bin/Release"
+$suffix = if ($WithPython) { '-python' } else { '' }
+$deps = "$root/3rd/vcpkg/vcpkg_installed-$triplet$suffix/$triplet"
+$bin = "$root/build/$triplet/out/vs2022-x64-oda$suffix-release/bin/Release"
 $exe = Join-Path $bin "$Target.exe"
-if (!(Test-Path -LiteralPath $exe)) { throw "Build vs2022-x64-oda-release first: $exe" }
+if (!(Test-Path -LiteralPath $exe)) { throw "Build vs2022-x64-oda$suffix-release first: $exe" }
 if ($Target -eq 'oda_sdk_probe') { $Arguments = @($database) }
 
 $oldPath = $env:Path
@@ -37,6 +39,10 @@ $oldPlugins = $env:QT_PLUGIN_PATH
 try {
     # 不修改全局 PATH，不把评估 DLL 复制到构建目录。
     $env:Path = "$deps/bin;$oda;$oldPath"
+    if ($WithPython -and (Test-Path -LiteralPath "$bin/python-home.txt")) {
+        $homeDir = (Get-Content -LiteralPath "$bin/python-home.txt" -Raw).Trim()
+        if (Test-Path -LiteralPath "$homeDir/python313.dll") { $env:Path = "$homeDir;$env:Path" }
+    }
     $env:QT_PLUGIN_PATH = "$deps/plugins"
     # GUI 程序在交互式 PowerShell 中可能异步返回，管道保证 --check-startup 取到真实退出码。
     & $exe @Arguments | Out-Host

@@ -1,5 +1,6 @@
 #pragma once
 #include "canvas.h"
+#include "script_controller.h"
 #include <QMainWindow>
 
 class QLabel;
@@ -17,6 +18,7 @@ public:
     explicit Workspace(oda::Runtime &runtime);
     void addDrawing(const QString &path = {});
     Canvas *current() const;
+    ScriptController scripts;
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -29,6 +31,7 @@ private:
     bool confirmClose(Canvas &canvas);
     void closeTab(int index);
     void open();
+    void managePlugins();
     oda::Runtime &runtime_;
     QTabWidget *tabs_;
     QLineEdit *input_;
