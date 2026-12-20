@@ -24,8 +24,16 @@ struct SourceFailure
     quint32 nativeError = 0;
 };
 
+struct FileIdentity
+{
+    quint32 volume = 0;
+    quint64 index = 0;
+    quint32 links = 0;
+};
+
 struct DrawingFingerprint
 {
+    FileIdentity identity;
     QByteArray signature;
     qint64 byteCount;
     QByteArray sha256; // 32 字节原始摘要。只有输出 JSON 时才转为十六进制。
@@ -46,6 +54,8 @@ public:
     [[nodiscard]] const DrawingFingerprint &fingerprint() const noexcept;
 
 private:
+    friend class PublicationGuard;
+    static Result acquire(const QString &path, bool allowRename);
     DrawingSource() = default;
     void *handle_ = nullptr;
     QString path_;

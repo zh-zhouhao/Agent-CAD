@@ -1,7 +1,7 @@
 #pragma once
 
-#include <QString>
 #include <functional>
+#include <pythonoda/storage/drawing_source.h>
 #include <stdexcept>
 
 namespace pythonoda::storage
@@ -20,4 +20,14 @@ using DrawingStep = std::function<void(const QString &)>;
 
 // 只供“保存副本”使用。写入和重开校验各自负责关闭所有文件句柄，任一阶段抛异常就取消发布。
 void publishNewDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify);
+
+struct Publication
+{
+    DrawingFingerprint baseline;
+    QString backup;
+};
+
+// 首次另存只允许创建新文件。后续保存必须带上同一会话取得的基线。
+Publication publishWorkingDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify,
+                                  const DrawingFingerprint *baseline);
 } // namespace pythonoda::storage

@@ -59,5 +59,73 @@ TEST(PublishCopy, CleansStagingOnWriteOrVerificationFailure)
     EXPECT_THROW(publishNewDrawing(target, [](const QString &) {}, fail), PublishError);
     EXPECT_TRUE(QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden).isEmpty());
 }
+
+auto writer(QByteArray bytes)
+{
+    return [bytes](const QString &path)
+    {
+        QFile file(path);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+        ASSERT_EQ(file.write(bytes), bytes.size());
+    };
+}
+
+QByteArray contents(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return file.readAll();
+}
+
+TEST(PublishWorking, BacksUpExactBytesAndRejectsStaleRevision)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const auto file = dir.filePath("部件.dwg");
+    auto verify = [](const QString &) {};
+    const auto first = publishWorkingDrawing(file, writer("AC1032old"), verify, nullptr);
+    EXPECT_TRUE(first.backup.isEmpty());
+    auto second = publishWorkingDrawing(file, writer("AC1032new"), verify, &first.baseline);
+    EXPECT_EQ(contents(second.backup), "AC1032old");
+    EXPECT_EQ(contents(file), "AC1032new");
+    EXPECT_THROW(publishWorkingDrawing(file, writer("AC1032bad"), verify, &first.baseline), PublishError);
+    EXPECT_EQ(contents(file), "AC1032new");
+    auto third = publishWorkingDrawing(file, writer("AC1032third"), verify, &second.baseline);
+    EXPECT_EQ(contents(third.backup), "AC1032new");
+    EXPECT_EQ(contents(second.backup), "AC1032old");
+}
+
+TEST(PublishWorking, RefusesConcurrentEditSameByteReplacementAndReadOnly)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const auto file = dir.filePath("safe.dwg");
+    const auto write = writer("AC1032test");
+    auto verify = [](const QString &) {};
+    const auto initial = publishWorkingDrawing(file, write, verify, nullptr);
+    auto attempt = [&](DrawingStep step) { publishWorkingDrawing(file, writer("AC1032overwrite"), step, &initial.baseline); };
+    ASSERT_TRUE(QFile::setPermissions(file, QFile::ReadOwner));
+    EXPECT_THROW(attempt(verify), PublishError);
+    ASSERT_TRUE(QFile::setPermissions(file, QFile::ReadOwner | QFile::WriteOwner));
+    {
+        auto reader = DrawingSource::open(file);
+        ASSERT_TRUE(std::holds_alternative<std::unique_ptr<DrawingSource>>(reader));
+        EXPECT_THROW(attempt(verify), PublishError);
+        EXPECT_EQ(contents(file), "AC1032test");
+    }
+    auto race = [&](const QString &)
+    {
+        QFile other(file);
+        ASSERT_TRUE(other.open(QIODevice::Append));
+        ASSERT_EQ(other.write("external"), 8);
+    };
+    EXPECT_THROW(attempt(race), PublishError);
+    EXPECT_EQ(contents(file), "AC1032testexternal");
+    ASSERT_TRUE(QFile::rename(file, file + ".moved"));
+    write(file);
+    EXPECT_THROW(attempt(verify), PublishError);
+    EXPECT_EQ(contents(file), "AC1032test");
+}
 } // namespace
 } // namespace pythonoda::storage

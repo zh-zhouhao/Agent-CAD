@@ -36,6 +36,11 @@ bool hasVersionTag(const QByteArray &tag)
 
 DrawingSource::Result DrawingSource::open(const QString &path)
 {
+    return acquire(path, false);
+}
+
+DrawingSource::Result DrawingSource::acquire(const QString &path, bool allowRename)
+{
     if (path.isEmpty() || path.contains(QChar::Null))
         return SourceFailure{SourceError::InvalidPath};
 
@@ -44,7 +49,8 @@ DrawingSource::Result DrawingSource::open(const QString &path)
     const auto nativePath = QDir::toNativeSeparators(source->path_).toStdWString();
 
     // 在同一内核句柄上检查尺寸和读取内容。先查路径再重开会留下文件被替换的窗口。
-    HANDLE handle = CreateFileW(nativePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    HANDLE handle = CreateFileW(nativePath.c_str(), GENERIC_READ, FILE_SHARE_READ | (allowRename ? FILE_SHARE_DELETE : 0), nullptr, OPEN_EXISTING,
+                                FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
         return nativeFailure(GetLastError());
     source->handle_ = handle;
@@ -59,6 +65,10 @@ DrawingSource::Result DrawingSource::open(const QString &path)
 
     // 大图按固定大小分块，绝不按源文件尺寸分配整图缓冲。
     auto &result = source->fingerprint_;
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(handle, &info))
+        return nativeFailure(GetLastError());
+    result.identity = {info.dwVolumeSerialNumber, (quint64(info.nFileIndexHigh) << 32) | info.nFileIndexLow, info.nNumberOfLinks};
     QByteArray buffer(1024 * 1024, Qt::Uninitialized);
     QCryptographicHash hash(QCryptographicHash::Sha256);
     while (result.byteCount < size.QuadPart)
