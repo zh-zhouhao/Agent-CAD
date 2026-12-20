@@ -3,6 +3,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QLabel>
@@ -80,7 +82,7 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     s.startRecording();
     page->execute("LAYER 外框");
     page->execute("RECTANG 10,20 110,80");
-    page->execute("LAYER 孔'位");
+    page->execute("LAYER 安装孔");
     for (const auto *center : {"20,30", "100,30", "20,70", "100,70"})
         page->execute(QString("CIRCLE %1 4").arg(center));
     DrawingTemplate plate(window.scripts, s.stopRecording());
@@ -135,6 +137,58 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     EXPECT_EQ(firstDifference(byCreationOrder(next.model()), byCreationOrder(window.current()->session.model())), "");
     window.current()->execute("UNDO");
     EXPECT_EQ(firstDifference(initial, window.current()->session.model()), "");
+    // 加载后从真实 CAD 命令行调用。取消、非法尺寸都不能写图或消耗重做记录。
+    auto *input = window.findChild<QLineEdit *>("command");
+    auto &plugin = window.current()->session;
+    const auto revision = plugin.revision();
+    bool accept = false;
+    int dialogs = 0;
+    QTimer answer;
+    QObject::connect(&answer, &QTimer::timeout, &window,
+                     [&]
+                     {
+                         auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                         if (!dialog || dialog->objectName() != "commandParameters")
+                             return;
+                         ++dialogs;
+                         if (!accept || dialogs > 2)
+                         {
+                             dialog->reject();
+                             return;
+                         }
+                         auto *ok = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+                         auto *diameter = dialog->findChild<QLineEdit *>("parameter.diameter");
+                         EXPECT_EQ(diameter->text(), "12");
+                         diameter->setText("-1");
+                         ok->click();
+                         EXPECT_TRUE(dialog->isVisible());
+                         EXPECT_EQ(plugin.revision(), revision);
+                         diameter->setText("14");
+                         dialog->findChild<QLineEdit *>("parameter.insert_x")->setText("-32");
+                         dialog->findChild<QLineEdit *>("parameter.length")->setText("250");
+                         EXPECT_TRUE(dialog->grab().save("drawing-command.png"));
+                         ok->click();
+                     });
+    answer.start(15);
+    input->setText("plate4");
+    QTest::keyClick(input, Qt::Key_Return);
+    EXPECT_EQ(dialogs, 1);
+    EXPECT_EQ(plugin.revision(), revision);
+    EXPECT_TRUE(plugin.canRedo());
+    accept = true;
+    input->setText("PLATE4");
+    QTest::keyClick(input, Qt::Key_Return);
+    answer.stop();
+    EXPECT_EQ(dialogs, 2);
+    ASSERT_EQ(plugin.model().entities.size(), 5u);
+    EXPECT_EQ(std::get<Circle>(plugin.model().entities.rbegin()->second.geometry).radius, 7);
+    EXPECT_EQ(std::get<Polyline>(plugin.model().entities.begin()->second.geometry).points[2].x, 218);
+    window.current()->execute("UNDO");
+    EXPECT_EQ(firstDifference(initial, plugin.model()), "");
+    EXPECT_THROW(window.scripts.execute(*window.current(), "parameterized_command", R"({"name":"PLATE4","values":{"diameter":0}})"),
+                 std::runtime_error);
+    EXPECT_EQ(firstDifference(initial, plugin.model()), "");
+    window.scripts.console(*window.current(), "assert cad.context.parameters == {}", true);
     dir.setAutoRemove(false);
 }
 
@@ -144,10 +198,10 @@ TEST_F(DrawingRecorder, BindsExistingObjectsWithoutSourceHandlesAndRollsBackLate
     s.execute("CIRCLE 0,0 5");
     s.select({s.model().entities.begin()->first}, false, false);
     s.startRecording();
-    s.execute("LAYER 成品");
+    s.execute("LAYER 成品'孔");
     s.execute("LINE 1,2 10,2");
     s.execute("MOVE 8,-3");
-    s.execute("CHPROP 成品");
+    s.execute("CHPROP 成品'孔");
     s.execute("RADIUS 7");
     DrawingTemplate job(window.scripts, s.stopRecording());
     ASSERT_EQ(job.targets().size(), 1);
@@ -176,7 +230,7 @@ TEST_F(DrawingRecorder, BindsExistingObjectsWithoutSourceHandlesAndRollsBackLate
     const auto ready = other.model();
     job.play(*dest);
     const auto &edited = other.model().entities.at(target);
-    EXPECT_EQ(edited.layer, L"成品");
+    EXPECT_EQ(edited.layer, L"成品'孔");
     const auto &circle = std::get<Circle>(edited.geometry);
     EXPECT_EQ(circle.center.x, 38);
     EXPECT_EQ(circle.center.y, 37);

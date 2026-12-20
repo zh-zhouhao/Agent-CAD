@@ -83,7 +83,8 @@ def _binding(roles, ambiguous, names):
         ]
     lines += [
         "targets = tuple(targets)",
-        "if tuple(e.type for e in targets) != expected or len({e.id for e in targets}) != len(expected):",
+        "if (tuple(e.type for e in targets) != expected",
+        "        or len({e.id for e in targets}) != len(expected)):",
         '    raise ValueError("回放对象类型、顺序或数量不符，不能重复指定同一对象")',
     ]
     for i, ref in enumerate(roles):
@@ -139,7 +140,8 @@ def _operations(steps, names, sizes, transform):
             if op == "circle":
                 args += f", {sizes[s['radius']]} / 2"
             elif op == "polyline":
-                args = f"[{args}], closed={s['closed']!r}"
+                vertices = ",\n            ".join(map(point, s["points"]))
+                args = f"[\n            {vertices},\n        ], closed={s['closed']!r}"
             lines.append(f"{name} = cad.draw.{op}({args}, layer={layer!r})")
         elif op in ("move", "copy"):
             x, y = s["delta"]
@@ -184,7 +186,9 @@ def build(request):
         body += [f"if not isfinite({key}){check}:",
                  f"    raise ValueError('{key} 必须是{rule}')"]
     transform = _transform(rows)
-    body += ["", *transform, "", 'with doc.transaction("回放绘图录制"):']
+    if transform:
+        body += ["", *transform]
+    body += ["", 'with doc.transaction("回放绘图录制"):']
     body += ["    " + line for line in _operations(steps, names, sizes, bool(transform))]
     source = ["# 由 PythonOda 绘图录制器生成。请在 CAD 宿主中运行。", "import cad"]
     if rows:
@@ -195,7 +199,13 @@ def build(request):
     if request.get("command"):
         if ambiguous:
             raise ValueError("同类型目标用途不同，需在脚本里明确传入 targets，不能直接注册无参数命令")
-        source += [f'@cad.command({request["command"]!r})', "def replay():", "    draw_recording()"]
+        if rows:
+            source.append(f'@cad.command({request["command"]!r}, parameters={{')
+            for p in rows:
+                source.append(f"    {p['key']!r}: ({p['label']!r}, {p['value']!r}, {p['positive']!r}),")
+            source += ["})", "def replay():", "    draw_recording(**cad.context.parameters)"]
+        else:
+            source += [f'@cad.command({request["command"]!r})', "def replay():", "    draw_recording()"]
     else:
         source += ['if __name__ == "__main__":', "    draw_recording()"]
     code = "\n".join(source) + "\n"

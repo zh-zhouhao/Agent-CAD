@@ -94,6 +94,7 @@ private:
     QStringList recent_;
     QMenu *recentMenu_;
     void managePlugins();
+    bool runPlugin(const QString &name);
     oda::Runtime &runtime_;
     QTabWidget *tabs_;
     QAction *grid_;

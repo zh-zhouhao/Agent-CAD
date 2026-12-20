@@ -27,7 +27,36 @@ def _command_name(name):
     return key
 
 
-def register(name):
+def _schema(parameters):
+    if parameters is None:
+        return {}
+    if not isinstance(parameters, dict):
+        raise TypeError("命令参数定义需要字典")
+    result = {}
+    for key, spec in parameters.items():
+        if not isinstance(key, str) or not key.isidentifier() or not isinstance(spec, tuple) or len(spec) != 3:
+            raise ValueError("命令参数须包含名称、默认值、正数限制")
+        label, value, positive = spec
+        if not isinstance(label, str) or not label.strip() or type(positive) is not bool:
+            raise ValueError("命令参数标签或正数限制无效")
+        result[key] = dict(key=key, label=label, value=_recording._number(value, positive), positive=positive)
+    return result
+
+
+def _run_command(name, values=None):
+    fn, schema = _commands[name]
+    if values is not None and (not isinstance(values, dict) or values.keys() != schema.keys()):
+        raise ValueError("命令参数不完整或已过期")
+    # 对话框只负责收集数值。执行前再次校验，失败时不得进入插件函数。
+    cad._parameters = {
+        key: _recording._number(row["value"] if values is None else values[key], row["positive"])
+        for key, row in schema.items()
+    }
+    if fn() is not None:
+        raise TypeError("插件命令必须返回 None")
+
+
+def register(name, parameters=None):
     def decorate(fn):
         if _pending is None:
             raise RuntimeError("只能在插件注册期间声明命令")
@@ -38,7 +67,7 @@ def register(name):
                 or inspect.iscoroutinefunction(fn) or inspect.isgeneratorfunction(fn)
                 or inspect.isasyncgenfunction(fn)):
             raise TypeError("仅支持零参数同步函数")
-        _pending[key] = fn
+        _pending[key] = fn, _schema(parameters)
         return fn
     return decorate
 
@@ -83,6 +112,10 @@ def dispatch(action, argument):
             _, mode, key = action.split(":", 2)
             ok, output = _console.execute(key, mode, argument)
             return {"ok": ok, "output": output, "plugins": list(_plugins.values())}
+        if action == "command_parameters":
+            schema = _commands[argument][1]
+            return {"ok": True, "output": json.dumps(list(schema.values()), ensure_ascii=False),
+                    "plugins": list(_plugins.values())}
         if action == "recording_source":
             request = json.loads(argument)
             if request.get("command"):
@@ -100,7 +133,7 @@ def dispatch(action, argument):
                 for name in plugin["commands"]:
                     _commands.pop(name, None)
                 plugin["enabled"] = False
-        elif action in ("script", "command", "recording_play"):
+        elif action in ("script", "command", "parameterized_command", "recording_play"):
             cad._generation = object()
             cad._rejected = False
             try:
@@ -115,11 +148,15 @@ def dispatch(action, argument):
                     if order is not None:
                         selected = cad.context.selection
                         scope["draw_recording"](targets=tuple(selected[i] for i in order))
-                elif _commands[argument]() is not None:
-                    raise TypeError("插件命令必须返回 None")
+                elif action == "parameterized_command":
+                    payload = json.loads(argument)
+                    _run_command(payload["name"], payload["values"])
+                else:
+                    _run_command(argument)
                 if cad._rejected:
                     raise RuntimeError("命令包含失败的编辑，已拒绝提交")
             finally:
+                cad._parameters = {}
                 cad._generation = None
         else:
             raise ValueError("未知宿主操作")

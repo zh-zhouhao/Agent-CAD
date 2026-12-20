@@ -308,10 +308,8 @@ void Workspace::command(const QString &line)
     {
         if (scripts.registered(line))
         {
-            current()->cancelPreview();
-            const auto output = scripts.execute(*current(), "command", line.trimmed().toUpper());
-            if (!output.isEmpty())
-                log(output);
+            if (!runPlugin(line.trimmed().toUpper()))
+                return;
         }
         else
             current()->execute(line);

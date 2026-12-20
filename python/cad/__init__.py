@@ -8,6 +8,7 @@ import _cad_native as _native
 
 _generation = None
 _rejected = False
+_parameters = {}
 
 
 def _number(value):
@@ -225,6 +226,11 @@ class Document(_Reference):
 
 class _Context:
     @property
+    def parameters(self):
+        """本次插件命令确认的数值副本，不跨命令保留。"""
+        return _parameters.copy()
+
+    @property
     def active_document(self):
         return Document() if _generation is not None else None
 
@@ -334,9 +340,9 @@ class _Operations:
         return SimpleNamespace(status="ok", changed_count=changed, entity=None, entities=())
 
 
-def command(name):
+def command(name, *, parameters=None):
     from ._host import register
-    return register(name)
+    return register(name, parameters)
 
 
 context = _Context()
