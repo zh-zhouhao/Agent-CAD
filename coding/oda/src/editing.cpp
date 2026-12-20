@@ -1,4 +1,4 @@
-#include "drawing_impl.h"
+#include "curve_operations.h"
 #include <DbArc.h>
 #include <DbBlockTableRecord.h>
 #include <DbCircle.h>
@@ -7,6 +7,7 @@
 #include <DbLine.h>
 #include <DbPolyline.h>
 #include <QSet>
+#include <RxDynamicModule.h>
 #include <cmath>
 #include <type_traits>
 
@@ -61,7 +62,7 @@ void assignLayer(OdDbEntity *entity, const OdDbObjectId &id)
         throw OdError(status);
 }
 
-OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode)
+OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode, bool boundary = false)
 {
     const auto id = db->getOdDbObjectId(OdDbHandle(handle), false);
     if (id.isNull() || id.isErased())
@@ -71,7 +72,14 @@ OdDbEntityPtr editable(OdDbDatabase *db, Handle handle, OdDb::OpenMode mode)
         (entity->isA() != OdDbLine::desc() && entity->isA() != OdDbCircle::desc() && entity->isA() != OdDbArc::desc() &&
          entity->isA() != OdDbPolyline::desc()))
         throw std::invalid_argument("请选择模型空间内的直线、圆、圆弧或轻量多段线");
-    checkWritable(entity->layerId());
+    if (!boundary)
+        checkWritable(entity->layerId());
+    else
+    {
+        OdDbLayerTableRecordPtr layer = entity->layerId().safeOpenObject();
+        if (layer->isOff() || layer->isFrozen() || entity->visibility() != OdDb::kVisible)
+            throw std::invalid_argument("修剪边界必须可见");
+    }
     return entity;
 }
 
@@ -118,6 +126,8 @@ void checkPlanarEntity(OdDbEntity *entity, Vector3d delta = {})
             throw std::invalid_argument("Cannot edit a thick circle");
         validatePlanar(Circle{shifted(circle->center()), circle->radius(), {n.x, n.y, n.z}});
     }
+    else
+        throw std::invalid_argument("不支持该曲线类型");
 }
 
 void checkGeometry(OdDbEntity *entity, const SetGeometry &edit)
@@ -127,6 +137,42 @@ void checkGeometry(OdDbEntity *entity, const SetGeometry &edit)
     if (entity->isA() != (std::holds_alternative<Line>(edit.geometry) ? OdDbLine::desc() : OdDbCircle::desc()))
         throw std::invalid_argument("不允许改变图元类型");
     std::visit([](const auto &shape) { validatePlanar(shape); }, edit.geometry);
+}
+
+detail::Curves prepareCurve(OdDbDatabase *db, const Edit &change)
+{
+    // 曲线求值和实体求交是独立协议扩展。缺少模块时在写事务开始前报错。
+    auto functions = ::odrxDynamicLinker()->loadModule(OdCurveFunctionsModuleName);
+    if (functions.isNull())
+        throw std::runtime_error("未加载 ODA OdCurveFunctions");
+    detail::Curves result;
+    if (auto *offset = std::get_if<OffsetEntity>(&change))
+    {
+        auto source = OdDbCurve::cast(editable(db, offset->handle, OdDb::kForRead));
+        checkPlanarEntity(source);
+        result = detail::offset(source, *offset);
+    }
+    else if (auto *trim = std::get_if<TrimEntity>(&change))
+    {
+        auto source = OdDbCurve::cast(editable(db, trim->handle, OdDb::kForRead));
+        checkPlanarEntity(source);
+        auto intersections = ::odrxDynamicLinker()->loadModule(OdExEntityIntersectionModuleName);
+        if (intersections.isNull())
+            throw std::runtime_error("未加载 ODA ExEntityIntersection");
+        detail::Curves cutters;
+        for (auto id : trim->cutters)
+        {
+            if (id == trim->handle)
+                throw std::invalid_argument("修剪对象不能作为自身边界");
+            auto edge = OdDbCurve::cast(editable(db, id, OdDb::kForRead, true));
+            checkPlanarEntity(edge);
+            cutters.push_back(edge);
+        }
+        result = detail::trim(source, cutters, trim->pick);
+    }
+    for (auto &curve : result)
+        checkPlanarEntity(curve);
+    return result;
 }
 
 // startUndoRecord 会立即清空已有的重做栈。先检查整批输入，并允许后续操作引用本批次新建的图层。
@@ -416,6 +462,15 @@ std::vector<Handle> Drawing::apply(const std::vector<Edit> &changes)
                     result.reserve(changes.size());
                     auto &db = impl_->db;
                     validateBatch(db, changes);
+                    // 偏移与修剪可能产生多段。一次只处理一条源曲线，以免预计算使用已被同批编辑改变的几何。
+                    detail::Curves curves;
+                    for (const auto &change : changes)
+                        if (std::holds_alternative<OffsetEntity>(change) || std::holds_alternative<TrimEntity>(change))
+                        {
+                            if (changes.size() != 1)
+                                throw std::invalid_argument("偏移或修剪每次只处理一条源曲线");
+                            curves = prepareCurve(db, change);
+                        }
                     // 同一条宿主命令内多次调用 API，只有第一次有效写入会开启撤销组。
                     if (!impl_->pending)
                     {
@@ -424,7 +479,29 @@ std::vector<Handle> Drawing::apply(const std::vector<Edit> &changes)
                         impl_->pending = true;
                     }
                     for (const auto &change : changes)
-                        result.push_back(std::visit([&](const auto &op) { return perform(db, op); }, change));
+                        std::visit(
+                            [&](const auto &op)
+                            {
+                                using T = std::decay_t<decltype(op)>;
+                                if constexpr (std::is_same_v<T, OffsetEntity> || std::is_same_v<T, TrimEntity>)
+                                {
+                                    auto source = editable(db, op.handle, OdDb::kForWrite);
+                                    const std::wstring layer = static_cast<const wchar_t *>(source->layer());
+                                    auto it = curves.begin();
+                                    if constexpr (std::is_same_v<T, TrimEntity>)
+                                    {
+                                        // 将原句柄、扩展字典和 XData 交给首个保留段。
+                                        source->handOverTo(*it++);
+                                        result.push_back(op.handle);
+                                    }
+                                    for (; it != curves.end(); ++it)
+                                        result.push_back(append(db, *it, layer));
+                                    curves.clear();
+                                }
+                                else
+                                    result.push_back(perform(db, op));
+                            },
+                            change);
                 });
         }
         catch (...)

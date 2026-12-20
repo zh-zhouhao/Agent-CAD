@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <pythonoda/core/model_snapshot.h>
 #include <pythonoda/oda/runtime.h>
 #include <vector>
@@ -90,13 +91,27 @@ struct RotateEntity
     double degrees;
 };
 
+struct OffsetEntity
+{
+    Handle handle;
+    double distance;
+    std::optional<Point3d> side;
+};
+
+struct TrimEntity
+{
+    Handle handle;
+    std::vector<Handle> cutters;
+    Point3d pick;
+};
+
 struct EraseEntity
 {
     Handle handle;
 };
 
-using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, EraseEntity,
-                          SetLayerFlag, SetGeometry>;
+using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, OffsetEntity,
+                          TrimEntity, EraseEntity, SetLayerFlag, SetGeometry>;
 
 class Drawing final
 {

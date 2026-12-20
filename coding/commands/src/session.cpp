@@ -199,6 +199,23 @@ void Session::execute(const QString &command)
         apply({oda::AddPolyline{rectangle(input::point(parts[1]), input::point(parts[2])), layer_}});
     else if (op == "ARC" && parts.size() == 4)
         apply({oda::AddArc{threePointArc(input::point(parts[1]), input::point(parts[2]), input::point(parts[3])), layer_}});
+    else if (op == "OFFSET" && (parts.size() == 2 || parts.size() == 3))
+    {
+        if (selection_.size() != 1)
+            throw std::invalid_argument("请先选中一条偏移曲线");
+        oda::OffsetEntity offset{*selection_.begin(), input::number(parts[1]), {}};
+        if (parts.size() == 3)
+            offset.side = input::point(parts[2]);
+        apply({offset});
+    }
+    else if (op == "TRIM" && parts.size() == 3)
+    {
+        bool ok = false;
+        const auto target = parts[1].toULongLong(&ok, 16);
+        if (!ok || selection_.empty())
+            throw std::invalid_argument("先选修剪边界，再输入 TRIM 对象十六进制句柄 拾取点");
+        apply({oda::TrimEntity{target, {selection_.begin(), selection_.end()}, input::point(parts[2])}});
+    }
     else if (op == "LAYER" && parts.size() >= 2)
     {
         const auto name = input.mid(op.size()).trimmed().toStdWString();

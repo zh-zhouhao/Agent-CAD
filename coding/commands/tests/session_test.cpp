@@ -287,4 +287,149 @@ TEST(CommandSession, CopiesAndRotatesMixedSelectionsAtomically)
     EXPECT_THROW(s.execute("ROTATE 0,0 90"), std::invalid_argument);
     EXPECT_EQ(firstDifference(s.model(), locked), "");
 }
+
+TEST(CommandSession, OffsetRespectsSideAndKeepsSource)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    auto selectLast = [&] { s.select({s.model().entities.rbegin()->first}, false, false); };
+    s.execute("LINE 0,0 10,0");
+    selectLast();
+    ASSERT_NO_THROW(s.execute("OFFSET 2 5,6"));
+    EXPECT_NEAR(std::get<Line>(s.model().entities.rbegin()->second.geometry).start.y, 2, 1e-8);
+    s.execute("CIRCLE 30,0 5");
+    selectLast();
+    ASSERT_NO_THROW(s.execute("OFFSET 2 30,1"));
+    EXPECT_NEAR(std::get<Circle>(s.model().entities.rbegin()->second.geometry).radius, 3, 1e-8);
+    s.execute("UNDO");
+    EXPECT_THROW(s.execute("OFFSET -6"), std::invalid_argument);
+    s.execute("REDO");
+    s.execute("RECT 0,0 10,10");
+    selectLast();
+    ASSERT_NO_THROW(s.execute("OFFSET 2 5,-3"));
+    const auto &path = std::get<Polyline>(s.model().entities.rbegin()->second.geometry);
+    EXPECT_TRUE(path.closed);
+    for (auto p : path.points)
+        EXPECT_NEAR(std::abs(p.y - 5), 7, 1e-8);
+    s.execute("ARC 5,0 0,5 -5,0");
+    selectLast();
+    ASSERT_NO_THROW(s.execute("OFFSET 2"));
+    EXPECT_NEAR(std::get<Arc>(s.model().entities.rbegin()->second.geometry).radius, 7, 1e-8);
+    EXPECT_EQ(s.model().entities.size(), 8u);
+}
+
+TEST(CommandSession, OffsetsBothDirectionsForOpenAndReversedPaths)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    for (const auto *cmd : {"PLINE 0,0 10,0 10,10", "PLINE 0,0 0,10 10,10 10,0 C", "RECT 0,0 10,10"})
+    {
+        s.execute(cmd);
+        auto id = s.model().entities.rbegin()->first;
+        for (auto y : {-2, 2})
+        {
+            SCOPED_TRACE(cmd);
+            s.select({id}, false, false);
+            ASSERT_NO_THROW(s.execute(QString("OFFSET 2 5,%1").arg(y)));
+            const auto &path = std::get<Polyline>(s.model().entities.rbegin()->second.geometry);
+            double low = 100, right = -100;
+            for (auto p : path.points)
+            {
+                low = std::min(low, p.y);
+                right = std::max(right, p.x);
+            }
+            EXPECT_NEAR(low, y, 1e-8);
+            EXPECT_NEAR(right, 10 - y, 1e-8);
+        }
+    }
+}
+
+TEST(CommandSession, TrimsBetweenFiniteCuttersWithUndoAndRedo)
+{
+    QTemporaryDir dir;
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("LINE 0,0 100,0");
+    auto target = s.model().entities.begin()->first;
+    for (auto x : {30, 70})
+    {
+        s.execute(QString("LINE %1,-10 %1,10").arg(x));
+        s.select({s.model().entities.rbegin()->first}, true, false);
+    }
+    const auto before = s.model();
+    const auto command = QString("TRIM %1 ").arg(target, 0, 16);
+    EXPECT_THROW(s.execute(command + "30,0"), std::invalid_argument);
+    s.execute(command + "50,0");
+    ASSERT_EQ(s.model().entities.size(), 4u);
+    auto result = s.model();
+    EXPECT_NEAR(std::get<Line>(result.entities.at(target).geometry).end.x, 30, 1e-8);
+    EXPECT_NEAR(std::get<Line>(result.entities.rbegin()->second.geometry).start.x, 70, 1e-8);
+    s.execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+    s.execute("REDO");
+    EXPECT_EQ(firstDifference(s.model(), result), "");
+    auto path = dir.filePath("trim.dwg").toStdWString();
+    s.saveCopy(path);
+    EXPECT_EQ(firstDifference(result, oda::Drawing::open(runtime, path)->snapshot()), "");
+}
+
+TEST(CommandSession, InvalidCutsAndLockedSourceLeaveDatabaseIntact)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("CIRCLE 0,0 10");
+    auto id = s.model().entities.begin()->first;
+    s.execute("LAYER Limits");
+    for (int y : {10, 20})
+    {
+        s.execute(QString("LINE -20,%1 20,%1").arg(y));
+        const auto before = s.model();
+        auto cutter = before.entities.rbegin()->first;
+        EXPECT_THROW(s.apply({oda::TrimEntity{id, {cutter}, {0, -10}}}), std::invalid_argument);
+        EXPECT_EQ(firstDifference(s.model(), before), "");
+    }
+    s.execute("LINE -20,0 20,0");
+    auto edge = s.model().entities.rbegin()->first;
+    s.execute("LAYLOCK Limits");
+    auto before = s.model();
+    EXPECT_THROW(s.apply({oda::OffsetEntity{edge, 1, {}}}), std::invalid_argument);
+    EXPECT_THROW(s.apply({oda::TrimEntity{edge, {id}, {0, 0}}}), std::invalid_argument);
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+    ASSERT_NO_THROW(s.apply({oda::TrimEntity{id, {edge}, {0, -10}}}));
+    s.execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+}
+
+TEST(CommandSession, TrimsCircleIntoArcAndKeepsHandle)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("CIRCLE 0,0 10");
+    const auto target = s.model().entities.begin()->first;
+    s.execute("LINE 0,-20 0,20");
+    const auto before = s.model();
+    s.apply({oda::TrimEntity{target, {before.entities.rbegin()->first}, {10, 0}}});
+    const auto &arc = std::get<Arc>(s.model().entities.at(target).geometry);
+    EXPECT_NEAR(arcPoint(arc, 0.5).x, -10, 1e-8);
+    s.execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+}
+
+TEST(CommandSession, TrimsArcAndOpenPolylineAtRealCrossings)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("LINE 0,-5 0,20");
+    const auto edge = s.model().entities.begin()->first;
+    for (const auto *text : {"ARC 10,0 0,10 -10,0", "PLINE -10,4 5,4 10,9", "RECT -10,0 10,10"})
+    {
+        s.execute(text);
+        const auto before = s.model();
+        const auto target = before.entities.rbegin()->first;
+        ASSERT_NO_THROW(s.apply({oda::TrimEntity{target, {edge}, {8, 6}}})) << text;
+        EXPECT_TRUE(s.model().entities.count(target));
+        s.execute("UNDO");
+        EXPECT_EQ(firstDifference(s.model(), before), "");
+    }
+}
 } // namespace pythonoda
