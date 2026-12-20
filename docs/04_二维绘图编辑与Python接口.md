@@ -1,12 +1,12 @@
 # 04　二维绘图、编辑与 Python 接口
 
-2026 年 12 月 20 日 · Agent-ODA · Windows x64 · Qt 5 · ODA Drawings 27.10 试用环境
+Agent-ODA · Windows x64 · Qt 5 · 默认使用 Open CASCADE
 
 ## 1　先画一块带长圆孔的安装板
 
 双击工程下的 `build_tools/start_cad.bat`，新建空白图，按 Ctrl+Shift+R 运行 `python/examples/drafting_tools.py`。宿主内置 CPython 和 `cad` 模块。直接用普通 Python 解释器运行脚本会缺少 `_cad_native`。
 
-运行后应看到 160 × 90 的板轮廓、内偏移 4 的第二条轮廓、四个半径为 5 的安装孔和一个长圆孔。长圆孔两端的圆弧作为修剪边界，轴线中间被剪去。新图共 16 个实体，含默认层在内共 4 层。按 Ctrl+Z 撤销整次绘制，再按 Ctrl+Y 重做。脚本不自动保存。需要保留时请另存为新 DWG。
+运行后应看到 160 × 90 的板轮廓、内偏移 4 的第二条轮廓、四个半径为 5 的安装孔和一个长圆孔。长圆孔两端的圆弧作为修剪边界，轴线中间被剪去。新图共 16 个实体，含默认层在内共 4 层。按 Ctrl+Z 撤销整次绘制，再按 Ctrl+Y 重做。脚本不自动保存。需要保留时请另存为新的 `.agcad` 工程。
 
 ## 2　从工具栏绘图
 
@@ -112,11 +112,11 @@ do("ZOOM_EXTENTS")
 - `coding/app/drawing/canvas.cpp` 管理逐点输入、视口拾取、确认和取消。`coding/core/src/snap_index.cpp` 提供桌面和 Python 共用的世界坐标捕捉。界面预览与实际偏移、修剪都使用 `coding/oda/src/curve_operations.cpp` 的计算。预览不写数据库，确认时重新验证。
 - `coding/commands/src/session.cpp` 管理选集与撤销。脚本经 `coding/python/engine.cpp`、`coding/app/scripting/script_controller.cpp` 调用同一会话。脚本失败时整组数据库编辑回滚，外部文件操作不在回滚范围内。
 - 试用包需要 `OdCurveFunctions` 与 `ExEntityIntersection` 模块。换环境时按 `package_tools/zhpkg/README.md` 登记。引擎入口为 `createCadPythonV7`，宿主、DLL 和 cad 包应一起构建更新。插件清单版本仍为 1。
-- 通过 `build_tools/cmake_configure.bat`、`cmake_build.bat`、`cmake_test.bat` 依次配置、构建和验证默认 ODA Release。验收覆盖世界坐标捕捉、真实 DWG 读写、Qt 鼠标和键盘交互、150% 缩放、嵌入式 Python、撤销重做及失败回滚。
+- 通过 `build_tools/cmake_configure.bat`、`cmake_build.bat`、`cmake_test.bat` 依次配置、构建和验证默认 OCCT Release。验收覆盖世界坐标捕捉、工程读写、Qt 鼠标和键盘交互、150% 缩放、嵌入式 Python、撤销重做及失败回滚。
 
 ## 7　本机验收记录
 
-2026 年 12 月 20 日在本机运行，使用当前已登记的 ODA 试用包。测试结果只覆盖以下配置和样例。
+以下为 2026 年 12 月 20 日在本机使用 ODA 试用包的历史记录。测试结果只覆盖以下配置和样例。
 
 | 配置 | 结果 | 验证内容 |
 | --- | --- | --- |

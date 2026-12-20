@@ -73,14 +73,14 @@ cad.ops.execute("ZOOM_EXTENTS")
 | `coding/app/scripting/python_console.cpp`、`coding/app/ui/python_editor.cpp` | 每图的输入与输出、粘贴分流、行号、高亮、缩进和运行选区 |
 | `coding/app/scripting/script_controller.cpp`、`coding/python/engine.cpp` | 提交前绑定当前文档和选择，通过原生命令事务接收结果与错误 |
 | `python/cad/_console.py`、`python/cad/_host.py` | 按图纸实例保存变量，捕获输出，保留异常位置，关闭图纸时清理 |
-| `coding/app/tests/python_cases.cpp` | `PythonHost.Console*` 覆盖窗口分离、粘贴、选区、文件脚本、切图、回滚、DWG 重开和布局恢复 |
+| `coding/app/tests/python_cases.cpp` | `PythonHost.Console*` 覆盖窗口分离、粘贴、选区、文件脚本、切图、回滚、工程重开和布局恢复 |
 
-在工程根目录用 PowerShell 7 运行以下命令。调试宿主使用独立的 Release 版 ODA 工作进程。
+在工程根目录用 PowerShell 7 运行以下命令。默认的 Release 和 Debug 均在进程内使用 OCCT。
 
 ```powershell
 .\build_tools\cmake_build.bat
 .\build_tools\cmake_test.bat
 .\build_tools\Build-CadDebug.ps1
-.\build_tools\cmake_build.bat vs2022-x64-cad-debug
-.\build_tools\cmake_test.bat vs2022-x64-cad-debug
+.\build_tools\cmake_build.bat vs2022-x64-debug
+.\build_tools\cmake_test.bat vs2022-x64-debug
 ```
