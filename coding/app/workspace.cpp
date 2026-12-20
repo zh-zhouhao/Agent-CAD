@@ -10,6 +10,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -85,12 +87,22 @@ Workspace::Workspace(oda::Runtime &runtime) : runtime_(runtime)
     };
     action("新建", QKeySequence::New, [this] { addDrawing(); });
     action("打开", QKeySequence::Open, [this] { open(); });
-    action("保存副本", QKeySequence::SaveAs,
-           [this]
-           {
-               if (current())
-                   save(*current());
-           });
+    auto *files = menuBar()->addMenu("文件(&F)");
+    auto saveAction = [&](const QString &text, SaveMode mode, const QKeySequence &keys)
+    {
+        auto *a = files->addAction(text);
+        a->setShortcut(keys);
+        connect(a, &QAction::triggered, this,
+                [this, mode]
+                {
+                    if (current())
+                        save(*current(), mode);
+                });
+        return a;
+    };
+    bar->addAction(saveAction("保存", SaveMode::Save, QKeySequence::Save));
+    saveAction("另存为…", SaveMode::SaveAs, QKeySequence::SaveAs);
+    bar->addAction(saveAction("保存副本", SaveMode::Copy, {}));
     bar->addSeparator();
     action("撤销", QKeySequence::Undo, [this] { command("UNDO"); });
     action("重做", QKeySequence::Redo, [this] { command("REDO"); });
@@ -137,7 +149,7 @@ Workspace::Workspace(oda::Runtime &runtime) : runtime_(runtime)
                    const auto file = QFileDialog::getOpenFileName(this, "仅运行可信的本地脚本", {}, "Python (*.py)");
                    if (file.isEmpty())
                        return;
-                   const auto output = scripts.execute(*current(), tabs_->tabToolTip(tabs_->currentIndex()), "script", file);
+                   const auto output = scripts.execute(*current(), "script", file);
                    log(output.isEmpty() ? "脚本执行完成" : output);
                });
         action("插件", {}, [this] { managePlugins(); });
@@ -151,7 +163,8 @@ Workspace::Workspace(oda::Runtime &runtime) : runtime_(runtime)
                    "LINE 0,0 120,0    绘制直线\nCIRCLE 60,30 12    绘制圆\nLAYER 轮廓    建层并设为绘制目标\nCHPROP 轮廓    批量改层\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
-                   "只保存新副本，原图保持只读。\n\nThis application incorporates Open Design Alliance software pursuant to a license agreement with "
+                   "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\nThis application incorporates Open "
+                   "Design Alliance software pursuant to a license agreement with "
                    "Open Design Alliance.\nOpen Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.");
            });
 
@@ -271,7 +284,7 @@ void Workspace::addDrawing(const QString &path)
     auto *page = canvas.get();
     const int index = tabs_->addTab(page, page->title);
     canvas.release();
-    tabs_->setTabToolTip(index, path);
+    tabs_->setTabToolTip(index, page->path());
     tabs_->setCurrentIndex(index);
     log("已打开   " + page->title);
     sync();
@@ -313,8 +326,8 @@ void Workspace::sync()
     if (session.selection().size() != 1)
     {
         entry("文档", page->title);
-        entry("原件", "只读保护");
-        entry("写入", "仅新副本");
+        entry("状态", session.modified() ? "有未保存修改" : page->path().isEmpty() ? "新图" : "无未保存修改");
+        entry("保存", session.drawing().hasWorkingFile() ? "工作图 · 自动备份" : "另存为新图");
         return;
     }
     const auto id = *session.selection().begin();
@@ -347,7 +360,7 @@ void Workspace::command(const QString &line)
     {
         if (scripts.registered(line))
         {
-            const auto output = scripts.execute(*current(), tabs_->tabToolTip(tabs_->currentIndex()), "command", line.trimmed().toUpper());
+            const auto output = scripts.execute(*current(), "command", line.trimmed().toUpper());
             if (!output.isEmpty())
                 log(output);
         }
@@ -446,29 +459,61 @@ void Workspace::open()
         addDrawing(file);
 }
 
-bool Workspace::save(Canvas &canvas)
+bool Workspace::save(Canvas &canvas, SaveMode mode)
 {
-    const auto file = QFileDialog::getSaveFileName(this, "保存新副本", {}, "DWG 图纸 (*.dwg)", nullptr, QFileDialog::DontConfirmOverwrite);
-    if (file.isEmpty())
+    auto &session = canvas.session;
+    if (session.busy())
         return false;
     try
     {
-        canvas.session.saveCopy(file.toStdWString());
-        log("已校验并写入副本   " + QFileInfo(file).fileName() + "    当前工作路径保持不变");
+        if (mode == SaveMode::Save && session.drawing().hasWorkingFile())
+        {
+            const auto backup = session.save();
+            log(backup.empty() ? "工作图没有未保存的修改" : "已保存   " + canvas.title + "    上一版本   " + displayName(backup.native()));
+        }
+        else
+        {
+            const bool copy = mode == SaveMode::Copy;
+            auto file = QFileDialog::getSaveFileName(this, copy ? "保存独立副本" : "另存为新的工作图", QFileInfo(canvas.path()).path(),
+                                                     "DWG 图纸 (*.dwg)", nullptr, QFileDialog::DontConfirmOverwrite);
+            if (file.isEmpty())
+                return false;
+            if (QFileInfo(file).suffix().isEmpty())
+                file += ".dwg";
+            if (copy)
+            {
+                session.saveCopy(file.toStdWString());
+                log("副本已校验   " + file + "    当前路径和修改标记保持不变");
+                return true;
+            }
+            session.saveAs(file.toStdWString());
+            canvas.title = QFileInfo(canvas.path()).fileName();
+            log("已切换到工作图   " + canvas.path());
+        }
+        const int index = tabs_->indexOf(&canvas);
+        tabs_->setTabText(index, canvas.title);
+        tabs_->setTabToolTip(index, canvas.path());
+        sync();
         return true;
     }
     catch (const std::exception &e)
     {
-        QMessageBox::warning(this, "无法保存副本", QString::fromUtf8(e.what()));
+        const auto detail = QString::fromUtf8(e.what());
+        log("保存失败   " + detail);
+        QMessageBox::warning(this, "保存失败，保留当前图纸", detail);
         return false;
     }
 }
 
 bool Workspace::confirmClose(Canvas &canvas)
 {
+    if (canvas.session.busy())
+        return false;
     if (!canvas.session.modified())
         return true;
-    const auto result = QMessageBox::question(this, "关闭图纸", canvas.title + " 有编辑记录。是否在关闭前另存一份新副本？",
+    const auto result = QMessageBox::question(this, "关闭图纸",
+                                              canvas.title + (canvas.session.drawing().hasWorkingFile() ? " 有未保存的修改，是否保存并备份上一版本？"
+                                                                                                        : " 有未保存的修改，是否另存为新工作图？"),
                                               QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
     return result == QMessageBox::Discard || (result == QMessageBox::Save && save(canvas));
 }

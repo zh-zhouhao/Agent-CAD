@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include <QAction>
 #include <QApplication>
 #include <QLineEdit>
 #include <QTabWidget>
@@ -64,6 +65,32 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     EXPECT_THROW(window.addDrawing(output.filePath("missing.dwg")), std::runtime_error);
     EXPECT_EQ(window.current(), page);
     output.setAutoRemove(false);
+}
+
+TEST(Workspace, SavesActiveWorkingFileAndRefreshesDirtyMark)
+{
+    QTemporaryDir dir;
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.addDrawing();
+    auto &page = *window.current();
+    const auto file = dir.filePath("工作图.dwg");
+    page.session.saveAs(file.toStdWString());
+    page.execute("LINE 0,0 12,12");
+    auto *tabs = window.findChild<QTabWidget *>();
+    ASSERT_TRUE(tabs->tabText(0).endsWith('*'));
+    for (auto *action : window.findChildren<QAction *>())
+        if (action->shortcut() == QKeySequence(QKeySequence::Save))
+            action->trigger();
+    EXPECT_FALSE(page.session.modified());
+    EXPECT_FALSE(tabs->tabText(0).endsWith('*'));
+    EXPECT_EQ(tabs->tabToolTip(0), file);
+    EXPECT_EQ(oda::Drawing::open(runtime, file.toStdWString())->snapshot().entities.size(), 1u);
+    page.execute("UNDO");
+    EXPECT_TRUE(page.session.modified());
+    page.execute("REDO");
+    EXPECT_FALSE(page.session.modified());
 }
 } // namespace pythonoda
 

@@ -19,7 +19,7 @@ public:
     }
 
     QString manage(const std::string &action, const QString &argument);
-    QString execute(Canvas &canvas, const QString &path, const std::string &action, const QString &argument);
+    QString execute(Canvas &canvas, const std::string &action, const QString &argument);
 
 private:
     QString invoke(const std::string &action, const QString &arg, scripts::Context *ctx);

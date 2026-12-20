@@ -34,7 +34,7 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
             throw std::runtime_error("Cannot write test script");
         return file.fileName();
     };
-    auto run = [&](QByteArray code) { return scripts.execute(*page, {}, "script", write("验证脚本.py", code)); };
+    auto run = [&](QByteArray code) { return scripts.execute(*page, "script", write("验证脚本.py", code)); };
     scripts.manage("load", plate);
     ASSERT_TRUE(scripts.registered("plate"));
     scripts.manage("load", holes);
@@ -114,7 +114,7 @@ assert doc.entity(b.id).radius == 4 and c.center == (20,5)
 print(len(doc.model_space))
 )PY");
     EXPECT_EQ(log, "3");
-    EXPECT_TRUE(scripts.execute(*page, {}, "script", root + "/examples/inspect_current.py").contains("CIRCLE"));
+    EXPECT_TRUE(scripts.execute(*page, "script", root + "/examples/inspect_current.py").contains("CIRCLE"));
     EXPECT_THROW(run("import cad\ncad.ops.execute('UNDO')"), std::runtime_error);
     EXPECT_THROW(run("import cad\nprint(cad.retained.layer)"), std::runtime_error);
     std::vector<Handle> ids;

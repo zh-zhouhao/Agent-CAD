@@ -27,7 +27,13 @@ private:
     void log(const QString &text);
     void sync();
     void command(const QString &line);
-    bool save(Canvas &canvas);
+    enum class SaveMode
+    {
+        Save,
+        SaveAs,
+        Copy
+    };
+    bool save(Canvas &canvas, SaveMode mode = SaveMode::Save);
     bool confirmClose(Canvas &canvas);
     void closeTab(int index);
     void open();

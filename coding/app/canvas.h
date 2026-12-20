@@ -19,7 +19,13 @@ public:
     explicit Canvas(std::unique_ptr<oda::Drawing> drawing, QString name);
     Session session;
     oda::Viewport view;
-    const QString title;
+    QString title;
+
+    QString path() const
+    {
+        return QString::fromStdWString(session.drawing().path().native());
+    }
+
     std::function<void()> changed;
     std::function<void(QString)> note;
     std::function<void(QString)> coordinates;

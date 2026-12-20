@@ -62,13 +62,13 @@ QString ScriptController::manage(const std::string &action, const QString &argum
     return invoke(action, argument, nullptr);
 }
 
-QString ScriptController::execute(Canvas &canvas, const QString &path, const std::string &action, const QString &argument)
+QString ScriptController::execute(Canvas &canvas, const std::string &action, const QString &argument)
 {
     auto &session = canvas.session;
     bool fit = false;
     // 固定文档与选择快照。脚本只能经业务服务写入，不向解释器暴露数据库或 Qt 指针。
     scripts::Context context{canvas.title.toStdWString(),
-                             path.toStdWString(),
+                             canvas.path().toStdWString(),
                              {session.selection().begin(), session.selection().end()},
                              [&]() -> const ModelSnapshot & { return session.model(); },
                              [&](const auto &batch) { return session.apply(batch); },
@@ -97,7 +97,7 @@ QString ScriptController::manage(const std::string &, const QString &)
     throw std::logic_error("当前构建不包含脚本功能");
 }
 
-QString ScriptController::execute(Canvas &, const QString &, const std::string &, const QString &)
+QString ScriptController::execute(Canvas &, const std::string &, const QString &)
 {
     throw std::logic_error("当前构建不包含脚本功能");
 }
