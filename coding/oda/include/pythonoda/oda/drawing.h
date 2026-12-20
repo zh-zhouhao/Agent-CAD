@@ -1,0 +1,57 @@
+#pragma once
+#include <filesystem>
+#include <memory>
+#include <pythonoda/core/model_snapshot.h>
+#include <pythonoda/oda/runtime.h>
+#include <vector>
+
+namespace pythonoda::oda
+{
+struct CreateLayer
+{
+    std::wstring name;
+};
+
+struct AddLine
+{
+    Line line;
+    std::wstring layer;
+};
+
+struct AddCircle
+{
+    Circle circle;
+    std::wstring layer;
+};
+
+struct ChangeLayer
+{
+    Handle handle;
+    std::wstring layer;
+};
+
+using Edit = std::variant<CreateLayer, AddLine, AddCircle, ChangeLayer>;
+
+class Drawing final
+{
+public:
+    static std::unique_ptr<Drawing> create(Runtime &runtime);
+    static std::unique_ptr<Drawing> open(Runtime &runtime, const std::filesystem::path &path);
+
+    Drawing(const Drawing &) = delete;
+    Drawing &operator=(const Drawing &) = delete;
+    ~Drawing();
+
+    [[nodiscard]] ModelSnapshot snapshot() const;
+    // 每个批次最多形成一条撤销记录。任何一个操作失败都要回滚前面已完成的写入。
+    std::vector<Handle> apply(const std::vector<Edit> &changes);
+    bool undo();
+    bool redo();
+    void saveCopy(const std::filesystem::path &path) const;
+
+private:
+    struct Impl;
+    explicit Drawing(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> impl_;
+};
+} // namespace pythonoda::oda

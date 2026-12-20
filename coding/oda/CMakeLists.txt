@@ -27,14 +27,15 @@ endif()
 
 add_library(oda_adapter STATIC
     include/pythonoda/oda/runtime.h
-    src/runtime.cpp src/runtime_state.h)
+    src/runtime.cpp src/runtime_state.h
+    include/pythonoda/oda/drawing.h src/drawing.cpp src/drawing_impl.h src/editing.cpp)
 add_library(PythonOda::Oda ALIAS oda_adapter)
 target_include_directories(oda_adapter PUBLIC include)
 target_link_libraries(oda_adapter PUBLIC PythonOda::Core PRIVATE ODA::Drawings PythonOda::Storage)
 set_target_properties(oda_adapter PROPERTIES FOLDER "PythonOda/SDK")
 
 if(BUILD_TESTING)
-    add_executable(oda_integration_tests tests/runtime_test.cpp)
+    add_executable(oda_integration_tests tests/runtime_test.cpp tests/drawing_test.cpp)
     target_link_libraries(oda_integration_tests PRIVATE PythonOda::Oda PythonOda::Storage GTest::gtest_main)
     set_target_properties(oda_integration_tests PROPERTIES FOLDER "PythonOda/Tests")
     add_test(NAME OdaSdk.Integration COMMAND oda_integration_tests)
