@@ -128,6 +128,8 @@ public:
     [[nodiscard]] ModelSnapshot snapshot() const;
     // 每个批次最多形成一条撤销记录。任何一个操作失败都要回滚前面已完成的写入。
     std::vector<Handle> apply(const std::vector<Edit> &changes);
+    // 返回偏移或修剪完成后的曲线几何，不分配句柄，也不创建数据库撤销记录。
+    [[nodiscard]] std::vector<EntityInfo> previewCurve(const Edit &change) const;
     // 复合命令延迟到第一次写入才启动事务，返回是否有编辑。
     bool atomic(const std::function<void()> &body);
     bool undo();

@@ -48,7 +48,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
     timer->setInterval(5 * 60 * 1000);
     connect(timer, &QTimer::timeout, this, &Workspace::checkpoint);
     timer->start();
-    resize(1280, 820);
+    resize(1360, 820);
     buildPanels();
     buildActions();
     sync();
@@ -95,6 +95,7 @@ void Workspace::addDrawing(const QString &path)
 
 void Workspace::attach(std::unique_ptr<Canvas> canvas)
 {
+    canvas->previewCurve = [page = canvas.get()](const oda::Edit &edit) { return page->session.drawing().previewCurve(edit); };
     canvas->setGuides(grid_->isChecked());
     canvas->setSnapping(snap_->isChecked());
     canvas->setOrtho(ortho_->isChecked());

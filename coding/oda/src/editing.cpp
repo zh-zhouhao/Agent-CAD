@@ -396,6 +396,22 @@ Handle perform(OdDbDatabase *db, const EraseEntity &edit)
 }
 } // namespace
 
+std::vector<EntityInfo> Drawing::previewCurve(const Edit &change) const
+{
+    impl_->check();
+    if (!std::holds_alternative<OffsetEntity>(change) && !std::holds_alternative<TrimEntity>(change))
+        throw std::invalid_argument("预览只接受偏移或修剪");
+    return detail::invokeSdk(
+        [&]
+        {
+            auto curves = prepareCurve(impl_->db, change);
+            std::vector<EntityInfo> result(curves.size());
+            for (std::size_t i = 0; i < curves.size(); ++i)
+                detail::readGeometry(curves[i], result[i]);
+            return result;
+        });
+}
+
 bool Drawing::atomic(const std::function<void()> &body)
 {
     impl_->check();

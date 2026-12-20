@@ -302,6 +302,10 @@ TEST(CommandSession, OffsetRespectsSideAndKeepsSource)
     ASSERT_NO_THROW(s.execute("OFFSET 2 30,1"));
     EXPECT_NEAR(std::get<Circle>(s.model().entities.rbegin()->second.geometry).radius, 3, 1e-8);
     s.execute("UNDO");
+    const auto preview = s.drawing().previewCurve(oda::OffsetEntity{*s.selection().begin(), 2, Point3d{30, 1}});
+    ASSERT_EQ(preview.size(), 1u);
+    EXPECT_NEAR(std::get<Circle>(preview[0].geometry).radius, 3, 1e-8);
+    EXPECT_TRUE(s.canRedo());
     EXPECT_THROW(s.execute("OFFSET -6"), std::invalid_argument);
     s.execute("REDO");
     s.execute("RECT 0,0 10,10");
@@ -359,6 +363,11 @@ TEST(CommandSession, TrimsBetweenFiniteCuttersWithUndoAndRedo)
     const auto before = s.model();
     const auto command = QString("TRIM %1 ").arg(target, 0, 16);
     EXPECT_THROW(s.execute(command + "30,0"), std::invalid_argument);
+    const auto &cutters = s.selection();
+    const auto resultPreview = s.drawing().previewCurve(oda::TrimEntity{target, {cutters.begin(), cutters.end()}, {50, 0}});
+    ASSERT_EQ(resultPreview.size(), 2u);
+    EXPECT_NEAR(std::get<Line>(resultPreview[0].geometry).end.x, 30, 1e-8);
+    EXPECT_EQ(firstDifference(s.model(), before), "");
     s.execute(command + "50,0");
     ASSERT_EQ(s.model().entities.size(), 4u);
     auto result = s.model();

@@ -16,6 +16,10 @@ Canvas::Canvas(std::unique_ptr<oda::Drawing> drawing, QString name, bool recover
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setCursor(Qt::CrossCursor);
+    // 合并高频的鼠标事件。曲线协议和绘图数据库只能在 UI 线程调用。
+    previewTimer_.setSingleShot(true);
+    previewTimer_.setInterval(35);
+    connect(&previewTimer_, &QTimer::timeout, this, &Canvas::updateCurvePreview);
 }
 
 void Canvas::report(const std::exception &error)
@@ -75,7 +79,7 @@ void Canvas::prompt()
         note(offset_ ? "点选偏移方向一侧" : "输入正的偏移距离后按 Enter");
         break;
     case Tool::Trim:
-        note("点选需要剪掉的区段，避开交点");
+        note("点选需要剪掉的区段，红色移除、绿色保留，避开交点");
         break;
     }
 }
@@ -98,6 +102,7 @@ void Canvas::setSnapping(bool enabled)
 
 void Canvas::cancelPreview()
 {
+    clearCurvePreview();
     points_.clear();
     offset_.reset();
     preview_.reset();
@@ -121,6 +126,8 @@ void Canvas::leaveEvent(QEvent *event)
 {
     hit_.reset();
     update();
+    clearCurvePreview();
+    preview_.reset();
     QWidget::leaveEvent(event);
 }
 
@@ -162,9 +169,42 @@ void Canvas::finishPolyline(bool closed)
     finishEdit();
 }
 
-void Canvas::trimAt(Point3d point)
+void Canvas::clearCurvePreview()
+{
+    previewTimer_.stop();
+    trimTarget_.reset();
+    resultPreview_.clear();
+}
+
+void Canvas::updateCurvePreview()
+{
+    clearCurvePreview();
+    if (!previewCurve || !preview_ || pan_ || (tool_ != Tool::Offset && tool_ != Tool::Trim))
+        return;
+    try
+    {
+        const auto op = curveAt(*preview_);
+        resultPreview_ = previewCurve(op);
+        if (auto *trim = std::get_if<oda::TrimEntity>(&op))
+            trimTarget_ = trim->handle;
+    }
+    catch (const std::exception &)
+    {
+        // 悬停可能落在空白区或交点上。点击时重新求值并显示失败原因，避免刷屏。
+        clearCurvePreview();
+    }
+    update();
+}
+
+oda::Edit Canvas::curveAt(Point3d point)
 {
     const auto &boundaries = session.selection();
+    if (tool_ == Tool::Offset)
+    {
+        if (!offset_ || boundaries.size() != 1)
+            throw std::invalid_argument("请选择一条曲线并先输入正的偏移距离");
+        return oda::OffsetEntity{*boundaries.begin(), *offset_, point};
+    }
     const auto pixel = view.project(point);
     const auto radius = QPointF(4, 4) * devicePixelRatioF();
     std::optional<Handle> target;
@@ -178,19 +218,17 @@ void Canvas::trimAt(Point3d point)
     }
     if (!target)
         throw std::invalid_argument("请点选边界以外的目标曲线");
-    session.apply({oda::TrimEntity{*target, {boundaries.begin(), boundaries.end()}, point}});
+    return oda::TrimEntity{*target, {boundaries.begin(), boundaries.end()}, point};
 }
 
 void Canvas::acceptPoint(Point3d point, std::optional<double> value)
 {
     const auto &ids = session.selection();
-    if (tool_ == Tool::Trim)
-        trimAt(point);
-    else if (tool_ == Tool::Offset)
+    if (tool_ == Tool::Trim || tool_ == Tool::Offset)
     {
-        if (!offset_ || ids.size() != 1)
-            throw std::invalid_argument("请选择一条曲线并先输入正的偏移距离");
-        session.apply({oda::OffsetEntity{*ids.begin(), *offset_, point}});
+        clearCurvePreview();
+        update();
+        session.apply({curveAt(point)});
     }
     else if (points_.empty() || tool_ == Tool::Polyline || (tool_ == Tool::Arc && points_.size() == 1))
     {
@@ -245,6 +283,7 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
 
 void Canvas::refresh(bool fit)
 {
+    clearCurvePreview();
     snapIndex_.reset();
     preview_.reset();
     hit_.reset();
@@ -293,6 +332,8 @@ void Canvas::execute(const QString &command)
             const auto distance = input::number(text);
             if (distance <= distanceTolerance)
                 throw std::invalid_argument("偏移距离必须大于零");
+            clearCurvePreview();
+            update();
             offset_ = distance;
             prompt();
         }
@@ -364,27 +405,40 @@ void Canvas::paintEvent(QPaintEvent *)
                 vertices << vertices.first();
             p.drawPolyline(vertices);
         };
-        auto drawSelection = [&]()
+        auto drawEntity = [&](const EntityInfo &entity)
+        {
+            const auto &geometry = entity.geometry;
+            if (auto *line = std::get_if<Line>(&geometry))
+                p.drawLine(project(line->start), project(line->end));
+            else if (auto *circle = std::get_if<Circle>(&geometry); circle && circle->normal.z == 1)
+                ring(circle->center, circle->radius);
+            else if (entity.planar())
+            {
+                if (auto *arc = std::get_if<Arc>(&geometry))
+                    drawArc(*arc);
+                if (auto *path = std::get_if<Polyline>(&geometry))
+                    stroke(path->points, path->closed);
+            }
+        };
+        auto drawSelection = [&]
         {
             for (auto handle : session.selection())
-            {
-                const auto &entity = session.model().entities.at(handle);
-                const auto &geometry = entity.geometry;
-                if (auto *line = std::get_if<Line>(&geometry))
-                    p.drawLine(project(line->start), project(line->end));
-                else if (auto *circle = std::get_if<Circle>(&geometry); circle && circle->normal.z == 1)
-                    ring(circle->center, circle->radius);
-                else if (entity.planar())
-                {
-                    if (auto *arc = std::get_if<Arc>(&geometry))
-                        drawArc(*arc);
-                    if (auto *path = std::get_if<Polyline>(&geometry))
-                        stroke(path->points, path->closed);
-                }
-            }
+                drawEntity(session.model().entities.at(handle));
         };
         p.setPen(QPen(QColor("#48d8f2"), 2));
         drawSelection();
+        if (trimTarget_)
+        {
+            // 红色底线中没有被绿色保留段覆盖的部分，就是将要删除的区段。
+            p.setPen(QPen(QColor("#ff8072"), 2));
+            drawEntity(session.model().entities.at(*trimTarget_));
+        }
+        if (!resultPreview_.empty())
+        {
+            p.setPen(QPen(QColor("#77ebae"), 2.5, trimTarget_ ? Qt::SolidLine : Qt::DashLine));
+            for (const auto &entity : resultPreview_)
+                drawEntity(entity);
+        }
         if (!points_.empty())
         {
             p.setPen(QPen(QColor("#60d8ed"), 1.3, Qt::DashLine));
@@ -466,6 +520,7 @@ void Canvas::mousePressEvent(QMouseEvent *e)
     cursor_ = e->pos();
     if (e->button() == Qt::MiddleButton)
     {
+        clearCurvePreview();
         pan_ = cursor_;
         return;
     }
@@ -507,6 +562,8 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
         }
         const auto pos = pickPoint(e->localPos());
         preview_ = pos;
+        if ((tool_ == Tool::Trim || offset_) && !pan_ && !previewTimer_.isActive())
+            previewTimer_.start();
         if (coordinates)
         {
             auto label = QString("X  %1     Y  %2").arg(pos.x, 0, 'f', 3).arg(pos.y, 0, 'f', 3);

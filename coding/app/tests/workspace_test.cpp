@@ -11,6 +11,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QProcess>
 #include <QPushButton>
 #include <QSettings>
@@ -106,6 +107,8 @@ TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
     window.resize(1350, 820);
     QApplication::processEvents();
     EXPECT_EQ(bar->toolButtonStyle(), Qt::ToolButtonTextUnderIcon);
+    EXPECT_TRUE(combo->isVisible());
+    EXPECT_TRUE(bar->widgetForAction(item("help"))->isVisible());
     auto *tabs = window.findChild<QTabWidget *>("documents");
     tabs->setCurrentIndex(0);
     EXPECT_TRUE(item("undo")->isEnabled());
@@ -575,6 +578,16 @@ TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
     ASSERT_EQ(page->tool(), Canvas::Tool::Trim);
     click({40, 10});
     EXPECT_EQ(firstDifference(s.model(), before), "");
+    const auto pixel = page->view.project({80, 0}) / page->devicePixelRatioF();
+    QMouseEvent hover(QEvent::MouseMove, pixel, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    const auto normal = page->grab().toImage();
+    QApplication::sendEvent(page, &hover);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return page->grab().toImage() != normal; }, 1500));
+    EXPECT_TRUE(window.grab().save("trim-preview.png"));
+    EXPECT_EQ(firstDifference(s.model(), before), "");
+    QTest::keyClick(page, Qt::Key_Escape);
+    EXPECT_EQ(page->grab().toImage(), normal);
+    page->execute("TRIM");
     click({80, 0});
     EXPECT_NEAR(std::get<Line>(s.model().entities.at(id).geometry).end.x, 40, 1e-8);
     EXPECT_EQ(page->tool(), Canvas::Tool::Select);

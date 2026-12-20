@@ -289,7 +289,7 @@ void Workspace::resizeEvent(QResizeEvent *event)
 void Workspace::updateToolDensity()
 {
     // 直接收紧整组按钮，避免窄屏下“保存副本”等文字被截断、图层标签与下拉框分离。
-    const bool compact = width() < 1320;
+    const bool compact = width() < 1280;
     const auto style = compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon;
     if (toolsBar_->toolButtonStyle() == style && !toolsBar_->styleSheet().isEmpty())
         return;
@@ -297,7 +297,7 @@ void Workspace::updateToolDensity()
     toolsBar_->setIconSize(compact ? QSize(21, 21) : QSize(24, 24));
     currentLayer_->setFixedWidth(compact ? 134 : 164);
     toolsBar_->setStyleSheet(compact ? "QToolBar QToolButton { min-width:20px; padding:4px 2px; } QToolBar::separator { margin:2px; }"
-                                     : "QToolBar QToolButton { min-width:32px; padding:4px 5px; } QToolBar::separator { margin:4px; }");
+                                     : "QToolBar QToolButton { min-width:30px; padding:4px 3px; } QToolBar::separator { margin:4px; }");
 }
 
 void Workspace::syncActions()

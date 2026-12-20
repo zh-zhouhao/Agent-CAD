@@ -1,6 +1,7 @@
 #pragma once
 #include "recovery.h"
 #include "snap_index.h"
+#include <QTimer>
 #include <QWidget>
 #include <functional>
 #include <optional>
@@ -47,6 +48,7 @@ public:
     std::function<void(QString)> note;
     std::function<void(QString)> coordinates;
     std::function<void(QString)> typeCommand;
+    std::function<std::vector<EntityInfo>(const oda::Edit &)> previewCurve;
     void activate(Tool tool);
     void setSnapping(bool enabled);
     void setOrtho(bool enabled);
@@ -89,7 +91,12 @@ private:
     void acceptPoint(Point3d point, std::optional<double> value = {});
     void finishPolyline(bool closed);
     void finishEdit();
-    void trimAt(Point3d point);
+    oda::Edit curveAt(Point3d point);
+    void updateCurvePreview();
+    void clearCurvePreview();
+    QTimer previewTimer_;
+    std::vector<EntityInfo> resultPreview_;
+    std::optional<Handle> trimTarget_;
     void prompt();
     bool ortho_ = false;
     bool guides_ = true;

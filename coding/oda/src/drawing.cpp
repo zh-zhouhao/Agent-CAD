@@ -1,4 +1,4 @@
-#include "drawing_impl.h"
+#include "curve_operations.h"
 
 #include <DbArc.h>
 #include <DbBlockTableRecord.h>
@@ -62,44 +62,7 @@ ModelSnapshot inspect(OdDbDatabase *db)
         info.visible = entity->visibility() == OdDb::kVisible;
         info.type = static_cast<const wchar_t *>(entity->isA()->name());
         info.layer = static_cast<const wchar_t *>(entity->layer());
-        if (auto line = OdDbLine::cast(entity); !line.isNull())
-        {
-            info.geometry = Line{point(line->startPoint()), point(line->endPoint()), vector(line->normal())};
-            info.thickness = line->thickness();
-        }
-        else if (auto circle = OdDbCircle::cast(entity); !circle.isNull())
-        {
-            info.geometry = Circle{point(circle->center()), circle->radius(), vector(circle->normal())};
-            info.thickness = circle->thickness();
-        }
-        else if (auto arc = OdDbArc::cast(entity); !arc.isNull())
-        {
-            info.geometry = Arc{point(arc->center()), arc->radius(), positiveAngle(arc->startAngle()),
-                                positiveAngle(arc->endAngle() - arc->startAngle()), vector(arc->normal())};
-            info.thickness = arc->thickness();
-        }
-        else if (auto poly = OdDbPolyline::cast(entity); !poly.isNull())
-        {
-            Polyline path;
-            path.closed = poly->isClosed();
-            path.normal = vector(poly->normal());
-            for (unsigned i = 0; i < poly->numVerts(); ++i)
-            {
-                OdGePoint3d p;
-                poly->getPointAt(i, p);
-                path.points.push_back(point(p));
-                if (poly->hasBulges())
-                    path.bulges.push_back(poly->getBulgeAt(i));
-                if (poly->hasWidth())
-                {
-                    double start = 0, end = 0;
-                    poly->getWidthsAt(i, start, end);
-                    path.widths.insert(path.widths.end(), {start, end});
-                }
-            }
-            info.geometry = std::move(path);
-            info.thickness = poly->thickness();
-        }
+        detail::readGeometry(entity, info);
         if (!result.entities.emplace(static_cast<Handle>(entity->handle()), std::move(info)).second)
             throw std::runtime_error("Duplicate model space handle");
     }
@@ -112,6 +75,49 @@ void beginHistory(OdDbDatabase *db)
     db->clearUndo();
 }
 } // namespace
+
+// 同一套坐标转换同时服务 DWG 快照与未入库的曲线预览。后者还没有图层记录或句柄。
+void detail::readGeometry(const OdDbEntity *entity, EntityInfo &info)
+{
+    if (auto line = OdDbLine::cast(entity); !line.isNull())
+    {
+        info.geometry = Line{point(line->startPoint()), point(line->endPoint()), vector(line->normal())};
+        info.thickness = line->thickness();
+    }
+    else if (auto circle = OdDbCircle::cast(entity); !circle.isNull())
+    {
+        info.geometry = Circle{point(circle->center()), circle->radius(), vector(circle->normal())};
+        info.thickness = circle->thickness();
+    }
+    else if (auto arc = OdDbArc::cast(entity); !arc.isNull())
+    {
+        info.geometry = Arc{point(arc->center()), arc->radius(), positiveAngle(arc->startAngle()), positiveAngle(arc->endAngle() - arc->startAngle()),
+                            vector(arc->normal())};
+        info.thickness = arc->thickness();
+    }
+    else if (auto poly = OdDbPolyline::cast(entity); !poly.isNull())
+    {
+        Polyline path;
+        path.closed = poly->isClosed();
+        path.normal = vector(poly->normal());
+        for (unsigned i = 0; i < poly->numVerts(); ++i)
+        {
+            OdGePoint3d p;
+            poly->getPointAt(i, p);
+            path.points.push_back(point(p));
+            if (poly->hasBulges())
+                path.bulges.push_back(poly->getBulgeAt(i));
+            if (poly->hasWidth())
+            {
+                double start = 0, end = 0;
+                poly->getWidthsAt(i, start, end);
+                path.widths.insert(path.widths.end(), {start, end});
+            }
+        }
+        info.geometry = std::move(path);
+        info.thickness = poly->thickness();
+    }
+}
 
 Drawing::Drawing(std::unique_ptr<Impl> impl) : impl_(std::move(impl))
 {
