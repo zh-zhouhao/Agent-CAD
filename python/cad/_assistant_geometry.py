@@ -73,6 +73,12 @@ def _resolve(doc, focus, target):
     return obj
 
 
+def _path_length(obj):
+    pts = obj.points
+    length = sum(dist(a, b) for a, b in zip(pts, pts[1:]))
+    return length + (dist(pts[-1], pts[0]) if obj.closed else 0)
+
+
 def _describe_one(e):
     head = _label(e)
     if not e.planar:
@@ -87,20 +93,49 @@ def _describe_one(e):
         return f"{head}\n圆心 {_xy(e.center)}  ·  半径 {e.radius:.15g}  ·  圆心角 {e.sweep_angle:.10g}°"
     if e.type == "POLYLINE":
         pts = e.points
-        pairs = list(zip(pts, pts[1:]))
-        if e.closed:
-            pairs.append((pts[-1], pts[0]))
-        length = sum(dist(a, b) for a, b in pairs)
+        length = _path_length(e)
         return f"{head}\n{len(pts)} 个顶点  ·  {'闭合' if e.closed else '开放'}  ·  长度 {length:.10g}"
     if e.type == "DIMENSION":
         return f"{head}\n测量值 {e.measurement:.10g}"
     return head
 
 
-def _describe(doc, topic, focus):
+def _measure(obj, field):
+    # 针对具体问题只回答所问的量。所有值均从当前版本的几何读取。
+    if field == "图层":
+        return f"所在图层为“{obj.layer}”。"
+    if obj.planar and obj.type == "CIRCLE":
+        r = obj.radius
+        if field in ("圆心", "圆心坐标"):
+            return f"圆心 {_xy(obj.center)}。"
+        value = {"半径": r, "直径": 2*r, "周长": 2*pi*r, "面积": pi*r*r}.get(field)
+        if value is not None:
+            return f"{field} {value:.10g}。"
+    if obj.planar and obj.type == "LINE" and field == "长度":
+        return f"长度 {dist(obj.start, obj.end):.10g}。"
+    if obj.planar and obj.type == "POLYLINE" and field in ("长度", "周长"):
+        if field == "周长" and not obj.closed:
+            return "这条多段线未闭合，无法确定周长。"
+        return f"{field} {_path_length(obj):.10g}。"
+    if obj.planar and obj.type == "POLYLINE" and field == "面积":
+        if not obj.closed:
+            return "这条多段线未闭合，不能直接确定面积。"
+        # 相对首个顶点计算有向面积，避免大坐标下的抵消误差。
+        pts = obj.points
+        x, y = pts[0]
+        area = sum((a[0]-x)*(b[1]-y) - (b[0]-x)*(a[1]-y) for a, b in zip(pts, pts[1:]))
+        return f"闭合轮廓的代数面积绝对值为 {abs(area)/2:.10g}。"
+    if field in ("面积", "周长") and obj.type != "POLYLINE":
+        return "请指定圆或闭合的直线段多段线。"
+    return _describe_one(obj)
+
+
+def _describe(doc, topic, focus, field):
     if topic == "drawing":
         counts = Counter(_NAMES.get(e.type, e.type) for e in doc.model_space)
         detail = f"模型空间 {counts.total()} 个对象，{len(tuple(doc.layers))} 层，已选 {len(cad.context.selection)} 个。"
+        if field == "圆数":
+            return dict(detail=f"模型空间有 {counts['圆']} 个圆。")
         return dict(detail=detail + "\n" + "  ·  ".join(f"{k} {v}" for k, v in counts.items()))
     if topic == "layers":
         counts = Counter(e.layer for e in doc.model_space)
@@ -122,7 +157,7 @@ def _describe(doc, topic, focus):
         obj = _resolve(doc, focus, "circle" if topic == "circle" else "auto")
     else:
         raise ValueError("请选择图纸、图层、选集或单个对象进行查询。")
-    return dict(detail=_describe_one(obj), focus=str(obj.id))
+    return dict(detail=_measure(obj, field), focus=str(obj.id))
 
 
 def _shape(e):
@@ -235,10 +270,11 @@ def dispatch(doc, action, data):
     args = data["args"].copy()
     focus = data.get("focus")
     if intent == "describe":
+        field = args.pop("field", "")
         _require(args, "topic")
         if action != "assistant_plan":
             raise ValueError("查询不允许执行写入。")
-        return _describe(doc, args["topic"], focus)
+        return _describe(doc, args["topic"], focus, field)
 
     obj = before = after = None
     if intent.startswith("draw_"):
@@ -280,7 +316,9 @@ def dispatch(doc, action, data):
     stamp = json.dumps([intent, data["args"], source, after, name, create],
                        sort_keys=True, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
     if action == "assistant_plan":
-        return dict(detail=detail, stamp=stamp, preview=after)
+        # 缩小圆时定位范围应同时容纳原圆和预览圆，便于直接比较。
+        preview = dict(after, original_radius=before["radius"]) if intent == "resize_circle" else after
+        return dict(detail=detail, stamp=stamp, preview=preview)
     if action != "assistant_apply" or data.get("stamp") != stamp:
         raise ValueError("方案已变化，请重新预览。")
 
@@ -299,4 +337,10 @@ def dispatch(doc, action, data):
             raise RuntimeError("复制后原对象已变化。")
         if intent.startswith("draw_"):
             cad.ops.execute("ZOOM_EXTENTS")
-    return dict(detail=note + "\n" + _describe_one(actual), focus=str(result.id))
+    if intent == "resize_circle":
+        note = f"已将半径改为 {actual.radius:.15g}，圆心和图层不变。"
+    elif intent == "set_center":
+        note = f"圆心已移至 {_xy(actual.center)}。"
+    elif intent in ("move", "copy", "set_layer"):
+        note += " " + _label(actual)
+    return dict(detail=note, focus=str(result.id))

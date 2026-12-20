@@ -10,25 +10,33 @@ _PREFIX = rf"(?:把|将)?(?:{_OBJECT}的?)?再?"
 
 def route(text):
     # 只匹配整句。带否定、条件或复合要求时不能抽出其中的一个动词直接操作。
+    if re.search(r"\d\s+\d", text):
+        return None
     compact = re.sub(r"\s+", "", text.translate(str.maketrans("（），？", "(),?"))).rstrip("。！!")
     s = re.sub(r"^(?:麻烦|请)?(?:帮我|给我)?", "", compact)
     q = s.rstrip("?")
-    if q in ("图纸概况", "当前图纸", "图纸统计", "图里有什么", "当前图纸有哪些对象", "当前图有多少个圆"):
+    if re.fullmatch(r"(?:当前|这张)?(?:图纸?|模型空间)(?:里|中|上)?(?:一共|总共)?有(?:多少|几)个圆", q):
+        return "describe", {"topic": "drawing", "field": "圆数"}
+    if q in ("图纸概况", "当前图纸", "图纸统计", "图里有什么", "当前图纸有哪些对象"):
         return "describe", {"topic": "drawing"}
     if q in ("有哪些图层", "图层列表", "列出图层", "列出所有图层", "当前图纸有哪些图层"):
         return "describe", {"topic": "layers"}
     if q in ("当前选集", "我选中了什么", "选中了什么", "查看选集", "选中对象的信息"):
         return "describe", {"topic": "selection"}
-    if q in ("查看对象", "对象信息", "这个对象的属性", "它的属性", "这是什么", "它有多长"):
+    if q in ("查看对象", "对象信息", "这个对象的属性", "它的属性", "这是什么"):
         return "describe", {"topic": "object"}
-    if re.fullmatch(rf"(?:查看|查询|告诉我|测量|算一下)?(?:{_OBJECT}的?)?(?:现在的?|当前的?)?"
-                    r"(?:半径|直径|面积|周长|圆心|圆心坐标|尺寸|长度|图层|属性)(?:是?多少|是多少了|多大|在哪|在哪里|呢|是什么)?", q):
-        return "describe", {"topic": "circle" if re.search("半径|直径|圆心|圆的", q) else "object"}
+    if q in ("它有多长", "有多长", "这条线有多长"):
+        return "describe", {"topic": "object", "field": "长度"}
+    match = re.fullmatch(rf"(?:查看|查询|告诉我|测量|算一下)?(?:{_OBJECT}的?)?(?:现在的?|当前的?)?"
+                         r"(半径|直径|面积|周长|圆心|圆心坐标|尺寸|长度|图层|属性)(?:是?多少|是多少了|多大|在哪|在哪里|呢|是什么)?", q)
+    if match:
+        topic = "circle" if re.search("半径|直径|圆心|圆的", q) else "object"
+        return "describe", {"topic": topic, "field": match[1]}
+    if s.endswith("?"):
+        return None
     if q in ("检查孔位", "检查当前图的孔位", "检查法兰孔位", "生成孔位表", "重新生成孔位表", "修正孔位", "修正孔位并制表"):
         return {"生成孔位表": "table", "重新生成孔位表": "table", "修正孔位": "repair",
                 "修正孔位并制表": "repair_table"}.get(q, "check"), {}
-    if s.endswith("?"):
-        return None
     if re.fullmatch(_PREFIX + r"(?:半径|直径)?(?:减半|缩小一半|缩小到一半|变成一半|缩小50%)", s):
         return "resize_circle", {"factor": 0.5}
     if re.fullmatch(_PREFIX + r"(?:半径|直径)?(?:翻倍|加倍|放大一倍|变成两倍)", s):
@@ -49,6 +57,8 @@ def route(text):
     match = re.fullmatch(_PREFIX + rf"(?:向|往)([上下左右])(?:平移|移动|移|复制)({_NUMBER})(?:个单位)?", s)
     if match:
         direction, amount = match.groups()
+        if float(amount) < 0:
+            raise ValueError("已指定方向，请输入正的距离。")
         d = float(amount) * (-1 if direction in "左下" else 1)
         return ("copy" if "复制" in s else "move"), dict(dx=d if direction in "左右" else 0,
                                                          dy=d if direction in "上下" else 0,
