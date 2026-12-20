@@ -50,6 +50,8 @@ public:
     static std::unique_ptr<Drawing> create(Runtime &runtime);
     static std::unique_ptr<Drawing> open(Runtime &runtime, const std::filesystem::path &path);
 
+    static std::unique_ptr<Drawing> recover(Runtime &runtime, const std::filesystem::path &snapshot);
+
     Drawing(const Drawing &) = delete;
     Drawing &operator=(const Drawing &) = delete;
     ~Drawing();

@@ -25,8 +25,10 @@ Point3d point(const QString &text)
 }
 } // namespace
 
-Session::Session(std::unique_ptr<oda::Drawing> drawing) : drawing_(std::move(drawing))
+Session::Session(std::unique_ptr<oda::Drawing> drawing, bool recovered) : drawing_(std::move(drawing))
 {
+    if (recovered)
+        saved_.reset();
     if (!drawing_)
         throw std::invalid_argument("缺少文档");
     refresh();

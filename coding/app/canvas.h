@@ -1,4 +1,5 @@
 #pragma once
+#include "recovery.h"
 #include <QWidget>
 #include <functional>
 #include <optional>
@@ -16,7 +17,8 @@ public:
         Line,
         Circle
     };
-    explicit Canvas(std::unique_ptr<oda::Drawing> drawing, QString name);
+    explicit Canvas(std::unique_ptr<oda::Drawing> drawing, QString name, bool recovered = false);
+    std::unique_ptr<RecoverySlot> recovery;
     Session session;
     oda::Viewport view;
     QString title;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <optional>
 #include <pythonoda/oda/drawing.h>
 #include <set>
 
@@ -10,7 +11,7 @@ namespace pythonoda
 class Session final
 {
 public:
-    explicit Session(std::unique_ptr<oda::Drawing> drawing);
+    explicit Session(std::unique_ptr<oda::Drawing> drawing, bool recovered = false);
 
     oda::Drawing &drawing() const
     {
@@ -69,6 +70,6 @@ private:
     std::vector<std::size_t> history_{0};
     std::size_t cursor_ = 0;
     std::size_t latest_ = 0;
-    std::size_t saved_ = 0;
+    std::optional<std::size_t> saved_ = 0;
 };
 } // namespace pythonoda

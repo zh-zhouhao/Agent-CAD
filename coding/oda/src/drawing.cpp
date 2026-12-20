@@ -125,6 +125,14 @@ std::unique_ptr<Drawing> Drawing::open(Runtime &runtime, const std::filesystem::
         });
 }
 
+std::unique_ptr<Drawing> Drawing::recover(Runtime &runtime, const std::filesystem::path &snapshot)
+{
+    auto recovered = open(runtime, snapshot);
+    // 已完整读入内存。恢复图没有工作路径，绝不能用 Ctrl+S 写回原件或恢复目录。
+    recovered->impl_->source.reset();
+    return recovered;
+}
+
 ModelSnapshot Drawing::snapshot() const
 {
     impl_->check();

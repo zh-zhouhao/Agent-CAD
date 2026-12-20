@@ -1,0 +1,116 @@
+#include "recovery.h"
+
+#include <QDateTime>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QUuid>
+
+namespace pythonoda
+{
+namespace
+{
+QStringList snapshots(const QDir &folder)
+{
+    // 清单只是展示信息。恢复路径始终由受控目录内的实际文件产生，不执行清单提供的任意路径。
+    static const QRegularExpression pattern("^r[0-9]{12}\\.dwg$");
+    QStringList paths;
+    for (const auto &file : folder.entryInfoList({"r*.dwg"}, QDir::Files | QDir::NoSymLinks, QDir::Name | QDir::Reversed))
+        if (pattern.match(file.fileName()).hasMatch())
+            paths.append(file.absoluteFilePath());
+    return paths;
+}
+} // namespace
+
+RecoverySlot::RecoverySlot(QDir folder) : folder_(std::move(folder)), lock_(folder_.filePath("active.lock"))
+{
+    // 文档可能打开数小时。禁止按文件年龄抢锁，仍允许 Qt 清理已退出进程的锁。
+    lock_.setStaleLockTime(0);
+}
+
+std::unique_ptr<RecoverySlot> RecoverySlot::acquire(const QDir &root, const QString &key)
+{
+    static const QRegularExpression pattern("^[0-9a-f]{32}$");
+    const auto id = key.isEmpty() ? QUuid::createUuid().toString(QUuid::Id128) : key;
+    if (!pattern.match(id).hasMatch() || (key.isEmpty() && !root.mkpath(id)))
+        throw std::runtime_error("无法创建恢复目录");
+    const QFileInfo dir(root.filePath(id));
+    if (!dir.isDir() || dir.isSymLink())
+        throw std::runtime_error("恢复目录不可用");
+    auto slot = std::unique_ptr<RecoverySlot>(new RecoverySlot(QDir(dir.absoluteFilePath())));
+    if (!slot->lock_.tryLock(0))
+        return {};
+    return slot;
+}
+
+RecoveryEntry RecoverySlot::entry() const
+{
+    RecoveryEntry result{folder_.dirName(), "恢复图纸", {}, snapshots(folder_)};
+    QFile info(folder_.filePath("source.json"));
+    if (info.open(QIODevice::ReadOnly))
+    {
+        const auto data = QJsonDocument::fromJson(info.read(65536)).object();
+        result.name = data.value("title").toString(result.name);
+        result.source = data.value("source").toString();
+    }
+    return result;
+}
+
+QList<RecoveryEntry> RecoverySlot::pending(const QDir &root)
+{
+    QList<RecoveryEntry> result;
+    for (const auto &key : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks))
+    {
+        try
+        {
+            if (auto slot = acquire(root, key))
+            {
+                auto record = slot->entry();
+                if (!record.generations.isEmpty())
+                    result.append(std::move(record));
+            }
+        }
+        catch (const std::exception &)
+        {
+            // 跳过无效目录，不能让单个坏条目阻断其他图纸的恢复。
+        }
+    }
+    return result;
+}
+
+bool RecoverySlot::checkpoint(Session &session, const QString &name)
+{
+    if (session.busy() || !session.modified() || revision_ == session.revision())
+        return false;
+    const auto previous = snapshots(folder_);
+    const auto seq = previous.isEmpty() ? 1 : QFileInfo(previous.front()).baseName().mid(1).toLongLong() + 1;
+    QSaveFile info(folder_.filePath("source.json"));
+    const auto json = QJsonDocument(QJsonObject{{"title", name}, {"source", QString::fromStdWString(session.drawing().path().native())}}).toJson();
+    if (!info.open(QIODevice::WriteOnly) || info.write(json) != json.size() || !info.commit())
+        throw std::runtime_error("无法写入恢复信息");
+    // 先完整写入新 DWG 并独立重开校验，再轮换旧版本。失败时上一份仍可恢复。
+    session.saveCopy(folder_.filePath(QString("r%1.dwg").arg(seq, 12, 10, QLatin1Char('0'))).toStdWString());
+    revision_ = session.revision();
+    for (int i = 1; i < previous.size(); ++i)
+        if (!QFile::remove(previous.at(i)))
+            throw std::runtime_error("已建立新恢复图，旧版本清理失败");
+    return true;
+}
+
+bool RecoverySlot::discard()
+{
+    bool ok = true;
+    for (const auto &file : snapshots(folder_))
+        if (!QFile::remove(file))
+            ok = false;
+    if (!ok)
+        return false;
+    revision_.reset();
+    QFile::remove(folder_.filePath("source.json"));
+    lock_.unlock();
+    QDir().rmdir(folder_.absolutePath());
+    return true;
+}
+} // namespace pythonoda

@@ -7,7 +7,8 @@
 
 namespace pythonoda
 {
-Canvas::Canvas(std::unique_ptr<oda::Drawing> drawing, QString name) : session(std::move(drawing)), view(session.drawing()), title(std::move(name))
+Canvas::Canvas(std::unique_ptr<oda::Drawing> drawing, QString name, bool recovered)
+    : session(std::move(drawing), recovered), view(session.drawing()), title(std::move(name))
 {
     setMinimumSize(250, 180);
     setMouseTracking(true);

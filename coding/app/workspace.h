@@ -15,7 +15,10 @@ namespace pythonoda
 class Workspace final : public QMainWindow
 {
 public:
-    explicit Workspace(oda::Runtime &runtime);
+    explicit Workspace(oda::Runtime &runtime, QString recoveryRoot = {});
+    void offerRecovery();
+    void restore(const QString &key);
+    void checkpoint();
     void addDrawing(const QString &path = {});
     Canvas *current() const;
     ScriptController scripts;
@@ -36,6 +39,9 @@ private:
     bool save(Canvas &canvas, SaveMode mode = SaveMode::Save);
     bool confirmClose(Canvas &canvas);
     void closeTab(int index);
+    void attach(std::unique_ptr<Canvas> canvas);
+    void discardRecovery(Canvas &canvas);
+    QDir recoveryRoot_;
     void open();
     void managePlugins();
     oda::Runtime &runtime_;

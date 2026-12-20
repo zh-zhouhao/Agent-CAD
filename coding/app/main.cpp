@@ -39,6 +39,7 @@ int main(int argc, char **argv)
             QApplication::processEvents();
             return window.current()->ready() ? 0 : 3;
         }
+        window.offerRecovery();
         return app.exec();
     }
     catch (const std::exception &error)

@@ -2,9 +2,11 @@
 #include <QAction>
 #include <QApplication>
 #include <QLineEdit>
+#include <QProcess>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <cstdio>
 #include <gtest/gtest.h>
 
 namespace pythonoda
@@ -92,6 +94,71 @@ TEST(Workspace, SavesActiveWorkingFileAndRefreshesDirtyMark)
     page.execute("REDO");
     EXPECT_FALSE(page.session.modified());
 }
+
+TEST(Workspace, RecoversAfterAbruptExitAndFallsBackFromCorruptLatestDwg)
+{
+    QTemporaryDir root;
+    ASSERT_TRUE(root.isValid());
+    QProcess child;
+    child.start(QCoreApplication::applicationFilePath(), {"--write-recovery-fixture", root.path()});
+    QByteArray received;
+    while (!received.contains("checkpoint-ready") && child.waitForReadyRead(30000))
+        received += child.readAllStandardOutput();
+    ASSERT_TRUE(received.contains("checkpoint-ready")) << child.readAllStandardError().constData();
+    child.kill();
+    ASSERT_TRUE(child.waitForFinished(15000));
+    EXPECT_EQ(child.exitStatus(), QProcess::CrashExit);
+    const auto pending = RecoverySlot::pending(root.path());
+    ASSERT_EQ(pending.size(), 1);
+    ASSERT_EQ(pending.first().generations.size(), 2);
+    QFile newest(pending.first().generations.front());
+    ASSERT_TRUE(newest.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    newest.write("broken");
+    newest.close();
+    oda::Runtime runtime;
+    Workspace window(runtime, root.path());
+    window.restore(pending.first().key);
+    auto &canvas = *window.current();
+    EXPECT_TRUE(canvas.session.modified());
+    EXPECT_TRUE(canvas.path().isEmpty());
+    EXPECT_EQ(canvas.session.model().entities.size(), 2u);
+    EXPECT_TRUE(RecoverySlot::pending(root.path()).empty());
+    EXPECT_THROW(window.restore(pending.first().key), std::runtime_error);
+    canvas.execute("CIRCLE 10,10 2");
+    canvas.execute("UNDO");
+    EXPECT_TRUE(canvas.session.modified());
+    canvas.session.saveAs(root.filePath("恢复结果.dwg").toStdWString());
+    EXPECT_EQ(oda::Drawing::open(runtime, canvas.session.drawing().path())->snapshot().entities.size(), 2u);
+    window.checkpoint();
+    EXPECT_FALSE(canvas.recovery);
+    EXPECT_TRUE(RecoverySlot::pending(root.path()).empty());
+}
+
+TEST(Workspace, CheckpointsOnlyNewCommittedStatesAndKeepsOtherDocumentsIndependent)
+{
+    QTemporaryDir root;
+    oda::Runtime runtime;
+    Workspace window(runtime, root.path());
+    window.addDrawing();
+    auto *a = window.current();
+    a->session.runCommand(
+        [&]
+        {
+            a->session.execute("LINE 0,0 5,2");
+            window.checkpoint();
+            EXPECT_FALSE(a->recovery);
+        });
+    window.addDrawing();
+    window.checkpoint();
+    window.checkpoint();
+    ASSERT_TRUE(a->recovery);
+    EXPECT_EQ(a->recovery->entry().generations.size(), 1);
+    EXPECT_FALSE(window.current()->recovery);
+    EXPECT_TRUE(a->session.modified());
+    a->execute("UNDO");
+    window.checkpoint();
+    EXPECT_FALSE(a->recovery);
+}
 } // namespace pythonoda
 
 int main(int argc, char **argv)
@@ -99,6 +166,23 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QApplication::setStyle("Fusion");
     app.setFont(QFont("Microsoft YaHei UI", 10));
+    // 只在测试程序的专用子进程模拟断电式退出，不关闭桌面上的真实 CAD 实例。
+    if (app.arguments().size() == 3 && app.arguments().at(1) == "--write-recovery-fixture")
+    {
+        pythonoda::oda::Runtime runtime;
+        pythonoda::Workspace window(runtime, app.arguments().at(2));
+        window.addDrawing();
+        for (int i = 1; i <= 3; ++i)
+        {
+            window.current()->session.execute(QString("CIRCLE %1,1 2").arg(i));
+            window.checkpoint();
+        }
+        if (!window.current()->recovery || window.current()->recovery->entry().generations.size() != 2)
+            return 4;
+        std::puts("checkpoint-ready");
+        std::fflush(stdout);
+        return app.exec();
+    }
     testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }

@@ -1,6 +1,7 @@
 #include "workspace.h"
 #include <QAction>
 #include <QCloseEvent>
+#include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -17,9 +18,11 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
 
@@ -38,8 +41,10 @@ QString displayName(const std::wstring &value)
 }
 } // namespace
 
-Workspace::Workspace(oda::Runtime &runtime) : runtime_(runtime)
+Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(runtime)
 {
+    recoveryRoot_ =
+        QDir(recoveryRoot.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/recovery" : recoveryRoot);
     setWindowTitle("PythonOda   ·   DWG 工作区   /   本机评估版");
     resize(1280, 820);
     setStyleSheet(R"(
@@ -103,6 +108,20 @@ Workspace::Workspace(oda::Runtime &runtime) : runtime_(runtime)
     bar->addAction(saveAction("保存", SaveMode::Save, QKeySequence::Save));
     saveAction("另存为…", SaveMode::SaveAs, QKeySequence::SaveAs);
     bar->addAction(saveAction("保存副本", SaveMode::Copy, {}));
+    files->addSeparator();
+    connect(files->addAction("立即创建恢复副本"), &QAction::triggered, this, &Workspace::checkpoint);
+    connect(files->addAction("检查未恢复图纸…"), &QAction::triggered, this,
+            [this]
+            {
+                if (RecoverySlot::pending(recoveryRoot_).isEmpty())
+                    log("没有待恢复的图纸");
+                else
+                    offerRecovery();
+            });
+    auto *timer = new QTimer(this);
+    timer->setInterval(5 * 60 * 1000);
+    connect(timer, &QTimer::timeout, this, &Workspace::checkpoint);
+    timer->start();
     bar->addSeparator();
     action("撤销", QKeySequence::Undo, [this] { command("UNDO"); });
     action("重做", QKeySequence::Redo, [this] { command("REDO"); });
@@ -278,6 +297,11 @@ void Workspace::addDrawing(const QString &path)
     // 先获得完整文档和视图，再切换标签。打开失败时保留前一张图。
     auto db = path.isEmpty() ? oda::Drawing::create(runtime_) : oda::Drawing::open(runtime_, path.toStdWString());
     auto canvas = std::make_unique<Canvas>(std::move(db), path.isEmpty() ? QString("未命名 %1").arg(++untitled_) : QFileInfo(path).fileName());
+    attach(std::move(canvas));
+}
+
+void Workspace::attach(std::unique_ptr<Canvas> canvas)
+{
     canvas->note = [this](const auto &message) { log(message); };
     canvas->changed = [this] { sync(); };
     canvas->coordinates = [this](const auto &text) { coords_->setText(text); };
@@ -371,6 +395,95 @@ void Workspace::command(const QString &line)
     catch (const std::exception &e)
     {
         log(QString::fromUtf8(e.what()));
+    }
+}
+
+void Workspace::discardRecovery(Canvas &canvas)
+{
+    if (!canvas.recovery)
+        return;
+    if (canvas.recovery->discard())
+        canvas.recovery.reset();
+    else
+        log("部分恢复文件未能清理    " + canvas.title);
+}
+
+void Workspace::checkpoint()
+{
+    for (int i = 0; i < tabs_->count(); ++i)
+    {
+        auto &canvas = *static_cast<Canvas *>(tabs_->widget(i));
+        if (canvas.session.busy())
+            continue;
+        if (!canvas.session.modified())
+        {
+            discardRecovery(canvas);
+            continue;
+        }
+        try
+        {
+            if (!canvas.recovery)
+                canvas.recovery = RecoverySlot::acquire(recoveryRoot_);
+            if (!canvas.recovery)
+                throw std::runtime_error("恢复目录正被使用");
+            if (canvas.recovery->checkpoint(canvas.session, canvas.title))
+                log(QTime::currentTime().toString("HH:mm:ss") + "    恢复副本已校验    " + canvas.title);
+        }
+        catch (const std::exception &e)
+        {
+            log("恢复副本失败    " + canvas.title + "    " + QString::fromUtf8(e.what()));
+            statusBar()->showMessage("恢复副本失败，请尽快手动保存图纸", 15000);
+        }
+    }
+}
+
+void Workspace::restore(const QString &key)
+{
+    auto slot = RecoverySlot::acquire(recoveryRoot_, key);
+    if (!slot)
+        throw std::runtime_error("图纸正在另一工作区中恢复");
+    const auto record = slot->entry();
+    for (const auto &path : record.generations)
+    {
+        std::unique_ptr<oda::Drawing> db;
+        try
+        {
+            db = oda::Drawing::recover(runtime_, path.toStdWString());
+        }
+        catch (const std::exception &e)
+        {
+            log("无法读取恢复版本 " + QFileInfo(path).fileName() + "    " + QString::fromUtf8(e.what()));
+            continue;
+        }
+        auto canvas = std::make_unique<Canvas>(std::move(db), record.name + " (已恢复)", true);
+        canvas->recovery = std::move(slot);
+        attach(std::move(canvas));
+        log("已恢复至 " + QFileInfo(path).lastModified().toString("yyyy-MM-dd HH:mm:ss") + "，请核对后另存为新工作图");
+        return;
+    }
+    throw std::runtime_error("未找到可读的恢复版本，已保留原有恢复文件");
+}
+
+void Workspace::offerRecovery()
+{
+    for (const auto &record : RecoverySlot::pending(recoveryRoot_))
+    {
+        const auto time = QFileInfo(record.generations.first()).lastModified().toString("yyyy-MM-dd HH:mm:ss");
+        QMessageBox prompt(
+            QMessageBox::Question, "发现未正常关闭的图纸",
+            QString("%1\n%2\n最近恢复时间   %3\n\n是否作为未保存的新图打开？选择“否”会保留恢复文件。").arg(record.name, record.source, time),
+            QMessageBox::Yes | QMessageBox::No, this);
+        prompt.setTextFormat(Qt::PlainText);
+        if (prompt.exec() != QMessageBox::Yes)
+            continue;
+        try
+        {
+            restore(record.key);
+        }
+        catch (const std::exception &e)
+        {
+            QMessageBox::warning(this, "恢复失败", QString::fromUtf8(e.what()));
+        }
     }
 }
 
@@ -490,6 +603,7 @@ bool Workspace::save(Canvas &canvas, SaveMode mode)
             canvas.title = QFileInfo(canvas.path()).fileName();
             log("已切换到工作图   " + canvas.path());
         }
+        discardRecovery(canvas);
         const int index = tabs_->indexOf(&canvas);
         tabs_->setTabText(index, canvas.title);
         tabs_->setTabToolTip(index, canvas.path());
@@ -523,6 +637,7 @@ void Workspace::closeTab(int index)
     auto *canvas = static_cast<Canvas *>(tabs_->widget(index));
     if (!canvas || !confirmClose(*canvas))
         return;
+    discardRecovery(*canvas);
     tabs_->removeTab(index);
     delete canvas;
 }
@@ -535,6 +650,9 @@ void Workspace::closeEvent(QCloseEvent *event)
             event->ignore();
             return;
         }
+    // 所有标签确认完再清理。若用户在后一张图取消退出，前面各图的恢复副本仍然保留。
+    for (int i = 0; i < tabs_->count(); ++i)
+        discardRecovery(*static_cast<Canvas *>(tabs_->widget(i)));
     event->accept();
 }
 } // namespace pythonoda
