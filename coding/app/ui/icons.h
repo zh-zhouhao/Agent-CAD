@@ -44,6 +44,7 @@ enum class Glyph
     Properties,
     Console,
     PythonConsole,
+    Assistant,
     Search,
     Add,
     Assign,

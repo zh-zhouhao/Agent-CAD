@@ -3,6 +3,11 @@ find_package(Qt5Widgets CONFIG REQUIRED)
 find_package(qtadvanceddocking-qt5 CONFIG REQUIRED)
 set(VCPKG_APPLOCAL_DEPS OFF)
 add_library(cad_workspace STATIC
+    # assistant
+    assistant/workflow.cpp
+    assistant/workflow.h
+    assistant/assistant_panel.cpp
+    assistant/assistant_panel.h
     # workspace
     workspace/command_line.cpp
     workspace/inspector.cpp
@@ -46,9 +51,14 @@ get_target_property(workspace_sources cad_workspace SOURCES)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${workspace_sources})
 target_link_libraries(cad_workspace
     PUBLIC PythonOda::Commands Qt5::Widgets
-    PRIVATE ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings)
+    PRIVATE PythonOda::Assistant ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings)
 target_include_directories(cad_workspace PUBLIC .)
-add_dependencies(cad_workspace cad_python)
+add_custom_target(cad_knowledge ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:cad_python>/knowledge"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PYTHONODA_ROOT}/knowledge/hole_rules.json"
+        "$<TARGET_FILE_DIR:cad_python>/knowledge/hole_rules.json" VERBATIM)
+set_target_properties(cad_knowledge PROPERTIES FOLDER "PythonOda/Assistant")
+add_dependencies(cad_workspace cad_python cad_knowledge)
 add_executable(PythonOda WIN32 main.cpp)
 target_link_libraries(PythonOda PRIVATE cad_workspace Qt5::WinMain)
 if(PYTHONODA_CAD_DEBUG)

@@ -2,6 +2,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
+#include <QUrl>
 #include <functional>
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -14,6 +15,9 @@ struct Connection
     QString model;
     QByteArray key;
 };
+
+// 保存设置和发起请求必须走同一套校验，避免保存不可用或携带凭据的 URL。
+bool validEndpoint(const QUrl &url);
 
 class ChatClient final : public QObject
 {

@@ -234,6 +234,7 @@ void Workspace::buildActions()
            })
         ->setIconText("录制");
     action(scriptsMenu, "plugins", Glyph::Plugin, "插件", {}, [this] { managePlugins(); });
+    action(scriptsMenu, "assistant", Glyph::Assistant, "AI 助手", QKeySequence("Ctrl+Shift+I"), [this] { focusAssistant(); });
     auto *help = menuBar()->addMenu("帮助(&H)");
     action(help, "help", Glyph::Help, "帮助", Qt::Key_F1,
            [this]
@@ -244,6 +245,7 @@ void Workspace::buildActions()
                    "RADIUS 6    统一选中圆的半径，双击属性可修改圆心、半径和线段端点。\n"
                    "LAYLOCK / LAYUNLOCK / LAYOFF / LAYON 加图层名，锁定、解锁、隐藏和显示图层。\n"
                    "Ctrl+Shift+P 打开 Python 控制台。Enter 执行单行，Ctrl+Enter 运行多行或选区。Ctrl+Shift+R 运行脚本文件。\n"
+                   "Ctrl+Shift+I 打开 AI 助手，选择知识库并预览孔位方案。\n"
                    "Ctrl+Shift+M 打开绘图录制器，开始后点击状态栏的停止录制，预览或导出 Python 脚本。\n"
                    "Ctrl+9 转到命令行，F7 切换栅格和 XY 方向。\n"
                    "F8 正交，F9 对象捕捉，精确坐标优先。↑ ↓ 查看历史。\n"
@@ -295,7 +297,7 @@ void Workspace::buildActions()
     if (auto *button = qobject_cast<QToolButton *>(bar->widgetForAction(more)))
         button->setPopupMode(QToolButton::InstantPopup);
     group({"extents"});
-    group({"pythonConsole", "run", "recorder", "plugins"});
+    group({"assistant", "pythonConsole", "run", "recorder", "plugins"});
 
     auto *space = new QWidget;
     space->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);

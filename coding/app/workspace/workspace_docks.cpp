@@ -1,3 +1,4 @@
+#include "assistant/assistant_panel.h"
 #include "scripting/python_console.h"
 #include "ui/icons.h"
 #include "workspace/workspace.h"
@@ -125,6 +126,45 @@ void Workspace::focusCommand()
     input_->setFocus(Qt::ShortcutFocusReason);
 }
 
+void Workspace::createAssistantDock()
+{
+    if (assistantDock_)
+        return;
+    assistantPanel_ = new AssistantPanel(*this, preferences_);
+    assistantDock_ = new ads::CDockWidget(docks_, "AI 助手");
+    assistantDock_->setObjectName("cad.assistant");
+    assistantDock_->setIcon(ui::icon(ui::Glyph::Assistant));
+    assistantDock_->setWidget(assistantPanel_, ads::CDockWidget::ForceNoScrollArea);
+    assistantDock_->setMinimumSizeHintMode(ads::CDockWidget::MinimumSizeHintFromContentMinimumSize);
+    auto *floating = docks_->addDockWidgetFloating(assistantDock_);
+    const auto area = screen()->availableGeometry().adjusted(12, 40, -12, -12);
+    const auto size = QSize(490, 730).boundedTo(area.size());
+    floating->resize(size);
+    floating->move(area.right() - size.width(), area.center().y() - size.height() / 2);
+    connect(assistantDock_, &ads::CDockWidget::viewToggled, this,
+            [this](bool visible)
+            {
+                if (!visible)
+                    assistantPanel_->cancel();
+            });
+}
+
+void Workspace::focusAssistant()
+{
+    createAssistantDock();
+    assistantDock_->toggleView(true);
+    assistantDock_->setAsCurrentTab();
+    assistantDock_->raise();
+    if (auto *frame = assistantDock_->floatingDockContainer())
+    {
+        if (frame->isMinimized())
+            frame->showNormal();
+        frame->raise();
+        frame->activateWindow();
+    }
+    assistantPanel_->focusTask();
+}
+
 void Workspace::createPythonDock()
 {
     if (pythonDock_)
@@ -187,6 +227,8 @@ bool Workspace::restoreDockLayout(const QByteArray &state)
     // 损坏或不兼容的布局不应影响 DWG、最近文件和捕捉偏好。
     const bool validHeader = state.size() <= 256 * 1024 && state.startsWith("<?xml");
     // ADS 恢复前要求所有已保存的面板都已注册。布局里只保留位置和可见性，不存储脚本。
+    if (validHeader && state.contains("cad.assistant"))
+        createAssistantDock();
     if (validHeader && state.contains("cad.python"))
         createPythonDock();
     if (validHeader && docks_->restoreState(state, layoutVersion) && docks_->centralWidget()->dockAreaWidget() &&

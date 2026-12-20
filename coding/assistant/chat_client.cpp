@@ -9,6 +9,12 @@
 
 namespace pythonoda::assistant
 {
+bool validEndpoint(const QUrl &url)
+{
+    return url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty() && !url.hasQuery() && !url.hasFragment() &&
+           (url.scheme() == "https" || (url.scheme() == "http" && QHostAddress(url.host()).isLoopback()));
+}
+
 ChatClient::ChatClient(QObject *parent) : QObject(parent), network_(new QNetworkAccessManager(this))
 {
 }
@@ -30,8 +36,7 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
     cancel();
     const QUrl url(connection.endpoint, QUrl::StrictMode);
     const bool local = QHostAddress(url.host()).isLoopback();
-    if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment() ||
-        (url.scheme() != "https" && !(local && url.scheme() == "http")))
+    if (!validEndpoint(url))
         throw std::invalid_argument("请填完整 HTTPS 接口地址。仅回环 IP 可使用 HTTP，禁止在地址中携带凭据或查询串");
     if (connection.model.trimmed().isEmpty() || (!local && connection.key.isEmpty()) || connection.key.contains('\r') ||
         connection.key.contains('\n'))

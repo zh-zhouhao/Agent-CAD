@@ -1,3 +1,4 @@
+#include "assistant/assistant_panel.h"
 #include "recording/recording_window.h"
 #include "scripting/python_console.h"
 #include "ui/icons.h"
@@ -74,6 +75,8 @@ void Workspace::sync()
     summary_->clear();
     syncLayerActions();
     auto *page = current();
+    if (assistantPanel_)
+        assistantPanel_->sync();
     if (pythonConsole_)
         pythonConsole_->bind(page);
     if (recorder_)
