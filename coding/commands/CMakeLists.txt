@@ -1,0 +1,10 @@
+add_library(cad_commands STATIC include/pythonoda/commands/session.h src/session.cpp)
+add_library(PythonOda::Commands ALIAS cad_commands)
+target_include_directories(cad_commands PUBLIC include)
+target_link_libraries(cad_commands PUBLIC PythonOda::Oda)
+set_target_properties(cad_commands PROPERTIES FOLDER "PythonOda/Commands")
+
+if(BUILD_TESTING)
+    target_sources(oda_integration_tests PRIVATE tests/session_test.cpp)
+    target_link_libraries(oda_integration_tests PRIVATE PythonOda::Commands)
+endif()

@@ -18,6 +18,7 @@ add_subdirectory(storage)
 option(PYTHONODA_WITH_ODA "编译需要真实 Drawings SDK 的目标" OFF)
 if(PYTHONODA_WITH_ODA)
     add_subdirectory(oda)
+    add_subdirectory(commands)
 endif()
 
 if(BUILD_TESTING)
