@@ -8,6 +8,7 @@ import re
 import runpy
 
 import cad
+from . import _console
 
 _plugins = {}
 _commands = {}
@@ -71,7 +72,13 @@ def _load(path):
 def dispatch(action, argument):
     stream = io.StringIO()
     with redirect_stdout(stream), redirect_stderr(stream):
-        if action == "load":
+        if action.startswith("console:"):
+            _, mode, key = action.split(":", 2)
+            ok, output = _console.execute(key, mode, argument)
+            return {"ok": ok, "output": output, "plugins": list(_plugins.values())}
+        if action == "forget_console":
+            _console.forget(argument)
+        elif action == "load":
             _load(argument)
         elif action == "disable":
             plugin = _plugins[argument]
@@ -93,4 +100,4 @@ def dispatch(action, argument):
                 cad._generation = None
         else:
             raise ValueError("未知宿主操作")
-    return {"output": stream.getvalue(), "plugins": list(_plugins.values())}
+    return {"ok": True, "output": stream.getvalue(), "plugins": list(_plugins.values())}

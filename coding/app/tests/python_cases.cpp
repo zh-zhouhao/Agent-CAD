@@ -39,6 +39,7 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     check(1, "_host.py");
 
     // 即使文件齐全也必须能执行导入。故障定位应保留 Python 异常原因。
+    ASSERT_TRUE(copy("python/cad/_console.py"));
     QFile broken(stage.filePath("python/cad/_host.py"));
     ASSERT_TRUE(broken.open(QIODevice::WriteOnly));
     ASSERT_GT(broken.write("raise RuntimeError('startup-import-failed')"), 0);
@@ -47,6 +48,63 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     ASSERT_TRUE(broken.remove());
     ASSERT_TRUE(copy("python/cad/_host.py"));
     check(0, nullptr);
+}
+
+TEST(PythonHost, ConsoleSharesNamesOnlyInsideOneDrawingAndRollsBackEachSubmission)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    const auto initial = s.model();
+    auto line = [&](QString text) { return window.scripts.console(*page, text, false); };
+    auto block = [&](QString text) { return window.scripts.console(*page, text, true); };
+    EXPECT_EQ(line("2 + 3"), "5\n");
+    EXPECT_EQ(line("_ * 3"), "15\n");
+    EXPECT_TRUE(line("doc = cad.context.active_document").isEmpty());
+    EXPECT_EQ(line("len(doc.model_space)"), "0\n");
+    EXPECT_FALSE(s.canUndo());
+    line("hole = cad.draw.circle((4, 5), 2)");
+    EXPECT_EQ(line("hole.radius"), "2.0\n");
+    line("hole.radius = 7");
+    EXPECT_EQ(line("hole.radius"), "7.0\n");
+    page->execute("UNDO");
+    EXPECT_EQ(line("hole.radius"), "2.0\n");
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), initial), "");
+    EXPECT_THROW(line("hole.id"), std::runtime_error);
+    EXPECT_EQ(block("for x in (1, 2, 3):\n    cad.draw.circle((x, 0), 1)\nprint('孔数', len(doc.model_space))"), "孔数 3\n");
+    ASSERT_EQ(s.model().entities.size(), 3u);
+    page->execute("UNDO");
+    EXPECT_EQ(firstDifference(s.model(), initial), "");
+    try
+    {
+        block("print('保留输出')\ncad.draw.line((0,0),(2,1))\n1 / 0");
+        FAIL() << "Expected Python error";
+    }
+    catch (const std::runtime_error &error)
+    {
+        const auto message = QString::fromUtf8(error.what());
+        EXPECT_TRUE(message.contains("保留输出") && message.contains("line 3") && message.contains("ZeroDivisionError")) << error.what();
+    }
+    EXPECT_THROW(block("cad.draw.circle((3,0),1)\ntry:\n    cad.draw.circle((0,0),-1)\nexcept Exception:\n    pass"), std::runtime_error);
+    EXPECT_THROW(line("raise SystemExit(1)"), std::runtime_error);
+    EXPECT_THROW(line("if :"), std::runtime_error);
+    EXPECT_EQ(firstDifference(s.model(), initial), "");
+    EXPECT_FALSE(s.modified());
+    line("cad.retained_console_doc = doc");
+    window.addDrawing();
+    auto *other = window.current();
+    EXPECT_THROW(window.scripts.console(*other, "doc.name", false), std::runtime_error);
+    EXPECT_THROW(window.scripts.console(*other, "cad.retained_console_doc.name", false), std::runtime_error);
+    EXPECT_EQ(window.scripts.console(*other, "print('另一个窗口')", false), "另一个窗口\n");
+    EXPECT_EQ(line("len(doc.model_space)"), "0\n");
+    window.scripts.forgetConsole(*page);
+    EXPECT_THROW(line("doc.name"), std::runtime_error);
 }
 
 TEST(PythonHost, DraftingCommandsShareTheLiveDatabaseAndUndoBoundary)

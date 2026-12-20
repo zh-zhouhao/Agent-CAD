@@ -2,6 +2,7 @@
 #include "recovery.h"
 #include "snap_index.h"
 #include <QTimer>
+#include <QUuid>
 #include <QWidget>
 #include <functional>
 #include <optional>
@@ -31,6 +32,8 @@ public:
     Session session;
     oda::Viewport view;
     QString title;
+    // 文件另存时名称和路径会变化，控制台会话始终绑定当前打开的这一份文档。
+    const QString consoleId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
     QString path() const
     {

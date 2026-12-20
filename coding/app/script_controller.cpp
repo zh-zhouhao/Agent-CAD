@@ -15,7 +15,7 @@ ScriptController::ScriptController() : library_(QCoreApplication::applicationDir
         throw std::runtime_error(("无法加载 cad_python.dll，请检查宿主版本及 CPython 3.13 运行库。\n" + library_.errorString()).toStdString());
 
     const auto root = QCoreApplication::applicationDirPath() + "/python";
-    for (const auto *file : {"/cad/__init__.py", "/cad/_host.py"})
+    for (const auto *file : {"/cad/__init__.py", "/cad/_host.py", "/cad/_console.py"})
         if (!QFileInfo(root + file).isFile())
             throw std::runtime_error(("缺少宿主 Python 模块 " + root + file).toStdString());
 
@@ -51,7 +51,26 @@ QString ScriptController::invoke(const std::string &action, const QString &arg, 
     if (!result.ok)
         throw std::runtime_error(result.output);
     plugins_ = std::move(result.plugins);
-    return QString::fromStdString(result.output).trimmed();
+    auto output = QString::fromStdString(result.output);
+    // 控制台保留 print 的前导空白与换行，文件及插件命令维持原日志格式。
+    return action.rfind("console:", 0) == 0 ? output : output.trimmed();
+}
+
+QString ScriptController::console(Canvas &canvas, const QString &source, bool multiline)
+{
+    if (source.trimmed().isEmpty())
+        return {};
+    if (canvas.session.busy())
+        throw std::logic_error("请等待当前命令结束");
+    canvas.cancelPreview();
+    // 每次回车或执行整段都只进入一次 Session::runCommand。
+    const std::string action = multiline ? "console:block:" : "console:line:";
+    return execute(canvas, action + canvas.consoleId.toStdString(), source);
+}
+
+void ScriptController::forgetConsole(const Canvas &canvas)
+{
+    manage("forget_console", canvas.consoleId);
 }
 
 QString ScriptController::manage(const std::string &action, const QString &argument)

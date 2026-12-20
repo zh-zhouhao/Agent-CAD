@@ -274,7 +274,8 @@ public:
                                               info["version"].cast<std::wstring>(), info["path"].cast<std::wstring>(), info["enabled"].cast<bool>(),
                                               info["commands"].cast<std::vector<std::string>>()});
                 }
-                result.ok = true;
+                // 控制台的失败也携带先前输出和完整异常位置。失败标志必须到达事务边界。
+                result.ok = response["ok"].cast<bool>();
             }
             catch (const py::error_already_set &error)
             {

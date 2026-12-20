@@ -17,6 +17,8 @@ public:
         return plugins_;
     }
 
+    QString console(Canvas &canvas, const QString &source, bool multiline);
+    void forgetConsole(const Canvas &canvas);
     QString manage(const std::string &action, const QString &argument);
     QString execute(Canvas &canvas, const std::string &action, const QString &argument);
 
