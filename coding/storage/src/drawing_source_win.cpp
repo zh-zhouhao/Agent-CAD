@@ -27,19 +27,23 @@ SourceFailure nativeFailure(DWORD error)
     }
 }
 
-bool hasVersionTag(const QByteArray &tag)
+bool hasVersionTag(const QByteArray &tag, FileFormat format)
 {
+    if (format == FileFormat::Project)
+        return tag == projectSignature;
+    if (format == FileFormat::Step)
+        return tag == "ISO-10";
     // 仅筛查 AC 加四位数字的候选文件，不在这里推断 SDK 支持的 DWG 年代。
     return tag.size() == 6 && tag.startsWith("AC") && std::all_of(tag.cbegin() + 2, tag.cend(), [](char c) { return c >= '0' && c <= '9'; });
 }
 } // namespace
 
-DrawingSource::Result DrawingSource::open(const QString &path)
+DrawingSource::Result DrawingSource::open(const QString &path, FileFormat format)
 {
-    return acquire(path, false);
+    return acquire(path, false, format);
 }
 
-DrawingSource::Result DrawingSource::acquire(const QString &path, bool allowRename)
+DrawingSource::Result DrawingSource::acquire(const QString &path, bool allowRename, FileFormat format)
 {
     if (path.isEmpty() || path.contains(QChar::Null))
         return SourceFailure{SourceError::InvalidPath};
@@ -83,7 +87,7 @@ DrawingSource::Result DrawingSource::acquire(const QString &path, bool allowRena
         if (result.signature.size() < 6)
         {
             result.signature.append(buffer.constData(), std::min(6 - result.signature.size(), static_cast<int>(count)));
-            if (result.signature.size() == 6 && !hasVersionTag(result.signature))
+            if (result.signature.size() == 6 && !hasVersionTag(result.signature, format))
                 return SourceFailure{SourceError::InvalidSignature};
         }
         hash.addData(buffer.constData(), static_cast<int>(count));

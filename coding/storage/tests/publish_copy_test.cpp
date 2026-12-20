@@ -14,6 +14,24 @@ void writeBytes(const QString &path)
     ASSERT_EQ(file.write("content"), 7);
 }
 
+TEST(PublishCopy, NativeProjectsNeverPassDwgValidation)
+{
+    QTemporaryDir dir;
+    const auto file = dir.filePath("板.agcad");
+    const auto write = [](const QString &path)
+    {
+        QFile output(path);
+        ASSERT_TRUE(output.open(QIODevice::WriteOnly));
+        ASSERT_EQ(output.write("AGCAD1data"), 10);
+    };
+    const auto verify = [](const QString &) {};
+    EXPECT_THROW(publishNewDrawing(dir.filePath("板.dwg"), write, verify, FileFormat::Project), PublishError);
+    EXPECT_THROW(publishNewDrawing(file, write, verify), PublishError);
+    publishWorkingDrawing(file, write, verify, nullptr, FileFormat::Project);
+    EXPECT_EQ(DrawingSource::open(file, FileFormat::Project).index(), 0u);
+    EXPECT_EQ(std::get<SourceFailure>(DrawingSource::open(file)).code, SourceError::InvalidSignature);
+}
+
 TEST(PublishCopy, VerifiesClosedFileBeforeItBecomesVisible)
 {
     QTemporaryDir dir;

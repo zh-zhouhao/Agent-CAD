@@ -12,9 +12,9 @@ namespace pythonoda::storage
 class PublicationGuard
 {
 public:
-    static std::unique_ptr<DrawingSource> lock(const QString &path)
+    static std::unique_ptr<DrawingSource> lock(const QString &path, FileFormat format)
     {
-        auto result = DrawingSource::acquire(path, true);
+        auto result = DrawingSource::acquire(path, true, format);
         if (auto *failure = std::get_if<SourceFailure>(&result))
             throw PublishError("无法核实文件。文件被占用、缺失或格式异常，请检查后另存。", failure->nativeError);
         return std::move(std::get<0>(result));
@@ -54,14 +54,20 @@ bool matches(const DrawingFingerprint &a, const DrawingFingerprint &b)
            b.identity.links == 1 && a.byteCount == b.byteCount && a.sha256 == b.sha256;
 }
 
-Publication publish(const QString &destination, const DrawingStep &write, const DrawingStep &verify, bool track, const DrawingFingerprint *baseline)
+Publication publish(const QString &destination, const DrawingStep &write, const DrawingStep &verify, bool track, const DrawingFingerprint *baseline,
+                    FileFormat format)
 {
     const QFileInfo target(destination);
-    if (destination.contains(QChar::Null) || target.suffix().compare(QStringLiteral("dwg"), Qt::CaseInsensitive) != 0 ||
+    // 调用方指定格式。用扩展名猜编码会让错误的写入器把私有工程发布成 DWG。
+    const auto suffix = format == FileFormat::Dwg                                  ? QStringLiteral("dwg")
+                        : format == FileFormat::Project                            ? QStringLiteral("agcad")
+                        : target.suffix().compare("stp", Qt::CaseInsensitive) == 0 ? QStringLiteral("stp")
+                                                                                   : QStringLiteral("step");
+    if (destination.contains(QChar::Null) || target.suffix().compare(suffix, Qt::CaseInsensitive) != 0 ||
         target.fileName().contains(QLatin1Char(':')) || !target.absoluteDir().exists())
-        throw PublishError("请在已有目录下选择有效的 .dwg 文件名。");
+        throw PublishError("请在已有目录下选择与所选格式匹配的文件名。");
     if (!baseline && target.exists())
-        throw PublishError("同名文件已存在，请选择新的 DWG 文件名。", ERROR_FILE_EXISTS);
+        throw PublishError("同名文件已存在，请选择新的文件名。", ERROR_FILE_EXISTS);
     if (baseline)
         checkLocalFile(target.absoluteFilePath());
 
@@ -70,13 +76,13 @@ Publication publish(const QString &destination, const DrawingStep &write, const 
     if (!staging.isValid())
         throw PublishError("无法创建暂存目录，请检查写入权限和磁盘空间。");
 
-    const auto path = staging.filePath(QStringLiteral("drawing.dwg"));
+    const auto path = staging.filePath(QStringLiteral("drawing.") + suffix);
     write(path);
     const QFileInfo staged(path);
     if (!staged.isFile() || staged.isSymLink() || staged.size() == 0)
-        throw PublishError("未生成有效的 DWG 文件。");
+        throw PublishError("未生成有效的文件。");
     flushStaged(path);
-    auto guard = track ? PublicationGuard::lock(path) : nullptr;
+    auto guard = track ? PublicationGuard::lock(path, format) : nullptr;
     verify(path);
     Publication result;
     if (guard)
@@ -88,7 +94,7 @@ Publication publish(const QString &destination, const DrawingStep &write, const 
     {
         // 暂存写入和重开可能耗时较长。紧贴替换操作重新取得目标身份，防止外部改写后继续保存。
         checkLocalFile(target.absoluteFilePath());
-        const auto current = PublicationGuard::lock(target.absoluteFilePath());
+        const auto current = PublicationGuard::lock(target.absoluteFilePath(), format);
         if (!matches(current->fingerprint(), *baseline))
             throw PublishError("工作图已被外部修改、替换或具有硬链接。请另存为新图。");
 
@@ -108,25 +114,26 @@ Publication publish(const QString &destination, const DrawingStep &write, const 
                                    .constData(),
                                code);
         }
-        if (!matches(PublicationGuard::lock(result.backup)->fingerprint(), *baseline) ||
-            !matches(PublicationGuard::lock(target.absoluteFilePath())->fingerprint(), result.baseline))
+        if (!matches(PublicationGuard::lock(result.backup, format)->fingerprint(), *baseline) ||
+            !matches(PublicationGuard::lock(target.absoluteFilePath(), format)->fingerprint(), result.baseline))
             throw PublishError("发布后文件身份异常，保留 .bak，当前文档仍有未保存修改。请核对并另存。");
         return result;
     }
     // 在最后一步由文件系统拒绝重名，覆盖前置检查到发布之间的并发创建。
     if (!MoveFileExW(source.c_str(), output.c_str(), MOVEFILE_WRITE_THROUGH))
-        throw PublishError("无法写入新 DWG，请检查是否有同名文件或目录权限不足。", GetLastError());
+        throw PublishError("无法写入新文件，请检查是否有同名文件或目录权限不足。", GetLastError());
     return result;
 }
 } // namespace
 
-void publishNewDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify)
+void publishNewDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify, FileFormat format)
 {
-    publish(destination, write, verify, false, nullptr);
+    publish(destination, write, verify, false, nullptr, format);
 }
 
-Publication publishWorkingDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify, const DrawingFingerprint *baseline)
+Publication publishWorkingDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify, const DrawingFingerprint *baseline,
+                                  FileFormat format)
 {
-    return publish(destination, write, verify, true, baseline);
+    return publish(destination, write, verify, true, baseline, format);
 }
 } // namespace pythonoda::storage

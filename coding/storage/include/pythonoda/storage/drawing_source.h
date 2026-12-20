@@ -7,6 +7,14 @@
 
 namespace pythonoda::storage
 {
+enum class FileFormat
+{
+    Dwg,
+    Project,
+    Step
+};
+inline constexpr char projectSignature[] = "AGCAD1";
+
 enum class SourceError
 {
     InvalidPath,
@@ -40,12 +48,12 @@ struct DrawingFingerprint
 };
 
 // 生命周期覆盖整个样图验证过程。只允许共享读取，避免 SDK 或其他进程误写原图。
-// 指纹只验证文件字节，模型空间和实体保真必须由 ODA 重开后单独核对。
+// 指纹只验证文件字节，模型空间和实体保真必须由对应内核 重开后单独核对。
 class DrawingSource final
 {
 public:
     using Result = std::variant<std::unique_ptr<DrawingSource>, SourceFailure>;
-    [[nodiscard]] static Result open(const QString &path);
+    [[nodiscard]] static Result open(const QString &path, FileFormat format = FileFormat::Dwg);
     DrawingSource(const DrawingSource &) = delete;
     DrawingSource &operator=(const DrawingSource &) = delete;
     ~DrawingSource();
@@ -55,7 +63,7 @@ public:
 
 private:
     friend class PublicationGuard;
-    static Result acquire(const QString &path, bool allowRename);
+    static Result acquire(const QString &path, bool allowRename, FileFormat format);
     DrawingSource() = default;
     void *handle_ = nullptr;
     QString path_;
