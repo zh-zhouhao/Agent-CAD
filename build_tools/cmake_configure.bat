@@ -1,0 +1,9 @@
+@echo off
+setlocal
+set "preset=%~1"
+if not defined preset set "preset=vs2022-x64-debug"
+pushd "%~dp0..\coding" || exit /b 1
+cmake --preset "%preset%"
+set "result=%errorlevel%"
+popd
+exit /b %result%

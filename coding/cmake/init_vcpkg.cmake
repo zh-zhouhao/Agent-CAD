@@ -1,0 +1,23 @@
+set(vcpkg_dir "${PKG_TOOL_PATH}/vcpkg")
+set(overlay "${PKG_TOOL_PATH}/vcpkg-overlay")
+if(NOT EXISTS "${vcpkg_dir}/.vcpkg-root" OR
+   NOT EXISTS "${overlay}/triplets/${VCPKG_TRIPLET_NAME}.cmake")
+    message(FATAL_ERROR "请先在仓库根目录执行 git submodule update --init --recursive")
+endif()
+if(NOT EXISTS "${vcpkg_dir}/vcpkg.exe")
+    execute_process(COMMAND cmd /c bootstrap-vcpkg.bat -disableMetrics
+        WORKING_DIRECTORY "${vcpkg_dir}" COMMAND_ERROR_IS_FATAL ANY)
+endif()
+
+# 让工具链处理清单版本、overlay 变化和并发锁，不再用单个文件的时间戳跳过安装。
+set(CMAKE_TOOLCHAIN_FILE "${vcpkg_dir}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg toolchain")
+set(VCPKG_TARGET_TRIPLET "${VCPKG_TRIPLET_NAME}" CACHE STRING "目标 triplet")
+set(VCPKG_MANIFEST_DIR "${PKG_TOOL_PATH}" CACHE PATH "vcpkg.json 所在路径")
+set(VCPKG_INSTALLED_DIR "${VCPKG_INSTALLED_ROOT}" CACHE PATH "按 triplet 分隔的安装树")
+set(VCPKG_OVERLAY_TRIPLETS "${overlay}/triplets" CACHE PATH "自定义 triplet")
+set(VCPKG_OVERLAY_PORTS "${overlay}/ports" CACHE PATH "自定义 ports")
+set(VCPKG_INSTALL_OPTIONS
+    "--x-downloads-root=${3RD_VCPKG_PATH}/vcpkg_downloads"
+    "--x-buildtrees-root=${3RD_VCPKG_PATH}/vcpkg_buildtrees"
+    "--x-packages-root=${3RD_VCPKG_PATH}/vcpkg_packages")
+set(VCPKG_APPLOCAL_DEPS ON CACHE BOOL "为可执行文件复制实际引用的动态库")

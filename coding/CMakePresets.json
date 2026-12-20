@@ -1,0 +1,101 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "vs2022-x64",
+      "hidden": true,
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "toolset": "v143,host=x64",
+      "binaryDir": "${sourceDir}/../build/x64-windows-md-zh/out/${presetName}",
+      "installDir": "${sourceDir}/../build/x64-windows-md-zh/install/${presetName}",
+      "cacheVariables": {
+        "VCPKG_TRIPLET_NAME": "x64-windows-md-zh",
+        "PKG_TOOL_PATH": "${sourceDir}/../package_tools",
+        "3RD_VCPKG_PATH": "${sourceDir}/../3rd/vcpkg",
+        "3RD_ZHPKG_PATH": "${sourceDir}/../3rd/zhpkg"
+      },
+      "environment": {
+        "VCPKG_DISABLE_METRICS": "1"
+      }
+    },
+    {
+      "name": "vs2022-x64-debug",
+      "inherits": "vs2022-x64",
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "Debug"
+      }
+    },
+    {
+      "name": "vs2022-x64-release",
+      "inherits": "vs2022-x64",
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "Release"
+      }
+    },
+    {
+      "name": "vs2022-x64-relwithdebinfo",
+      "inherits": "vs2022-x64",
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "RelWithDebInfo"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "vs2022-x64-debug",
+      "configurePreset": "vs2022-x64-debug",
+      "configuration": "Debug"
+    },
+    {
+      "name": "vs2022-x64-release",
+      "configurePreset": "vs2022-x64-release",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-x64-relwithdebinfo",
+      "configurePreset": "vs2022-x64-relwithdebinfo",
+      "configuration": "RelWithDebInfo"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "vs2022-x64-debug",
+      "configurePreset": "vs2022-x64-debug",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "vs2022-x64-release",
+      "configurePreset": "vs2022-x64-release",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "vs2022-x64-relwithdebinfo",
+      "configurePreset": "vs2022-x64-relwithdebinfo",
+      "configuration": "RelWithDebInfo",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    }
+  ]
+}
