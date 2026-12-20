@@ -4,12 +4,14 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <cstdio>
 #include <gtest/gtest.h>
 
@@ -302,6 +304,45 @@ TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
     recent->actions().last()->trigger();
     recent->aboutToShow();
     EXPECT_FALSE(recent->actions().first()->isEnabled());
+}
+
+TEST(Workspace, CancellingExitPreservesRecoveryForEarlierDiscardChoices)
+{
+    QTemporaryDir dir;
+    oda::Runtime runtime;
+    Workspace window(runtime, dir.path());
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.addDrawing();
+    auto *first = window.current();
+    first->session.execute("CIRCLE 1,2 3");
+    window.addDrawing();
+    auto *second = window.current();
+    second->session.execute("CIRCLE 4,5 6");
+    window.checkpoint();
+    ASSERT_TRUE(first->recovery && second->recovery);
+    const auto path = first->recovery->entry().generations.first();
+    int prompts = 0;
+    QTimer answer;
+    QObject::connect(&answer, &QTimer::timeout,
+                     [&]
+                     {
+                         if (auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                         {
+                             prompt->setAttribute(Qt::WA_DontShowOnScreen);
+                             const auto choice = ++prompts == 2 ? QMessageBox::Cancel : QMessageBox::Discard;
+                             prompt->button(choice)->click();
+                         }
+                     });
+    answer.start(15);
+    EXPECT_FALSE(window.close());
+    ASSERT_EQ(prompts, 2);
+    EXPECT_TRUE(QFile::exists(path));
+    EXPECT_TRUE(first->session.modified());
+    EXPECT_TRUE(second->session.modified());
+    EXPECT_TRUE(window.close());
+    EXPECT_EQ(prompts, 4);
+    EXPECT_FALSE(QFile::exists(path));
+    EXPECT_TRUE(RecoverySlot::pending(dir.path()).empty());
 }
 } // namespace pythonoda
 
