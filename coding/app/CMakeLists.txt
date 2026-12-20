@@ -8,6 +8,8 @@ add_library(cad_workspace STATIC
     assistant/workflow.h
     assistant/assistant_panel.cpp
     assistant/assistant_settings.cpp
+    assistant/gateway_key.cpp
+    assistant/gateway_key.h
     assistant/panel_widgets.h
     assistant/assistant_panel.h
     # workspace
@@ -53,7 +55,7 @@ get_target_property(workspace_sources cad_workspace SOURCES)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${workspace_sources})
 target_link_libraries(cad_workspace
     PUBLIC PythonOda::Commands Qt5::Widgets
-    PRIVATE PythonOda::Assistant ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings)
+    PRIVATE PythonOda::Assistant ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings Advapi32)
 target_include_directories(cad_workspace PUBLIC .)
 add_custom_target(cad_knowledge ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:cad_python>/knowledge"
