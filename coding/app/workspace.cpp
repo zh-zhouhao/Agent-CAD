@@ -15,6 +15,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -62,6 +63,9 @@ Canvas *Workspace::current() const
 void Workspace::log(const QString &text)
 {
     history_->appendPlainText(text);
+    // 紧凑窗口可能只容纳两条历史。让本次命令结果可见，用户正在复制时保留选区。
+    if (!history_->textCursor().hasSelection())
+        history_->verticalScrollBar()->setValue(history_->verticalScrollBar()->maximum());
     if (isVisible() && !history_->isVisible())
         statusBar()->showMessage(text.section('\n', 0, 0), 5000);
 }

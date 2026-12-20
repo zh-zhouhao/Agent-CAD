@@ -2,6 +2,7 @@
 #include "workspace.h"
 #include <QApplication>
 #include <QMessageBox>
+#include <QScreen>
 #include <QStandardPaths>
 
 int main(int argc, char **argv)
@@ -15,6 +16,9 @@ int main(int argc, char **argv)
     {
         pythonoda::oda::Runtime runtime;
         pythonoda::Workspace window(runtime);
+        // 初次启动为标题栏和任务栏留出空间。已有工作区由 restoreGeometry 按显示器恢复。
+        if (const auto *screen = app.primaryScreen())
+            window.resize(window.size().boundedTo(screen->availableGeometry().size() - QSize(32, 64)));
         if (check)
             window.setAttribute(Qt::WA_DontShowOnScreen);
         else

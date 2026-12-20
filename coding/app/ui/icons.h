@@ -39,8 +39,7 @@ enum class Glyph
     Float,
     Close,
     Menu,
-    Layout,
-    Check
+    Layout
 };
 
 QIcon icon(Glyph glyph);

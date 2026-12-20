@@ -22,11 +22,13 @@ QWidget *Workspace::createConsole()
     left->setSpacing(0);
     history_ = new QPlainTextEdit;
     history_->setReadOnly(true);
+    history_->setAccessibleName("命令历史");
     history_->setMaximumBlockCount(300);
     history_->setMinimumHeight(28);
     left->addWidget(history_);
     input_ = new QLineEdit;
     input_->setObjectName("command");
+    input_->setAccessibleName("命令输入");
     input_->installEventFilter(this);
     input_->addAction(ui::icon(ui::Glyph::Console), QLineEdit::LeadingPosition)->setEnabled(false);
     input_->setPlaceholderText("输入命令或坐标     ↑ ↓  历史记录     F1  帮助");
@@ -62,6 +64,7 @@ QWidget *Workspace::createLayers()
     layerFilter_ = new QLineEdit;
     layerFilter_->setObjectName("layerFilter");
     layerFilter_->setPlaceholderText("查找图层");
+    layerFilter_->setAccessibleName("查找图层");
     layerFilter_->addAction(ui::icon(ui::Glyph::Search), QLineEdit::LeadingPosition)->setEnabled(false);
     layerFilter_->setClearButtonEnabled(true);
     right->addWidget(layerFilter_);
@@ -148,6 +151,7 @@ QWidget *Workspace::createProperties()
     properties_->setShowGrid(false);
     properties_->setAlternatingRowColors(true);
     properties_->setObjectName("properties");
+    properties_->setAccessibleName("图纸与选中对象的属性");
     connect(properties_, &QTableWidget::cellDoubleClicked, this,
             [this](int row, int)
             {

@@ -221,11 +221,25 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     EXPECT_EQ(item.layer, L"安装孔");
     const auto capture = window.grab();
     ASSERT_TRUE(capture.save("workspace.png"));
+    // 让真实图层面板跨区停靠。随后在命令面板关闭的状态下，双击属性仍须路由到当前文档。
+    auto *docks = qobject_cast<ads::CDockManager *>(window.centralWidget());
+    ASSERT_TRUE(docks);
+    auto *layerDock = docks->findDockWidget("cad.layers");
+    auto *consoleDock = docks->findDockWidget("cad.console");
+    ASSERT_TRUE(layerDock && consoleDock);
+    docks->addDockWidget(ads::LeftDockWidgetArea, layerDock);
+    consoleDock->toggleView(false);
+    QApplication::processEvents();
+    ASSERT_TRUE(consoleDock->isClosed());
+    page->execute("ZOOM_EXTENTS");
+    EXPECT_LT(layerDock->mapTo(&window, QPoint()).x(), page->mapTo(&window, QPoint()).x());
+    ASSERT_TRUE(window.grab().save("two-sides.png"));
     auto *properties = window.findChild<QTableWidget *>("properties");
     ASSERT_NE(properties, nullptr);
     for (int i = 0; i < properties->rowCount(); ++i)
         if (properties->item(i, 0)->text() == "半径")
             properties->cellDoubleClicked(i, 1);
+    EXPECT_FALSE(consoleDock->isClosed());
     EXPECT_EQ(input->text(), "RADIUS 5");
     EXPECT_EQ(input->selectedText(), "5");
     QTest::keyClicks(input, "7");

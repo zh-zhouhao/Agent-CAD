@@ -31,7 +31,7 @@ void Workspace::loadPreferences(const QString &file)
             !recent_.contains(path, Qt::CaseInsensitive))
             recent_.append(path);
     if (!geometry.isEmpty() && !restoreGeometry(geometry))
-        resize(1280, 820);
+        log("窗口位置已失效，已采用默认大小");
     if (!layoutState.isEmpty() && !restoreDockLayout(layoutState))
         log("面板布局已失效，已恢复默认布局");
     grid_->setChecked(config.value("grid", true).toBool());

@@ -259,10 +259,6 @@ void drawGlyph(QPainter &p, Glyph glyph, bool active)
         line(2, 15, 15, 15);
         line(15, 11, 22, 11);
         break;
-    case Glyph::Check:
-        pen(green);
-        path({{4, 12}, {10, 18}, {21, 6}});
-        break;
     }
 }
 
