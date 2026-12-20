@@ -8,6 +8,7 @@
 #include <GiContextForDbDatabase.h>
 #include <Gs/GsSelectionReactor.h>
 #include <RxDynamicModule.h>
+#include <algorithm>
 #include <cmath>
 #include <pythonoda/oda/viewport.h>
 #include <set>
@@ -137,6 +138,24 @@ void Viewport::fit()
         });
 }
 
+void Viewport::orient(ViewAngles angles, bool hiddenLinesRemoved)
+{
+    impl_->drawing->check();
+    angles = angles.orbit(0, 0);
+    const auto d = angles.eyeDirection(), up = angles.upDirection();
+    detail::invokeSdk(
+        [&]
+        {
+            auto &view = impl_->view;
+            const auto target = view->target();
+            const double distance = std::max(1.0, (view->position() - target).length());
+            const auto eye = target + OdGeVector3d(d.x, d.y, d.z) * distance;
+            view->setView(eye, target, OdGeVector3d(up.x, up.y, up.z), view->fieldWidth(), view->fieldHeight(), OdGsView::kParallel);
+            const bool top = angles.azimuth == 0 && angles.elevation == pi / 2;
+            view->setMode(hiddenLinesRemoved ? OdGsView::kHiddenLine : top ? OdGsView::k2DOptimized : OdGsView::kWireframe);
+        });
+}
+
 void Viewport::pan(QPointF delta)
 {
     impl_->drawing->check();
@@ -154,7 +173,15 @@ void Viewport::zoomAt(QPointF anchor, double factor)
     impl_->drawing->check();
     if (!std::isfinite(factor) || factor <= 0)
         throw std::invalid_argument("Invalid zoom");
-    const auto fixed = onPlane(anchor);
+    // 用经过相机目标的屏幕平面锚定缩放。正视、右视时射线与 XY 面平行，无法求绘图交点。
+    const auto fixed = detail::invokeSdk(
+        [&]
+        {
+            const auto matrix = impl_->view->worldToDeviceMatrix();
+            const auto z = impl_->view->target().transformBy(matrix).z;
+            const auto world = OdGePoint3d(anchor.x(), anchor.y(), z).transformBy(matrix.inverse());
+            return Point3d{world.x, world.y, world.z};
+        });
     detail::invokeSdk([&] { impl_->view->zoom(factor); });
     pan(anchor - project(fixed));
 }

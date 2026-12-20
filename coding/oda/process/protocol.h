@@ -7,7 +7,7 @@
 namespace pythonoda::oda::ipc
 {
 // 仅在同一工作树内的 Debug 宿主和 Release 工作进程之间传值，不能跨 CRT 传 STL 或 SDK 对象。
-constexpr quint32 version = 3;
+constexpr quint32 version = 4;
 constexpr quint32 maxPacket = 512u * 1024 * 1024;
 
 enum class Op : quint8
@@ -39,7 +39,8 @@ enum class Op : quint8
     Render,
     Project,
     OnPlane,
-    Select
+    Select,
+    Orient
 };
 enum class Status : quint8
 {
@@ -147,6 +148,8 @@ private:
         }
         else if constexpr (std::is_same_v<T, Point3d> || std::is_same_v<T, Vector3d>)
             (*this)(v.x, v.y, v.z);
+        else if constexpr (std::is_same_v<T, ViewAngles>)
+            (*this)(v.azimuth, v.elevation);
         else if constexpr (std::is_same_v<T, Line>)
             (*this)(v.start, v.end, v.normal);
         else if constexpr (std::is_same_v<T, Circle>)

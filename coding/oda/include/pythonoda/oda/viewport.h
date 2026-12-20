@@ -15,6 +15,7 @@ public:
     Viewport &operator=(const Viewport &) = delete;
     void resize(int width, int height);
     void fit();
+    void orient(ViewAngles angles, bool hiddenLinesRemoved = false);
     void zoomAt(QPointF anchor, double factor);
     void pan(QPointF delta);
     [[nodiscard]] QImage render();

@@ -4,6 +4,30 @@
 
 namespace pythonoda::oda
 {
+TEST(OdaViewport, OrbitsAndZoomsWithoutIntersectingDrawingPlane)
+{
+    Runtime runtime;
+    auto doc = Drawing::create(runtime);
+    const auto id = doc->apply({AddSolid{Box{{}, 40, 20, 10}, L"0"}}).front();
+    Viewport view(*doc);
+    view.resize(800, 600);
+    for (auto angle : {ViewAngles::isometric(), ViewAngles{0, 0}, ViewAngles{pi / 2, 0}})
+    {
+        view.orient(angle);
+        view.fit();
+        ASSERT_FALSE(view.render().isNull());
+        Point3d corner{40, 0, 10};
+        const auto pixel = view.project(corner);
+        EXPECT_GT(QLineF(pixel, view.project({40, 0, 0})).length(), 1);
+        view.zoomAt(pixel, 1.2);
+        EXPECT_LT(QLineF(pixel, view.project(corner)).length(), 1e-4);
+        ASSERT_FALSE(view.render().isNull());
+        EXPECT_EQ(view.select(pixel.toPoint() - QPoint(5, 5), pixel.toPoint() + QPoint(5, 5), true), std::vector<Handle>{id});
+    }
+    view.orient({});
+    EXPECT_LT(QLineF(view.project({0, 0, 0}), view.project({0, 0, 10})).length(), 1e-5);
+}
+
 TEST(OdaViewport, RendersProjectsAndPicksAcrossPanAndZoom)
 {
     Runtime runtime;

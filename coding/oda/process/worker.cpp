@@ -142,6 +142,14 @@ private:
             views.at(id)->resize(width, height);
             break;
         }
+        case Op::Orient:
+        {
+            ViewAngles angles;
+            bool hidden;
+            input(angles, hidden);
+            views.at(id)->orient(angles, hidden);
+            break;
+        }
         case Op::Fit:
             views.at(id)->fit();
             break;

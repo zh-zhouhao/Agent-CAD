@@ -288,6 +288,11 @@ void Viewport::resize(int width, int height)
     impl_->call(Op::Resize, width, height);
 }
 
+void Viewport::orient(ViewAngles angles, bool hiddenLinesRemoved)
+{
+    impl_->call(Op::Orient, angles, hiddenLinesRemoved);
+}
+
 void Viewport::fit()
 {
     impl_->call(Op::Fit);
