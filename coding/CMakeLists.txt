@@ -19,6 +19,8 @@ option(PYTHONODA_WITH_ODA "编译需要真实 Drawings SDK 的目标" OFF)
 if(PYTHONODA_WITH_ODA)
     add_subdirectory(oda)
     add_subdirectory(commands)
+    add_subdirectory(app)
+    set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT PythonOda)
 endif()
 
 if(BUILD_TESTING)

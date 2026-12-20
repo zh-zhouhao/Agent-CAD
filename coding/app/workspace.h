@@ -1,0 +1,43 @@
+#pragma once
+#include "canvas.h"
+#include <QMainWindow>
+
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QPlainTextEdit;
+class QTabWidget;
+class QTableWidget;
+
+namespace pythonoda
+{
+class Workspace final : public QMainWindow
+{
+public:
+    explicit Workspace(oda::Runtime &runtime);
+    void addDrawing(const QString &path = {});
+    Canvas *current() const;
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
+
+private:
+    void log(const QString &text);
+    void sync();
+    void command(const QString &line);
+    bool save(Canvas &canvas);
+    bool confirmClose(Canvas &canvas);
+    void closeTab(int index);
+    void open();
+    oda::Runtime &runtime_;
+    QTabWidget *tabs_;
+    QLineEdit *input_;
+    QPlainTextEdit *history_;
+    QListWidget *layers_;
+    QTableWidget *properties_;
+    QLabel *selection_;
+    QLabel *coords_;
+    QLabel *summary_;
+    int untitled_ = 0;
+};
+} // namespace pythonoda

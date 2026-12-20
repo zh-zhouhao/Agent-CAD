@@ -29,7 +29,7 @@ TEST(OdaViewport, RendersProjectsAndPicksAcrossPanAndZoom)
     bool visible = false;
     for (int dy = -3; dy <= 3; ++dy)
         for (int dx = -3; dx <= 3; ++dx)
-            visible |= image.pixel(edge.toPoint()+QPoint(dx,dy)) != image.pixel(0,0);
+            visible |= image.pixel(edge.toPoint() + QPoint(dx, dy)) != image.pixel(0, 0);
     EXPECT_TRUE(visible);
     pick(edge);
     view.zoomAt(edge, 1.25);

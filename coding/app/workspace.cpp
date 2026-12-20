@@ -1,0 +1,378 @@
+#include "workspace.h"
+#include <QAction>
+#include <QCloseEvent>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QToolBar>
+#include <QVBoxLayout>
+
+namespace pythonoda
+{
+namespace
+{
+QString formatPoint(Point3d p)
+{
+    return QString("%1, %2, %3").arg(p.x, 0, 'g', 9).arg(p.y, 0, 'g', 9).arg(p.z, 0, 'g', 9);
+}
+
+QString displayName(const std::wstring &value)
+{
+    return QString::fromStdWString(value);
+}
+} // namespace
+
+Workspace::Workspace(oda::Runtime &runtime) : runtime_(runtime)
+{
+    setWindowTitle("PythonOda   ·   DWG 工作区   /   本机评估版");
+    resize(1280, 820);
+    setStyleSheet(R"(
+        QMainWindow, QWidget#side { background:#f5f7fa; color:#17293c; }
+        QToolBar { background:#ffffff; border-bottom:1px solid #dce2e9; spacing:5px; padding:7px; }
+        QToolButton { padding:7px 10px; color:#263a51; border-radius:4px; }
+        QToolButton:hover { background:#e3edf5; }
+        QToolButton:pressed { background:#c9e6ef; }
+        QLabel#brand { font-size:17px; color:#006d79; font-weight:700; padding:0 14px 0 8px; }
+        QTabWidget::pane { border:0; }
+        QTabBar::tab { padding:8px 14px; background:#dce3eb; color:#425269; }
+        QTabBar::tab:selected { border-top:3px solid #32c5bd; background:#18212d; color:white; }
+        QLineEdit, QListWidget, QTableWidget { background:white; border:1px solid #d9e1e9; padding:5px; color:#25384c; }
+        QListWidget::item { padding:6px; }
+        QListWidget::item:selected { background:#d4efee; color:#075962; }
+        QPushButton { padding:7px; border-radius:4px; border:1px solid #c7d4de; background:white; color:#184054; }
+        QPushButton:hover { background:#def1f1; }
+        QPlainTextEdit { background:#202d3d; color:#b9ccda; border:0; padding:5px; }
+        QLineEdit#command { border:0; border-left:4px solid #19a5a1; padding:10px; }
+        QStatusBar { background:#103443; color:#e0f4f7; }
+        QStatusBar QLabel {color:#e0f4f7; padding:3px 12px;}
+        QSplitter::handle { background:#dce3eb; }
+    )");
+    auto *bar = addToolBar("绘图");
+    bar->setMovable(false);
+    auto *brand = new QLabel("PythonOda");
+    brand->setObjectName("brand");
+    bar->addWidget(brand);
+    auto action = [&](QString label, const QKeySequence &key, auto handler)
+    {
+        auto *a = bar->addAction(label);
+        a->setShortcut(key);
+        connect(a, &QAction::triggered, this,
+                [this, handler]
+                {
+                    try
+                    {
+                        handler();
+                    }
+                    catch (const std::exception &e)
+                    {
+                        log(QString::fromUtf8(e.what()));
+                    }
+                });
+    };
+    action("新建", QKeySequence::New, [this] { addDrawing(); });
+    action("打开", QKeySequence::Open, [this] { open(); });
+    action("保存副本", QKeySequence::SaveAs,
+           [this]
+           {
+               if (current())
+                   save(*current());
+           });
+    bar->addSeparator();
+    action("撤销", QKeySequence::Undo, [this] { command("UNDO"); });
+    action("重做", QKeySequence::Redo, [this] { command("REDO"); });
+    bar->addSeparator();
+    action("选择", {},
+           [this]
+           {
+               if (current())
+                   current()->activate(Canvas::Tool::Select);
+           });
+    action("直线", {},
+           [this]
+           {
+               if (current())
+                   current()->activate(Canvas::Tool::Line);
+           });
+    action("圆", {},
+           [this]
+           {
+               if (current())
+                   current()->activate(Canvas::Tool::Circle);
+           });
+    action("全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
+    bar->addSeparator();
+    action("帮助", Qt::Key_F1,
+           [this]
+           {
+               QMessageBox::information(
+                   this, "命令与操作",
+                   "LINE 0,0 120,0    绘制直线\nCIRCLE 60,30 12    绘制圆\nLAYER 轮廓    建层并设为绘制目标\nCHPROP 轮廓    批量改层\n"
+                   "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
+                   "只保存新副本，原图保持只读。\n\nThis application incorporates Open Design Alliance software pursuant to a license agreement with "
+                   "Open Design Alliance.\nOpen Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.");
+           });
+
+    auto *split = new QSplitter;
+    setCentralWidget(split);
+    auto *drawingPane = new QWidget;
+    auto *left = new QVBoxLayout(drawingPane);
+    left->setContentsMargins(0, 0, 0, 0);
+    left->setSpacing(1);
+    tabs_ = new QTabWidget;
+    tabs_->setDocumentMode(true);
+    tabs_->setTabsClosable(true);
+    tabs_->setMovable(true);
+    left->addWidget(tabs_, 1);
+    history_ = new QPlainTextEdit;
+    history_->setReadOnly(true);
+    history_->setMaximumBlockCount(300);
+    history_->setFixedHeight(79);
+    left->addWidget(history_);
+    input_ = new QLineEdit;
+    input_->setObjectName("command");
+    input_->setPlaceholderText("输入命令    LINE 0,0 120,0      CIRCLE 60,30 12      F1 查看帮助");
+    left->addWidget(input_);
+    connect(input_, &QLineEdit::returnPressed, this,
+            [this]
+            {
+                const auto line = input_->text().trimmed();
+                if (!line.isEmpty())
+                {
+                    input_->clear();
+                    command(line);
+                    input_->setFocus();
+                }
+            });
+    connect(tabs_, &QTabWidget::currentChanged, this, [this] { sync(); });
+    connect(tabs_, &QTabWidget::tabCloseRequested, this, &Workspace::closeTab);
+    split->addWidget(drawingPane);
+
+    auto *side = new QWidget;
+    side->setObjectName("side");
+    side->setMinimumWidth(230);
+    auto *right = new QVBoxLayout(side);
+    right->setContentsMargins(14, 16, 14, 14);
+    right->setSpacing(10);
+    right->addWidget(new QLabel("<b>绘制图层</b>"));
+    layers_ = new QListWidget;
+    right->addWidget(layers_, 2);
+    auto *buttons = new QHBoxLayout;
+    auto *add = new QPushButton("新建图层");
+    auto *assign = new QPushButton("选集改到此层");
+    buttons->addWidget(add);
+    buttons->addWidget(assign);
+    right->addLayout(buttons);
+    connect(add, &QPushButton::clicked, this,
+            [this]
+            {
+                if (!current())
+                    return;
+                const auto name = QInputDialog::getText(this, "新建图层", "图层名称").trimmed();
+                if (!name.isEmpty())
+                    command("LAYER " + name);
+            });
+    connect(assign, &QPushButton::clicked, this,
+            [this]
+            {
+                if (current())
+                    command("CHPROP " + displayName(current()->session.layer()));
+            });
+    connect(layers_, &QListWidget::currentItemChanged, this,
+            [this](QListWidgetItem *item)
+            {
+                if (current() && item)
+                    current()->session.chooseLayer(item->data(Qt::UserRole).toString().toStdWString());
+            });
+    right->addSpacing(8);
+    selection_ = new QLabel;
+    right->addWidget(selection_);
+    properties_ = new QTableWidget(0, 2);
+    properties_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    properties_->setSelectionMode(QAbstractItemView::NoSelection);
+    properties_->verticalHeader()->hide();
+    properties_->horizontalHeader()->hide();
+    properties_->setColumnWidth(0, 74);
+    properties_->horizontalHeader()->setStretchLastSection(true);
+    properties_->setShowGrid(false);
+    properties_->setAlternatingRowColors(true);
+    right->addWidget(properties_, 3);
+    split->addWidget(side);
+    split->setStretchFactor(0, 1);
+    split->setChildrenCollapsible(false);
+    split->setSizes({975, 305});
+    coords_ = new QLabel("X  —     Y  —");
+    summary_ = new QLabel;
+    statusBar()->addWidget(coords_);
+    statusBar()->addPermanentWidget(summary_);
+    log("模型空间    中键平移 · 滚轮缩放 · Esc 取消 · F1 帮助");
+}
+
+Canvas *Workspace::current() const
+{
+    return static_cast<Canvas *>(tabs_->currentWidget());
+}
+
+void Workspace::log(const QString &text)
+{
+    history_->appendPlainText(text);
+}
+
+void Workspace::addDrawing(const QString &path)
+{
+    // 先获得完整文档和视图，再切换标签。打开失败时保留前一张图。
+    auto db = path.isEmpty() ? oda::Drawing::create(runtime_) : oda::Drawing::open(runtime_, path.toStdWString());
+    auto canvas = std::make_unique<Canvas>(std::move(db), path.isEmpty() ? QString("未命名 %1").arg(++untitled_) : QFileInfo(path).fileName());
+    canvas->note = [this](const auto &message) { log(message); };
+    canvas->changed = [this] { sync(); };
+    canvas->coordinates = [this](const auto &text) { coords_->setText(text); };
+    auto *page = canvas.get();
+    const int index = tabs_->addTab(page, page->title);
+    canvas.release();
+    tabs_->setTabToolTip(index, path);
+    tabs_->setCurrentIndex(index);
+    log("已打开   " + page->title);
+    sync();
+}
+
+void Workspace::sync()
+{
+    const QSignalBlocker block(layers_);
+    layers_->clear();
+    properties_->setRowCount(0);
+    selection_->clear();
+    summary_->clear();
+    auto *page = current();
+    if (!page)
+        return;
+    const auto &session = page->session;
+    const auto &model = session.model();
+    tabs_->setTabText(tabs_->currentIndex(), page->title + (session.modified() ? " *" : ""));
+    for (const auto &[name, state] : model.layers)
+    {
+        auto *row = new QListWidgetItem(displayName(name) + (state.locked ? "   · 锁定" : "") + (state.off || state.frozen ? "   · 隐藏" : ""), layers_);
+        row->setData(Qt::UserRole, displayName(name));
+        if (name == session.layer())
+            layers_->setCurrentItem(row);
+    }
+    summary_->setText(QString("模型空间     %1     实体 %2     图层 %3")
+                          .arg(model.insertionUnits == 4 ? "毫米" : "图纸单位")
+                          .arg(model.entities.size())
+                          .arg(model.layers.size()));
+    selection_->setText(QString("<b>属性</b>    已选择 %1 个对象").arg(session.selection().size()));
+    auto entry = [&](const QString &label, const QString &value)
+    {
+        const int row = properties_->rowCount();
+        properties_->insertRow(row);
+        properties_->setItem(row, 0, new QTableWidgetItem(label));
+        properties_->setItem(row, 1, new QTableWidgetItem(value));
+    };
+    if (session.selection().size() != 1)
+    {
+        entry("文档", page->title);
+        entry("原件", "只读保护");
+        entry("写入", "仅新副本");
+        return;
+    }
+    const auto id = *session.selection().begin();
+    const auto &item = model.entities.at(id);
+    entry("类型", displayName(item.type));
+    entry("句柄", QString::number(id, 16).toUpper());
+    entry("图层", displayName(item.layer));
+    if (const auto *line = std::get_if<Line>(&item.geometry))
+    {
+        entry("起点", formatPoint(line->start));
+        entry("终点", formatPoint(line->end));
+    }
+    if (const auto *circle = std::get_if<Circle>(&item.geometry))
+    {
+        entry("圆心", formatPoint(circle->center));
+        entry("半径", QString::number(circle->radius, 'g', 10));
+        const auto n = circle->normal;
+        entry("法向", formatPoint({n.x, n.y, n.z}));
+    }
+}
+
+void Workspace::command(const QString &line)
+{
+    if (!current())
+    {
+        log("请先新建或打开图纸");
+        return;
+    }
+    try
+    {
+        current()->execute(line);
+        log(">  " + line);
+    }
+    catch (const std::exception &e)
+    {
+        log(QString::fromUtf8(e.what()));
+    }
+}
+
+void Workspace::open()
+{
+    const auto file = QFileDialog::getOpenFileName(this, "打开 DWG", {}, "DWG 图纸 (*.dwg)");
+    if (!file.isEmpty())
+        addDrawing(file);
+}
+
+bool Workspace::save(Canvas &canvas)
+{
+    const auto file = QFileDialog::getSaveFileName(this, "保存新副本", {}, "DWG 图纸 (*.dwg)", nullptr, QFileDialog::DontConfirmOverwrite);
+    if (file.isEmpty())
+        return false;
+    try
+    {
+        canvas.session.saveCopy(file.toStdWString());
+        log("已校验并写入副本   " + QFileInfo(file).fileName() + "    当前工作路径保持不变");
+        return true;
+    }
+    catch (const std::exception &e)
+    {
+        QMessageBox::warning(this, "无法保存副本", QString::fromUtf8(e.what()));
+        return false;
+    }
+}
+
+bool Workspace::confirmClose(Canvas &canvas)
+{
+    if (!canvas.session.modified())
+        return true;
+    const auto result = QMessageBox::question(this, "关闭图纸", canvas.title + " 有编辑记录。是否在关闭前另存一份新副本？",
+                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
+    return result == QMessageBox::Discard || (result == QMessageBox::Save && save(canvas));
+}
+
+void Workspace::closeTab(int index)
+{
+    auto *canvas = static_cast<Canvas *>(tabs_->widget(index));
+    if (!canvas || !confirmClose(*canvas))
+        return;
+    tabs_->removeTab(index);
+    delete canvas;
+}
+
+void Workspace::closeEvent(QCloseEvent *event)
+{
+    for (int i = 0; i < tabs_->count(); ++i)
+        if (!confirmClose(*static_cast<Canvas *>(tabs_->widget(i))))
+        {
+            event->ignore();
+            return;
+        }
+    event->accept();
+}
+} // namespace pythonoda
