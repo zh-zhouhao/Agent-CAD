@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# F5 编译原生 Debug 桌面程序。SDK 始终由另一个 Release 进程加载。
+# F5 编译原生 Debug 桌面程序。OCCT 与宿主使用同一套 Debug 运行库。
 [CmdletBinding()]
 param([switch]$Configure)
 
@@ -23,18 +23,7 @@ function Build-CadTarget([string]$Preset, [string]$Target) {
 
 Push-Location "$root/coding"
 try {
-    Build-CadTarget 'vs2022-x64-oda-release' 'oda_worker'
-    Build-CadTarget 'vs2022-x64-cad-debug' 'Agent-ODA'
-    $package = "$root/3rd/zhpkg/$triplet/oda-drawings/share/OdaDrawings/Release.json"
-    $manifest = Get-Content -LiteralPath $package -Raw | ConvertFrom-Json
-    if ($manifest.triplet -ne $triplet -or $manifest.configuration -ne 'Release' -or $manifest.schema -ne 1) {
-        throw "Incompatible package descriptor: $package"
-    }
-    foreach ($entry in $manifest.runtime) {
-        if ((Get-FileHash -LiteralPath $entry.path).Hash -ne $entry.sha256) {
-            throw "Missing or changed ODA $($manifest.version) module: $($entry.path)"
-        }
-    }
+    Build-CadTarget 'vs2022-x64-debug' 'Agent-ODA'
 }
 finally {
     Pop-Location
