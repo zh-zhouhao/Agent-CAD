@@ -51,6 +51,10 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     ASSERT_TRUE(copy("python/cad/__init__.py"));
     check(1, "_host.py");
 
+    ASSERT_TRUE(copy("python/cad/_host.py"));
+    check(1, "_console.py");
+    ASSERT_TRUE(QFile::remove(stage.filePath("python/cad/_host.py")));
+
     // 即使文件齐全也必须能执行导入。故障定位应保留 Python 异常原因。
     ASSERT_TRUE(copy("python/cad/_console.py"));
     QFile broken(stage.filePath("python/cad/_host.py"));
@@ -78,6 +82,9 @@ TEST(PythonHost, ConsoleSharesNamesOnlyInsideOneDrawingAndRollsBackEachSubmissio
     auto block = [&](QString text) { return window.scripts.console(*page, text, true); };
     EXPECT_EQ(line("2 + 3"), "5\n");
     EXPECT_EQ(line("_ * 3"), "15\n");
+    EXPECT_EQ(line("import sys; print('警告', file=sys.stderr)"), "警告\n");
+    EXPECT_TRUE(line("print('x' * 70000)").endsWith("本次输出已截断 …\n"));
+    EXPECT_THROW(line("input()"), std::runtime_error);
     EXPECT_TRUE(line("doc = cad.context.active_document").isEmpty());
     EXPECT_EQ(line("len(doc.model_space)"), "0\n");
     EXPECT_FALSE(s.canUndo());
@@ -220,6 +227,11 @@ TEST(PythonHost, ConsoleWindowSeparatesCadHistoryAndRunsPastedBlocksOnlyOnReques
     run->click();
     EXPECT_TRUE(output->toPlainText().contains("ZeroDivisionError"));
     EXPECT_TRUE(output->toPlainText().contains("line 2"));
+    clear->click();
+    dropText(prompt, "print('出错前', end='')\nraise ValueError('请检查参数')");
+    run->click();
+    EXPECT_TRUE(output->toPlainText().contains("出错前\nTraceback"));
+    EXPECT_TRUE(output->toPlainText().contains("line 4"));
     EXPECT_EQ(firstDifference(initial, session.model()), "");
     clear->click();
     EXPECT_TRUE(output->toPlainText().isEmpty());
@@ -230,6 +242,59 @@ TEST(PythonHost, ConsoleWindowSeparatesCadHistoryAndRunsPastedBlocksOnlyOnReques
     EXPECT_TRUE(output->toPlainText().contains("NameError"));
     EXPECT_EQ(cadInput->text(), "MOVE 4,");
     EXPECT_EQ(history->toPlainText(), before);
+    EXPECT_FALSE(session.modified());
+}
+
+TEST(PythonHost, ConsolePastesPartAndRunsExistingFilesOnTheSameDrawing)
+{
+    oda::Runtime runtime;
+    Workspace window(runtime);
+    auto *docks = testDocks(window);
+    window.addDrawing();
+    window.show();
+    window.findChild<QAction *>("action.pythonConsole")->trigger();
+    QApplication::processEvents();
+    auto *dock = docks->findDockWidget("cad.python");
+    ASSERT_TRUE(dock);
+    auto *editor = dock->findChild<QPlainTextEdit *>("pythonEditor");
+    auto *output = dock->findChild<QPlainTextEdit *>("pythonOutput");
+    auto *history = docks->findDockWidget("cad.console")->findChild<QPlainTextEdit *>();
+    ASSERT_TRUE(editor && output && history);
+    const auto messages = history->toPlainText();
+    auto &session = window.current()->session;
+    const auto initial = session.model();
+    const QString part = R"PY(import cad
+
+doc = cad.context.active_document
+
+with doc.transaction("绘制零件"):
+    doc.layers.ensure("零件")
+    cad.draw.line((0, 0), (100, 0), layer="零件")
+    cad.draw.circle((50, 30), 15, layer="零件")
+
+cad.ops.execute("ZOOM_EXTENTS")
+)PY";
+    dropText(editor, part);
+    EXPECT_FALSE(session.modified());
+    QTest::keyClick(editor, Qt::Key_Return, Qt::ControlModifier);
+    ASSERT_EQ(session.model().entities.size(), 2u) << output->toPlainText().toStdString();
+    for (const auto &entry : session.model().entities)
+        EXPECT_EQ(entry.second.layer, L"零件");
+    const auto root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT);
+    static_cast<PythonConsole *>(dock->widget())->runFile(root + "/examples/inspect_current.py");
+    EXPECT_TRUE(output->toPlainText().contains("模型空间"));
+    EXPECT_TRUE(output->toPlainText().contains("'CIRCLE': 1"));
+    EXPECT_EQ(history->toPlainText(), messages);
+    EXPECT_EQ(editor->toPlainText(), part);
+    EXPECT_EQ(window.scripts.console(*window.current(), "len(doc.model_space)", false), "2\n");
+    QTemporaryDir temp(QDir::currentPath() + "/console-XXXXXX");
+    ASSERT_TRUE(temp.isValid());
+    const auto file = temp.filePath("控制台绘制零件.dwg").toStdWString();
+    session.saveCopy(file);
+    EXPECT_EQ(firstDifference(session.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
+    temp.setAutoRemove(false);
+    window.current()->execute("UNDO");
+    EXPECT_EQ(firstDifference(initial, session.model()), "");
     EXPECT_FALSE(session.modified());
 }
 

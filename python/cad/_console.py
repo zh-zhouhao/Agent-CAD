@@ -82,7 +82,10 @@ def execute(key, mode, source):
     except BaseException as error:
         # 先保留用户 print 的内容，再给出代码行与异常。SystemExit 也不能结束桌面进程。
         details = traceback.format_exception(type(error), error, error.__traceback__.tb_next)
-        return False, stream.getvalue() + "".join(details)
+        output = stream.getvalue()
+        if output and not output.endswith("\n"):
+            output += "\n"
+        return False, output + "".join(details)
     finally:
         cad._generation = None
         sys.displayhook, sys.stdin = old_display, old_input

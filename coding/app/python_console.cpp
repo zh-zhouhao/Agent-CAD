@@ -250,17 +250,21 @@ private:
         const auto cursor = editor_->textCursor();
         const auto source = cursor.hasSelection() ? cursor.selectedText().replace(QChar::ParagraphSeparator, '\n') : editor_->toPlainText();
         if (!source.trimmed().isEmpty())
-            execute(source, true);
+        {
+            const int skipped = editor_->document()->findBlock(cursor.selectionStart()).blockNumber();
+            execute(source, true, cursor.hasSelection() ? skipped : 0);
+        }
         editor_->setFocus();
     }
 
-    void execute(const QString &source, bool block)
+    void execute(const QString &source, bool block, int skipped = 0)
     {
         QString command = source.left(4096);
         if (source.size() > command.size())
             command += "\n…";
         append(">>> " + command.replace("\n", "\n... "), "#80ccff");
-        report([&] { return scripts_.console(canvas_, source, block); });
+        // 只补齐选区前的换行，错误回溯和函数定义保留编辑器的行号，不执行未选中的内容。
+        report([&] { return scripts_.console(canvas_, QString(skipped, '\n') + source, block); });
     }
 
     void report(const std::function<QString()> &operation)
