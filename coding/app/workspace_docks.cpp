@@ -134,7 +134,7 @@ void Workspace::createPythonDock()
     pythonConsole_->bind(current());
     pythonDock_ = new ads::CDockWidget(docks_, "Python 控制台");
     pythonDock_->setObjectName("cad.python");
-    pythonDock_->setIcon(ui::icon(ui::Glyph::Console));
+    pythonDock_->setIcon(ui::icon(ui::Glyph::PythonConsole));
     pythonDock_->setWidget(pythonConsole_, ads::CDockWidget::ForceNoScrollArea);
     pythonDock_->setMinimumSizeHintMode(ads::CDockWidget::MinimumSizeHintFromContentMinimumSize);
     auto *floating = docks_->addDockWidgetFloating(pythonDock_);

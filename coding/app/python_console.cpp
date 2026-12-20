@@ -1,9 +1,8 @@
 #include "python_console.h"
 #include "script_controller.h"
 #include "ui/icons.h"
-#include <QKeyEvent>
+#include "ui/python_editor.h"
 #include <QLabel>
-#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -15,118 +14,7 @@
 
 namespace pythonoda
 {
-namespace
-{
-bool enter(const QKeyEvent *event)
-{
-    return event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return;
-}
-
-void configureCode(QPlainTextEdit *edit)
-{
-    QFont font("Consolas", 11);
-    font.setStyleHint(QFont::Monospace);
-    edit->setFont(font);
-    edit->setTabStopDistance(4 * QFontMetricsF(font).horizontalAdvance(' '));
-    edit->setLineWrapMode(QPlainTextEdit::NoWrap);
-}
-
-class Prompt final : public QPlainTextEdit
-{
-public:
-    Prompt()
-    {
-        configureCode(this);
-        setObjectName("pythonPrompt");
-        setAccessibleName("Python 单行输入");
-        setPlaceholderText("输入表达式或语句    Enter 执行    ↑ ↓ 历史");
-        setFixedHeight(fontMetrics().height() + 21);
-        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setTabChangesFocus(true);
-    }
-
-    std::function<void()> submit;
-    std::function<void(int)> recall;
-    std::function<void(const QString &)> transfer;
-
-protected:
-    void keyPressEvent(QKeyEvent *event) override
-    {
-        if (enter(event))
-        {
-            if (event->modifiers().testFlag(Qt::ShiftModifier))
-            {
-                transfer(toPlainText());
-                clear();
-            }
-            else
-                submit();
-            return;
-        }
-        if (event->modifiers() == Qt::NoModifier)
-        {
-            if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down)
-            {
-                recall(event->key() == Qt::Key_Up ? -1 : 1);
-                return;
-            }
-            if (event->key() == Qt::Key_Escape)
-            {
-                clear();
-                return;
-            }
-        }
-        QPlainTextEdit::keyPressEvent(event);
-    }
-
-    void insertFromMimeData(const QMimeData *data) override
-    {
-        // Ctrl+V、右键粘贴和拖入文本共用此入口。多行代码需用户显式执行，不能随粘贴自动提交。
-        auto source = data->text();
-        source.replace("\r\n", "\n").replace('\r', '\n').replace(QChar::ParagraphSeparator, '\n').replace(QChar::LineSeparator, '\n');
-        if (source.contains('\n'))
-            transfer(source);
-        else
-            insertPlainText(source);
-    }
-};
-
-class CodeEditor final : public QPlainTextEdit
-{
-public:
-    std::function<void()> submit;
-
-protected:
-    void keyPressEvent(QKeyEvent *event) override
-    {
-        if (enter(event) && event->modifiers().testFlag(Qt::ControlModifier))
-        {
-            submit();
-            return;
-        }
-        auto cursor = textCursor();
-        if (event->key() == Qt::Key_Tab && event->modifiers() == Qt::NoModifier && !cursor.hasSelection())
-        {
-            insertPlainText(QString(4 - cursor.positionInBlock() % 4, ' '));
-            return;
-        }
-        if (enter(event) && event->modifiers() == Qt::NoModifier && !cursor.hasSelection())
-        {
-            const auto prefix = cursor.block().text().left(cursor.positionInBlock());
-            int count = 0;
-            while (count < prefix.size() && prefix[count].isSpace())
-                ++count;
-            auto indent = prefix.left(count);
-            if (prefix.trimmed().endsWith(':'))
-                indent += "    ";
-            insertPlainText("\n" + indent);
-            return;
-        }
-        QPlainTextEdit::keyPressEvent(event);
-    }
-};
-} // namespace
+using ui::configureCode;
 
 class ConsolePage final : public QWidget
 {
@@ -145,6 +33,7 @@ public:
         console->setSpacing(0);
         console->setContentsMargins(0, 0, 0, 0);
         auto *heading = new QHBoxLayout;
+        heading->setSpacing(8);
         heading->setContentsMargins(10, 5, 8, 5);
         auto *state = new QLabel("●  Python 3.13");
         state->setStyleSheet("color:#75dfbd; font-weight:600;");
@@ -178,7 +67,7 @@ public:
         auto *prompt = new QLabel(">>>");
         prompt->setStyleSheet("color:#65caff; font: bold 11pt Consolas;");
         inputRow->addWidget(prompt);
-        input_ = new Prompt;
+        input_ = new ui::PythonPrompt;
         inputRow->addWidget(input_, 1);
         auto *send = new QPushButton("执行");
         send->setObjectName("pythonSend");
@@ -192,6 +81,7 @@ public:
         code->setContentsMargins(0, 0, 0, 0);
         code->setSpacing(0);
         auto *actions = new QHBoxLayout;
+        actions->setSpacing(12);
         actions->setContentsMargins(10, 5, 8, 5);
         actions->addWidget(new QLabel("多行编辑器"));
         auto *hint = new QLabel("Ctrl+Enter 运行");
@@ -203,8 +93,7 @@ public:
         run_->setToolTip("有选区时仅执行选中的代码，整次编辑可一步撤销");
         actions->addWidget(run_);
         code->addLayout(actions);
-        editor_ = new CodeEditor;
-        configureCode(editor_);
+        editor_ = new ui::PythonEditor;
         editor_->setObjectName("pythonEditor");
         editor_->setAccessibleName("Python 多行代码");
         editor_->setPlaceholderText("在这里粘贴可信的 Python 代码，或直接编写…\n\nfor x in range(0, 100, 20):\n    cad.draw.circle((x, 0), 5)");
@@ -258,7 +147,7 @@ QPlainTextEdit#pythonOutput { background:#192431; padding:3px 8px; }
 
     void syncTitle()
     {
-        title_->setText(canvas_.title);
+        title_->setText("图纸   " + canvas_.title);
         title_->setToolTip(canvas_.path().isEmpty() ? canvas_.title : canvas_.path());
     }
 
@@ -395,8 +284,8 @@ private:
     ScriptController &scripts_;
     QLabel *title_, *position_, *result_;
     QPlainTextEdit *output_;
-    Prompt *input_;
-    CodeEditor *editor_;
+    ui::PythonPrompt *input_;
+    ui::PythonEditor *editor_;
     QPushButton *run_;
     QStringList history_;
     int index_ = 0;

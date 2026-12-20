@@ -190,7 +190,7 @@ void Workspace::buildActions()
     addPanelMenu(view);
     auto *scriptsMenu = menuBar()->addMenu("Python(&P)");
     scriptsMenu->setObjectName("pythonMenu");
-    action(scriptsMenu, "pythonConsole", Glyph::Console, "Python 控制台", QKeySequence("Ctrl+Shift+P"), [this] { focusPythonConsole(); })
+    action(scriptsMenu, "pythonConsole", Glyph::PythonConsole, "Python 控制台", QKeySequence("Ctrl+Shift+P"), [this] { focusPythonConsole(); })
         ->setIconText("控制台");
     action(scriptsMenu, "run", Glyph::Run, "运行脚本", QKeySequence("Ctrl+Shift+R"),
            [this]

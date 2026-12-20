@@ -241,6 +241,16 @@ void drawGlyph(QPainter &p, Glyph glyph, bool active)
             p.drawEllipse(QPoint(x, y), 2, 2);
         }
         break;
+    case Glyph::PythonConsole:
+        pen(blue);
+        box(2, 3, 20, 18);
+        line(2, 7, 22, 7);
+        pen(green);
+        path({{6, 11}, {9, 14}, {6, 17}});
+        path({{11, 11}, {14, 14}, {11, 17}});
+        pen(amber);
+        line(16, 17, 19, 17);
+        break;
     case Glyph::Console:
         pen(blue);
         path({{4, 5}, {11, 12}, {4, 19}});

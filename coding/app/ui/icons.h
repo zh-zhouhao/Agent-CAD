@@ -35,6 +35,7 @@ enum class Glyph
     Layer,
     Properties,
     Console,
+    PythonConsole,
     Search,
     Add,
     Assign,
