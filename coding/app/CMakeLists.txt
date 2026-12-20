@@ -5,6 +5,7 @@ find_package(absl CONFIG REQUIRED)
 set(VCPKG_APPLOCAL_DEPS OFF)
 add_library(cad_workspace STATIC
     workspace.h workspace.cpp workspace_files.cpp workspace_docks.cpp workspace_panels.cpp
+    ui/icons.h ui/icons.cpp ui/theme.h ui/theme.cpp
     snap_index.cpp snap_index.h recovery.cpp recovery.h
     script_controller.cpp script_controller.h canvas.h canvas.cpp)
 target_link_libraries(cad_workspace

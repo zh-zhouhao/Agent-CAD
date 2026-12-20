@@ -1,3 +1,4 @@
+#include "ui/theme.h"
 #include "workspace.h"
 #include <DockAreaWidget.h>
 #include <DockManager.h>
@@ -431,9 +432,10 @@ TEST(Workspace, CancellingExitPreservesRecoveryForEarlierDiscardChoices)
 
 int main(int argc, char **argv)
 {
+    pythonoda::ui::enableHighDpi();
     QApplication app(argc, argv);
-    QApplication::setStyle("Fusion");
-    app.setFont(QFont("Microsoft YaHei UI", 10));
+    QApplication::setApplicationName("PythonOda");
+    pythonoda::ui::configureDesktop(app);
     // 只在测试程序的专用子进程模拟断电式退出，不关闭桌面上的真实 CAD 实例。
     if (app.arguments().size() == 3 && app.arguments().at(1) == "--write-recovery-fixture")
     {

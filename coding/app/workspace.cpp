@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "ui/icons.h"
 #include <QAction>
 #include <QCloseEvent>
 #include <QDateTime>
@@ -261,7 +262,7 @@ void Workspace::attach(std::unique_ptr<Canvas> canvas)
     canvas->changed = [this] { sync(); };
     canvas->coordinates = [this](const auto &text) { coords_->setText(text); };
     auto *page = canvas.get();
-    const int index = tabs_->addTab(page, page->title);
+    const int index = tabs_->addTab(page, ui::icon(ui::Glyph::Document), page->title);
     canvas.release();
     tabs_->setTabToolTip(index, page->path());
     tabs_->setCurrentIndex(index);
@@ -291,6 +292,8 @@ void Workspace::syncLayerActions()
         return;
     const auto &s = current()->session;
     const auto &state = s.model().layers.at(s.layer());
+    lockLayer_->setIcon(ui::icon(state.locked ? ui::Glyph::Unlock : ui::Glyph::Lock));
+    hideLayer_->setIcon(ui::icon(state.off ? ui::Glyph::Visible : ui::Glyph::Hidden));
     lockLayer_->setText(state.locked ? "解锁" : "锁定");
     hideLayer_->setText(state.frozen ? "已冻结" : state.off ? "显示" : "隐藏");
     hideLayer_->setEnabled(!state.frozen);
@@ -315,6 +318,7 @@ void Workspace::sync()
         auto *row =
             new QListWidgetItem(displayName(name) + (state.locked ? "   · 锁定" : "") + (state.off || state.frozen ? "   · 隐藏" : ""), layers_);
         row->setData(Qt::UserRole, displayName(name));
+        row->setIcon(ui::icon(state.locked ? ui::Glyph::Lock : state.off || state.frozen ? ui::Glyph::Hidden : ui::Glyph::Layer));
         if (name == session.layer())
             layers_->setCurrentItem(row);
     }
@@ -324,19 +328,23 @@ void Workspace::sync()
                           .arg(model.entities.size())
                           .arg(model.layers.size())
                           .arg(displayName(session.layer())));
-    selection_->setText(QString("<b>属性</b>    已选择 %1 个对象").arg(session.selection().size()));
+    selection_->setText(session.selection().empty() ? "当前图纸" : QString("已选择  %1  个对象").arg(session.selection().size()));
     auto entry = [&](const QString &label, const QString &value, const QString &edit = {})
     {
         const int row = properties_->rowCount();
         properties_->insertRow(row);
-        properties_->setItem(row, 0, new QTableWidgetItem(label));
+        auto *key = new QTableWidgetItem(label);
+        key->setForeground(QColor("#a3b7cd"));
+        properties_->setItem(row, 0, key);
         auto *cell = new QTableWidgetItem(value);
+        cell->setToolTip(value);
         properties_->setItem(row, 1, cell);
         if (!edit.isEmpty())
         {
             cell->setData(Qt::UserRole, edit);
             cell->setForeground(QColor("#5fdec0"));
-            cell->setToolTip("双击编辑，按 Esc 取消");
+            cell->setIcon(ui::icon(ui::Glyph::Edit));
+            cell->setToolTip(value + "\n双击编辑，按 Esc 取消");
         }
     };
     if (session.selection().size() != 1)

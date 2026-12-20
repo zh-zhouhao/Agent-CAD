@@ -1,16 +1,15 @@
+#include "ui/theme.h"
 #include "workspace.h"
 #include <QApplication>
 #include <QMessageBox>
 #include <QStandardPaths>
-#include <QStyleFactory>
 
 int main(int argc, char **argv)
 {
-    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    pythonoda::ui::enableHighDpi();
     QApplication app(argc, argv);
     QApplication::setApplicationName("PythonOda");
-    QApplication::setStyle(QStyleFactory::create("Fusion"));
-    app.setFont(QFont("Microsoft YaHei UI", 10));
+    pythonoda::ui::configureDesktop(app);
     const bool check = app.arguments().value(1) == "--check-startup";
     try
     {

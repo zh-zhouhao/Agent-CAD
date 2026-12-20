@@ -1,3 +1,4 @@
+#include "ui/icons.h"
 #include "workspace.h"
 #include <DockAreaWidget.h>
 #include <DockManager.h>
@@ -70,6 +71,9 @@ void Workspace::buildPanels()
     layersDock_ = dock("cad.layers", "图层", createLayers());
     propertiesDock_ = dock("cad.properties", "属性", createProperties());
     consoleDock_ = dock("cad.console", "命令行", createConsole());
+    layersDock_->setIcon(ui::icon(ui::Glyph::Layers));
+    propertiesDock_->setIcon(ui::icon(ui::Glyph::Properties));
+    consoleDock_->setIcon(ui::icon(ui::Glyph::Console));
     auto *right = docks_->addDockWidget(ads::RightDockWidgetArea, layersDock_);
     docks_->addDockWidget(ads::BottomDockWidgetArea, propertiesDock_, right);
     docks_->addDockWidget(ads::BottomDockWidgetArea, consoleDock_, center);
@@ -77,8 +81,11 @@ void Workspace::buildPanels()
     defaultLayout_ = saveDockLayout();
 
     coords_ = new QLabel("X  —     Y  —");
+    coords_->setObjectName("coordinates");
+    coords_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     summary_ = new QLabel;
-    statusBar()->addWidget(coords_);
+    summary_->setTextFormat(Qt::PlainText);
+    statusBar()->addWidget(coords_, 1);
     statusBar()->addPermanentWidget(summary_);
     connect(tabs_, &QTabWidget::currentChanged, this,
             [this]
@@ -112,6 +119,7 @@ void Workspace::addPanelMenu(QMenu *view)
     connect(focus, &QAction::triggered, this, &Workspace::focusCommand);
     view->addSeparator();
     auto *reset = view->addAction("重置工作区布局");
+    reset->setIcon(ui::icon(ui::Glyph::Layout));
     reset->setObjectName("resetLayout");
     connect(reset, &QAction::triggered, this, &Workspace::resetDockLayout);
 }

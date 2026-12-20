@@ -1,0 +1,47 @@
+#pragma once
+#include <QIcon>
+
+namespace pythonoda::ui
+{
+enum class Glyph
+{
+    Brand,
+    New,
+    Open,
+    Save,
+    Copy,
+    Undo,
+    Redo,
+    Select,
+    Line,
+    Circle,
+    Move,
+    Erase,
+    Zoom,
+    Grid,
+    Snap,
+    Run,
+    Plugin,
+    Help,
+    Layers,
+    Layer,
+    Properties,
+    Console,
+    Search,
+    Add,
+    Assign,
+    Visible,
+    Hidden,
+    Lock,
+    Unlock,
+    Edit,
+    Document,
+    Float,
+    Close,
+    Menu,
+    Layout,
+    Check
+};
+
+QIcon icon(Glyph glyph);
+} // namespace pythonoda::ui

@@ -1,3 +1,4 @@
+#include "ui/icons.h"
 #include "workspace.h"
 #include <QAction>
 #include <QHeaderView>
@@ -27,7 +28,8 @@ QWidget *Workspace::createConsole()
     input_ = new QLineEdit;
     input_->setObjectName("command");
     input_->installEventFilter(this);
-    input_->setPlaceholderText("输入命令    LINE 0,0 120,0      CIRCLE 60,30 12      F1 查看帮助");
+    input_->addAction(ui::icon(ui::Glyph::Console), QLineEdit::LeadingPosition)->setEnabled(false);
+    input_->setPlaceholderText("输入命令或坐标     ↑ ↓  历史记录     F1  帮助");
     left->addWidget(input_);
     connect(input_, &QLineEdit::returnPressed, this,
             [this]
@@ -60,6 +62,7 @@ QWidget *Workspace::createLayers()
     layerFilter_ = new QLineEdit;
     layerFilter_->setObjectName("layerFilter");
     layerFilter_->setPlaceholderText("查找图层");
+    layerFilter_->addAction(ui::icon(ui::Glyph::Search), QLineEdit::LeadingPosition)->setEnabled(false);
     layerFilter_->setClearButtonEnabled(true);
     right->addWidget(layerFilter_);
     connect(layerFilter_, &QLineEdit::textChanged, this, &Workspace::filterLayers);
@@ -68,7 +71,10 @@ QWidget *Workspace::createLayers()
     right->addWidget(layers_, 2);
     auto *buttons = new QHBoxLayout;
     auto *add = new QPushButton("新建图层");
-    auto *assign = new QPushButton("选集改到此层");
+    auto *assign = new QPushButton("选集改层");
+    assign->setToolTip("把所选实体移至当前绘制层");
+    add->setIcon(ui::icon(ui::Glyph::Add));
+    assign->setIcon(ui::icon(ui::Glyph::Assign));
     buttons->addWidget(add);
     buttons->addWidget(assign);
     right->addLayout(buttons);
@@ -131,6 +137,7 @@ QWidget *Workspace::createProperties()
     properties_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     properties_->setSelectionMode(QAbstractItemView::NoSelection);
     properties_->verticalHeader()->hide();
+    properties_->verticalHeader()->setDefaultSectionSize(28);
     properties_->horizontalHeader()->hide();
     properties_->setColumnWidth(0, 74);
     properties_->horizontalHeader()->setStretchLastSection(true);
@@ -149,7 +156,9 @@ QWidget *Workspace::createProperties()
                 input_->setSelection(start, text.size() - start);
             });
     right->addWidget(properties_, 3);
-    right->addWidget(new QLabel("双击绿色属性，在命令栏修改并回车"));
+    auto *help = new QLabel("双击绿色数值，在命令行编辑");
+    help->setObjectName("muted");
+    right->addWidget(help);
     return panel;
 }
 } // namespace pythonoda
