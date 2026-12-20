@@ -1,3 +1,4 @@
+#include "assistant/assistant_panel.h"
 #include "workspace/workspace.h"
 #include <DockManager.h>
 #include <DockWidget.h>
@@ -11,6 +12,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSslSocket>
@@ -20,6 +22,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextEdit>
+#include <QTimer>
 #include <gtest/gtest.h>
 #include <pythonoda/assistant/agent_protocol.h>
 #include <pythonoda/assistant/chat_client.h>
@@ -439,6 +442,130 @@ TEST_F(CadAssistant, BareGatewayGreetsOnEmptyDrawingAndDoesNotRequireKnowledge)
     EXPECT_TRUE(panel->window()->grab().save("assistant-greeting.png"));
 }
 
+namespace
+{
+// 凭据路径含本次测试的随机临时目录，即使用例提前退出也只清理自己的合成数据。
+struct TemporaryGatewayKey
+{
+    GatewayKey store;
+    QString endpoint;
+
+    ~TemporaryGatewayKey()
+    {
+        EXPECT_TRUE(store.forget(endpoint));
+    }
+};
+} // namespace
+
+TEST_F(CadAssistant, GatewayKeyIsBoundToProfileAndResolvedPathAndRejectsBadUpdates)
+{
+    const auto path = dir.filePath("prefs.ini");
+    const QString url = "https://gateway.invalid/Team/v1";
+    TemporaryGatewayKey guard{GatewayKey(path), url};
+    auto &store = guard.store;
+    EXPECT_EQ(store.read(url), GatewayKey::State::Missing);
+    ASSERT_TRUE(store.save(url, "synthetic-original").isEmpty());
+    EXPECT_EQ(GatewayKey(dir.filePath("other.ini")).read(url), GatewayKey::State::Missing);
+    for (const auto &other : {"https://gateway.invalid/team/v1", "https://gateway.invalid:8443/Team/v1", "https://gateway.invalid/Team/v1/responses",
+                              "https://else.invalid/Team/v1"})
+        EXPECT_EQ(store.read(other), GatewayKey::State::Missing);
+    EXPECT_FALSE(store.save("http://gateway.invalid/Team/v1", "secret").isEmpty());
+    EXPECT_FALSE(store.save(url, QByteArray(5000, 'a')).isEmpty());
+    EXPECT_FALSE(store.save(url, QByteArray("a\0b", 3)).isEmpty());
+    EXPECT_FALSE(store.save(url, "a\r\nb").isEmpty());
+    EXPECT_FALSE(store.save(url, {}).isEmpty());
+    QByteArray restored;
+    EXPECT_EQ(GatewayKey(path).read(url + "/chat/completions", &restored), GatewayKey::State::Saved);
+    EXPECT_TRUE(restored == "synthetic-original");
+    EXPECT_TRUE(store.forget(url));
+    EXPECT_EQ(store.read(url, &restored), GatewayKey::State::Missing);
+    EXPECT_TRUE(restored.isEmpty());
+}
+
+TEST_F(CadAssistant, RestoresSavedKeyForRequestsWithoutRevealingItAndSupportsRotationAndRemoval)
+{
+    TestGateway gateway;
+    ASSERT_TRUE(gateway.listen(QHostAddress::LocalHost, 0));
+    const QString address = QString("http://127.0.0.1:%1").arg(gateway.serverPort());
+    const auto path = dir.filePath("prefs.ini");
+    TemporaryGatewayKey guard{GatewayKey(path), address};
+    field("endpoint")->setText(address);
+    field("model")->setText("test-model");
+    field("key")->setText("synthetic-first");
+    button("save")->click();
+    ASSERT_TRUE(field("key")->text().isEmpty());
+    ASSERT_TRUE(button("forget")->isEnabled());
+
+    // 重新创建面板，只用设置文件和 Windows 凭据恢复。不能复用旧窗口的内存或授权。
+    AssistantPanel reopened(window, path);
+    reopened.setAttribute(Qt::WA_DontShowOnScreen);
+    const auto click = [&](const QString &name) { reopened.findChild<QPushButton *>("ai." + name)->click(); };
+    auto *entry = reopened.findChild<QLineEdit *>("ai.key");
+    auto *endpoint = reopened.findChild<QLineEdit *>("ai.endpoint");
+    auto *consent = reopened.findChild<QCheckBox *>("ai.consent");
+    auto *result = reopened.findChild<QLabel *>("ai.testResult");
+    auto *forget = reopened.findChild<QPushButton *>("ai.forget");
+    ASSERT_TRUE(entry && endpoint && consent && result && forget);
+    EXPECT_EQ(endpoint->text(), address);
+    EXPECT_EQ(reopened.findChild<QLineEdit *>("ai.model")->text(), "test-model");
+    EXPECT_TRUE(entry->text().isEmpty() && entry->placeholderText().contains("已保存"));
+    EXPECT_FALSE(consent->isChecked());
+    click("test");
+    EXPECT_TRUE(result->text().contains("授权"));
+    EXPECT_TRUE(gateway.bodies.isEmpty());
+    const auto probe = [&]
+    {
+        gateway.replies << R"({"output_text":"ok"})";
+        consent->setChecked(true);
+        const auto count = gateway.headers.size();
+        click("test");
+        return QTest::qWaitFor([&] { return gateway.headers.size() == count + 1 && result->text().contains("连接成功"); }, 5000);
+    };
+    ASSERT_TRUE(probe());
+    EXPECT_TRUE(gateway.headers.last().contains("Bearer synthetic-first"));
+    entry->setText("synthetic-second");
+    click("save");
+    ASSERT_TRUE(entry->text().isEmpty());
+    click("save");
+    ASSERT_TRUE(probe());
+    EXPECT_TRUE(gateway.headers.last().contains("Bearer synthetic-second"));
+
+    endpoint->setText(address + "/v1/responses");
+    EXPECT_FALSE(forget->isEnabled());
+    EXPECT_FALSE(consent->isChecked());
+    ASSERT_TRUE(probe());
+    EXPECT_FALSE(gateway.headers.last().toLower().contains("authorization:"));
+    endpoint->setText(address);
+    EXPECT_TRUE(forget->isEnabled());
+    const auto remove = [&](QMessageBox::StandardButton decision)
+    {
+        QTimer::singleShot(0, &reopened,
+                           [&reopened, decision]
+                           {
+                               auto *box = reopened.findChild<QMessageBox *>();
+                               ASSERT_TRUE(box);
+                               box->button(decision)->click();
+                           });
+        click("forget");
+    };
+    remove(QMessageBox::No);
+    EXPECT_EQ(guard.store.read(address), GatewayKey::State::Saved);
+    remove(QMessageBox::Yes);
+    EXPECT_EQ(guard.store.read(address), GatewayKey::State::Missing);
+    EXPECT_FALSE(forget->isEnabled());
+    EXPECT_FALSE(consent->isChecked());
+    ASSERT_TRUE(probe());
+    EXPECT_FALSE(gateway.headers.last().toLower().contains("authorization:"));
+    QFile ini(path);
+    ASSERT_TRUE(ini.open(QIODevice::ReadOnly));
+    const auto config = ini.readAll();
+    EXPECT_TRUE(config.contains("test-model"));
+    EXPECT_FALSE(config.contains("synthetic-"));
+    EXPECT_FALSE(config.contains("key="));
+    for (const auto &body : gateway.bodies)
+        EXPECT_FALSE(body.contains("synthetic-"));
+}
+
 TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
 {
     EXPECT_TRUE(QSslSocket::supportsSsl());
@@ -458,6 +585,7 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     EXPECT_EQ(tabs->currentIndex(), 1);
     EXPECT_TRUE(gateway.bodies.isEmpty());
     field("endpoint")->setText(QString("http://127.0.0.1:%1/v1/chat/completions").arg(gateway.serverPort()));
+    TemporaryGatewayKey guard{GatewayKey(dir.filePath("prefs.ini")), field("endpoint")->text()};
     field("model")->setText("local-model");
     field("key")->setText("synthetic-test-key");
     EXPECT_EQ(field("key")->echoMode(), QLineEdit::Password);
@@ -470,9 +598,9 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     EXPECT_FALSE(config.contains("synthetic-test-key"));
     ini.close();
     QApplication::processEvents();
-    field("key")->clear();
+    EXPECT_TRUE(field("key")->text().isEmpty());
+    EXPECT_TRUE(field("key")->placeholderText().contains("已保存"));
     EXPECT_TRUE(panel->window()->grab().save("assistant-model.png"));
-    field("key")->setText("synthetic-test-key");
     button("settings")->click();
     button("send")->click();
     ASSERT_TRUE(QTest::qWaitFor([&] { return confirm->isEnabled(); }, 6000)) << output->toPlainText().toStdString();
