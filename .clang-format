@@ -1,0 +1,29 @@
+---
+Language: Cpp
+BasedOnStyle: LLVM  # 基于 LLVM 风格，可根据需要更改
+IndentWidth: 4      # 缩进宽度为 4
+TabWidth: 4         # Tab 宽度为 4
+UseTab: Never       # 缩进使用空格（4）
+AccessModifierOffset: -4 # 与 IndentWidth 一致
+
+AllowShortIfStatementsOnASingleLine: false  # 禁止 if 语句放在一行
+AllowShortLoopsOnASingleLine: false         # 禁止 for/while/loops 放在一行
+AllowShortFunctionsOnASingleLine: None      # 禁止短函数放在一行
+
+BraceWrapping:
+  AfterClass: true                          # 类定义后大括号换行
+  AfterControlStatement: true               # 控制语句后大括号换行
+  AfterEnum: true                           # 枚举定义后大括号换行
+  AfterFunction: true                       # 函数定义后大括号换行
+  AfterNamespace: true                      # 命名空间后大括号换行
+  AfterStruct: true                         # 结构体定义后大括号换行
+  AfterUnion: true                          # Union 定义后大括号换行
+  BeforeElse: true                          # `else` 前大括号换行
+  BeforeCatch: true                         # `catch` 前大括号换行
+  IndentBraces: false                       # 不对大括号进行额外缩进
+
+BreakBeforeBraces: Allman                   # 强制所有大括号换行（适用于所有情况）
+ColumnLimit: 150                            # 限制每行的字符数为 150，方便阅读
+
+SeparateDefinitionBlocks: Always   # 类/struct/namespace 后强制空行
+MaxEmptyLinesToKeep: 1             # 保留用户写的空行，最多 1 行

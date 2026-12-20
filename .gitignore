@@ -1,0 +1,27 @@
+# 工作目录、私有包与调用者配置都留在本地。
+/build/
+/3rd/
+/out/
+/.local/
+**/CMakeUserPresets.json
+.vs/
+*.user
+*.suo
+*.log
+*.dmp
+*.pdb
+*.lib
+*.dll
+*.tx
+*.exe
+*.dwg
+*.dxf
+*.zip
+*.7z
+*.lic
+*.key
+*.pfx
+*.env
+**/OdActivationInfo*
+**/OdActivation*
+**/OdaActivation*
