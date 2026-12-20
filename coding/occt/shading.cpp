@@ -1,0 +1,147 @@
+#include "shading.h"
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRep_Tool.hxx>
+#include <Poly_Triangulation.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace pythonoda::oda::occt
+{
+namespace
+{
+struct Sample
+{
+    QPointF pixel;
+    double z, light;
+};
+
+double det(QPointF a, QPointF b)
+{
+    return a.x() * b.y() - a.y() * b.x();
+}
+
+template <class V> double dot(const V &p, Vector3d v)
+{
+    return p.x * v.x + p.y * v.y + p.z * v.z;
+}
+} // namespace
+
+void SurfaceRenderer::invalidate()
+{
+    size_ = {};
+    owners_.clear();
+}
+
+std::set<Handle> SurfaceRenderer::hits(QRect pixels) const
+{
+    std::set<Handle> ids;
+    const auto rect = pixels.intersected(QRect(QPoint(), size_));
+    if (rect.isEmpty())
+        return ids;
+    for (int y = rect.top(); y <= rect.bottom(); ++y)
+        for (int x = rect.left(); x <= rect.right(); ++x)
+            if (auto id = owners_[y * size_.width() + x])
+                ids.insert(id);
+    return ids;
+}
+
+void SurfaceRenderer::updateMesh(const std::shared_ptr<Model> &model)
+{
+    if (cached_.lock() == model)
+        return;
+    cached_.reset();
+    mesh_.clear();
+    for (const auto &[id, body] : model->shapes)
+    {
+        if (!model->data.visible(id))
+            continue;
+        const auto &b = *std::get<SolidInfo>(model->data.entities.at(id).geometry).extents;
+        const auto span = std::max({b.maximum.x - b.minimum.x, b.maximum.y - b.minimum.y, b.maximum.z - b.minimum.z});
+        // OCCT 会将离散网格写到面上。复制拓扑使显示缓存永远不会改变建模、序列化和撤销使用的实体。
+        auto copy = BRepBuilderAPI_Copy(body, false, false).Shape();
+        BRepMesh_IncrementalMesh mesher(copy, std::max(1e-7, span * .00025), false, .085, false);
+        if (!mesher.IsDone())
+            throw std::runtime_error("实体三角化失败，请切换线框");
+        for (TopExp_Explorer it(copy, TopAbs_FACE); it.More(); it.Next())
+        {
+            const auto &face = TopoDS::Face(it.Current());
+            TopLoc_Location location;
+            auto mesh = BRep_Tool::Triangulation(face, location);
+            if (mesh.IsNull())
+                throw std::runtime_error("实体面缺少网格");
+            if (!mesh->HasNormals())
+                mesh->ComputeNormals();
+            auto vertex = [&](int n)
+            {
+                auto p = mesh->Node(n).Transformed(location.Transformation());
+                auto normal = mesh->Normal(n).Transformed(location.Transformation());
+                if (face.Orientation() == TopAbs_REVERSED)
+                    normal.Reverse();
+                return Vertex{{p.X(), p.Y(), p.Z()}, {normal.X(), normal.Y(), normal.Z()}};
+            };
+            for (int n = 1; n <= mesh->NbTriangles(); ++n)
+            {
+                int a, bIndex, c;
+                mesh->Triangle(n).Get(a, bIndex, c);
+                mesh_.push_back({{vertex(a), vertex(bIndex), vertex(c)}, id});
+            }
+        }
+    }
+    cached_ = model;
+}
+
+void SurfaceRenderer::draw(QImage &image, const std::shared_ptr<Model> &model, ViewAngles angles, const QTransform &screen)
+{
+    invalidate();
+    updateMesh(model);
+    auto eye = angles.eyeDirection(), up = angles.upDirection();
+    Vector3d right{std::cos(angles.azimuth), std::sin(angles.azimuth), 0};
+    const int w = image.width(), h = image.height();
+    owners_.assign(w * h, 0);
+    std::vector<double> depth(w * h, -std::numeric_limits<double>::infinity());
+    auto sample = [&](const Vertex &v)
+    {
+        auto p = v.position;
+        auto n = v.normal;
+        double light = .36 + .56 * std::max(0., .55 * dot(n, eye) + .70 * dot(n, up) - .45 * dot(n, right)) + .08 * std::abs(dot(n, eye));
+        return Sample{screen.map(QPointF(dot(p, right), -dot(p, up))), dot(p, eye), light};
+    };
+    // 正交相机下深度和亮度按重心坐标线性插值。每个像素记录最靠近观察者的实体，孔洞不会被包围盒误选。
+    for (const auto &triangle : mesh_)
+    {
+        auto a = sample(triangle.corners[0]), b = sample(triangle.corners[1]), c = sample(triangle.corners[2]);
+        auto u = b.pixel - a.pixel, v = c.pixel - a.pixel;
+        const double area = det(u, v);
+        if (!std::isfinite(area) || std::abs(area) < 1e-9)
+            continue;
+        const int left = int(std::clamp(std::min({a.pixel.x(), b.pixel.x(), c.pixel.x()}), 0., double(w)));
+        const int top = int(std::clamp(std::min({a.pixel.y(), b.pixel.y(), c.pixel.y()}), 0., double(h)));
+        const int rightEdge = int(std::clamp(std::max({a.pixel.x(), b.pixel.x(), c.pixel.x()}), -1., double(w - 1)));
+        const int bottom = int(std::clamp(std::max({a.pixel.y(), b.pixel.y(), c.pixel.y()}), -1., double(h - 1)));
+        for (int y = top; y <= bottom; ++y)
+        {
+            auto row = reinterpret_cast<QRgb *>(image.scanLine(y));
+            for (int x = left; x <= rightEdge; ++x)
+            {
+                auto r = QPointF(x + .5, y + .5) - a.pixel;
+                double wb = det(r, v) / area, wc = det(u, r) / area, wa = 1 - wb - wc;
+                if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9)
+                    continue;
+                double z = a.z * wa + b.z * wb + c.z * wc;
+                const int index = y * w + x;
+                if (z <= depth[index])
+                    continue;
+                depth[index] = z;
+                owners_[index] = triangle.id;
+                const double k = std::clamp(wa * a.light + wb * b.light + wc * c.light, 0., 1.);
+                row[x] = qRgb(int(148 * k), int(194 * k), int(225 * k));
+            }
+        }
+    }
+    size_ = image.size();
+}
+} // namespace pythonoda::oda::occt

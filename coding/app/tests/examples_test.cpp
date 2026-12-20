@@ -1,5 +1,6 @@
 #include "workspace/workspace.h"
 #include <QApplication>
+#include <QAction>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -12,7 +13,7 @@
 
 namespace pythonoda
 {
-// 测试直接运行交付的 .py 和 plugin.json。每个用例都有独立的空白 DWG 和插件注册表。
+// 测试直接运行交付的 .py 和 plugin.json。每个用例都有独立的空白图纸和插件注册表。
 class PythonExamples : public ::testing::Test
 {
 protected:
@@ -81,6 +82,21 @@ protected:
         session.saveCopy(path);
         auto reopened = oda::Drawing::open(*runtime, path);
         EXPECT_EQ(firstDifference(session.model(), reopened->snapshot()), "");
+#ifdef AGENT_OCCT
+        if (name == "mounting_plate_3d")
+        {
+            const auto step = output.filePath(name + ".step").toStdWString();
+            session.saveCopy(step);
+            auto exchange = oda::Drawing::open(*runtime, step);
+            auto data = exchange->snapshot();
+            ASSERT_EQ(data.entities.size(), 1u);
+            const auto &plate = std::get<SolidInfo>(data.entities.begin()->second.geometry);
+            ASSERT_TRUE(plate.volume);
+            EXPECT_NEAR(*plate.volume, 96000 - 640 * pi, 1e-4);
+            if (verify)
+                verify(*exchange);
+        }
+#endif
         if (verify)
             verify(*reopened);
         output.setAutoRemove(false);
@@ -105,6 +121,14 @@ assert plate.type == "3DSOLID" and not plate.planar
 assert abs(plate.bounds3d[1][2] - 10) < 1e-6
 assert plate.volume is None or abs(plate.volume - (96000 - 640 * __import__("math").pi)) < 1e-4
 )PY");
+#ifdef AGENT_OCCT
+    const auto revision = s.revision();
+    page->execute("SHADE");
+    ASSERT_TRUE(page->ready());
+    ASSERT_TRUE(page->grab().save("occt-shaded.png"));
+    ASSERT_TRUE(window.findChild<QAction *>("action.step")->isEnabled());
+    EXPECT_EQ(revision, s.revision());
+#endif
     checkDrawing("mounting_plate_3d",
                  [](oda::Drawing &reopened)
                  {

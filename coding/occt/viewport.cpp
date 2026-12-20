@@ -1,4 +1,5 @@
 #include "model.h"
+#include "shading.h"
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepLib.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
@@ -194,7 +195,8 @@ struct Viewport::Impl
     double scale = 2;
     ViewAngles angles{};
     Point3d target{50, 35, 0};
-    bool hidden = false;
+    bool hidden = false, shaded = false;
+    occt::SurfaceRenderer surface;
     Paths paths;
     std::weak_ptr<const occt::Model> cached;
 
@@ -223,6 +225,7 @@ struct Viewport::Impl
         drawing->check();
         if (cached.lock() == drawing->model && !drawing->grouping)
             return;
+        surface.invalidate();
         cached.reset();
         paths.clear();
         const auto &model = *drawing->model;
@@ -231,7 +234,7 @@ struct Viewport::Impl
         for (const auto &[id, e] : model.data.entities)
             if (model.data.visible(id) && !model.shapes.count(id))
                 paths[id] = tr.map(draft(e, model));
-        occt::invoke([&] { projectBodies(paths, model, angles, hidden); });
+        occt::invoke([&] { projectBodies(paths, model, angles, hidden || shaded); });
         if (!drawing->grouping)
             cached = drawing->model;
     }
@@ -249,6 +252,7 @@ void Viewport::resize(int w, int h)
     impl_->drawing->check();
     if (w < 1 || h < 1 || qint64(w) * h > 64000000)
         throw std::invalid_argument("视口尺寸无效");
+    impl_->surface.invalidate();
     impl_->width = w;
     impl_->height = h;
 }
@@ -261,10 +265,18 @@ void Viewport::orient(ViewAngles angles, bool hidden)
     impl_->cached.reset();
 }
 
+void Viewport::setShaded(bool enabled)
+{
+    impl_->drawing->check();
+    impl_->shaded = enabled;
+    impl_->cached.reset();
+}
+
 void Viewport::fit()
 {
     auto &v = *impl_;
     v.refresh();
+    v.surface.invalidate();
     QRectF box;
     for (const auto &[id, path] : v.paths)
         if (!path.isEmpty())
@@ -289,6 +301,7 @@ void Viewport::fit()
 void Viewport::pan(QPointF delta)
 {
     impl_->drawing->check();
+    impl_->surface.invalidate();
     impl_->shift(-delta / impl_->scale);
 }
 
@@ -298,6 +311,7 @@ void Viewport::zoomAt(QPointF anchor, double factor)
     v.drawing->check();
     if (!std::isfinite(factor) || factor <= 0)
         throw std::invalid_argument("视口缩放比例无效");
+    v.surface.invalidate();
     auto at = v.screen().inverted().map(anchor);
     v.scale = std::clamp(v.scale * factor, 1e-12, 1e12);
     v.shift(at - v.screen().inverted().map(anchor));
@@ -328,6 +342,8 @@ QImage Viewport::render()
     if (image.isNull())
         throw std::runtime_error("无法分配视口图像");
     image.fill(QColor(24, 33, 45));
+    if (v.shaded && !v.drawing->model->shapes.empty())
+        occt::invoke([&] { v.surface.draw(image, v.drawing->model, v.angles, v.screen()); });
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setTransform(v.screen());
@@ -349,10 +365,16 @@ std::vector<Handle> Viewport::select(QPoint from, QPoint to, bool crossing) cons
     v.refresh();
     const auto rect = v.screen().inverted().mapRect(QRectF(QRect(from, to).normalized()));
     std::vector<Handle> result;
+    const auto hits = crossing && v.shaded ? v.surface.hits(QRect(from, to).normalized()) : std::set<Handle>{};
     QPainterPathStroker stroker;
     stroker.setWidth(1. / v.scale);
     for (const auto &[id, path] : v.paths)
     {
+        if (hits.count(id))
+        {
+            result.push_back(id);
+            continue;
+        }
         if (path.isEmpty())
             continue;
         auto bounds = path.boundingRect().adjusted(-.01 / v.scale, -.01 / v.scale, .01 / v.scale, .01 / v.scale);

@@ -20,6 +20,11 @@ Canvas::Canvas(std::unique_ptr<oda::Drawing> drawing, QString name, bool recover
         if (std::holds_alternative<SolidInfo>(item.geometry) && session.model().visible(id))
         {
             angles_ = ViewAngles::isometric();
+#ifdef AGENT_OCCT
+            // 旋转和点选默认使用带深度的实体表面。二维工具仍会切换到俯视线框。
+            hidden_ = shaded_ = true;
+            view.setShaded(true);
+#endif
             break;
         }
     setMinimumSize(250, 180);
@@ -509,7 +514,7 @@ void Canvas::locateAssistantPreview()
         }
         if (!std::isfinite(radius) || radius <= 0)
             throw std::runtime_error("当前视图无法定位预览，请检查坐标和尺寸");
-        // ODA 视口使用物理像素。仅应用户要求移动视图，取消任务不需要恢复数据库。
+        // 内核视口使用物理像素。仅应用户要求移动视图，取消任务不需要恢复数据库。
         const auto ratio = devicePixelRatioF();
         const QPointF anchor = QPointF(width(), height()) * (ratio / 2);
         view.pan(anchor - center);
@@ -524,6 +529,11 @@ void Canvas::locateAssistantPreview()
 
 void Canvas::setView(ViewAngles angles, bool fit, bool hidden)
 {
+#ifdef AGENT_OCCT
+    if (!hidden)
+        shaded_ = false;
+    view.setShaded(shaded_);
+#endif
     view.orient(angles, hidden);
     angles_ = angles;
     hidden_ = hidden;
@@ -580,9 +590,19 @@ void Canvas::execute(const QString &command)
         setView(*angles, true, hidden_);
         return;
     }
+#ifdef AGENT_OCCT
+    if (token == "SHADE")
+    {
+        cancelPreview();
+        shaded_ = true;
+        setView(angles_, false, true);
+        return;
+    }
+#endif
     if (token == "HIDE" || token == "WIREFRAME")
     {
         cancelPreview();
+        shaded_ = false;
         setView(angles_, false, token == "HIDE");
         return;
     }
@@ -728,7 +748,7 @@ void Canvas::paintEvent(QPaintEvent *)
             p.drawPolyline(path);
         }
     };
-    // 正式几何只来自 ODA。Qt 叠加临时框选和绘制预览，不产生撤销记录。
+    // 正式几何来自文档内核。Qt 叠加临时框选和绘制预览，不产生撤销记录。
     try
     {
         if (!topView())
@@ -943,7 +963,7 @@ void Canvas::paintEvent(QPaintEvent *)
         report(e);
     }
     if (showViewCube())
-        ui::ViewCube(size(), angles_).paint(p, cursor_, hidden_);
+        ui::ViewCube(size(), angles_).paint(p, cursor_, hidden_, shaded_);
     if (box_)
     {
         const auto crossing = cursor_.x() < box_->x();

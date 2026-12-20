@@ -112,6 +112,34 @@ TEST(OcctProject, CircleCenterIsAValidOffsetSide)
     EXPECT_EQ(doc->snapshot().entities.size(), 1u);
 }
 
+TEST(OcctProject, ShadedSelectionLooksThroughHolesAndRespectsDepth)
+{
+    Runtime runtime;
+    auto doc = Drawing::create(runtime);
+    auto ids = doc->apply(
+        {AddSolid{Box{{}, 100, 100, 10}, L"0"}, AddSolid{Cylinder{{50, 50, -1}, 15, 12}, L"0"}, AddSolid{Box{{0, 0, -10}, 100, 100, 5}, L"0"}});
+    doc->apply({CombineSolids{ids[0], ids[1], BooleanKind::Subtract}});
+    const auto before = doc->snapshot();
+    Viewport view(*doc);
+    view.resize(720, 480);
+    view.setShaded(true);
+    view.fit();
+    ASSERT_FALSE(view.render().isNull());
+    auto pick = [&](Point3d point)
+    {
+        auto p = view.project(point).toPoint();
+        return view.select(p - QPoint(2, 2), p + QPoint(2, 2), true);
+    };
+    EXPECT_EQ(pick({20, 20}), std::vector<Handle>{ids[0]});
+    EXPECT_EQ(pick({50, 50}), std::vector<Handle>{ids[2]});
+    EXPECT_EQ(firstDifference(before, doc->snapshot()), "");
+    doc->apply({EraseEntity{ids[2]}});
+    ASSERT_FALSE(view.render().isNull());
+    EXPECT_TRUE(pick({50, 50}).empty());
+    EXPECT_TRUE(doc->undo());
+    EXPECT_EQ(firstDifference(before, doc->snapshot()), "");
+}
+
 TEST(OcctProject, TouchingIsNotInterferenceAndRolledBackIdsAreNotReused)
 {
     Runtime runtime;

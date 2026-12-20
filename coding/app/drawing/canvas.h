@@ -157,7 +157,7 @@ private:
     bool visibleSolid_ = false;
     ViewAngles angles_;
     bool orbiting_ = false;
-    bool hidden_ = false;
+    bool hidden_ = false, shaded_ = false;
     bool initial_ = true;
 };
 } // namespace pythonoda

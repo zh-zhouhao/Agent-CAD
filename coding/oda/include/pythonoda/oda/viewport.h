@@ -16,6 +16,9 @@ public:
     void resize(int width, int height);
     void fit();
     void orient(ViewAngles angles, bool hiddenLinesRemoved = false);
+#ifdef AGENT_OCCT
+    void setShaded(bool enabled);
+#endif
     void zoomAt(QPointF anchor, double factor);
     void pan(QPointF delta);
     [[nodiscard]] QImage render();
