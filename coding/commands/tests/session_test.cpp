@@ -190,4 +190,40 @@ TEST(CommandSession, HiddenAndLockedLayersRespectPickingEditingAndHistory)
     s.execute("LINE 0,0 10,0");
     EXPECT_EQ(s.model().entities.size(), 2u);
 }
+
+TEST(CommandSession, EditsPropertiesInPlaceWithAtomicRadiusUpdates)
+{
+    oda::Runtime runtime;
+    Session s(oda::Drawing::create(runtime));
+    s.execute("LINE 0,0 10,0");
+    const auto line = s.model().entities.begin()->first;
+    s.select({line}, false, false);
+    s.execute("STARTPOINT 2,3");
+    s.execute("ENDPOINT 16,0");
+    EXPECT_DOUBLE_EQ(std::get<Line>(s.model().entities.at(line).geometry).start.y, 3);
+    EXPECT_THROW(s.execute("STARTPOINT 16,0"), std::invalid_argument);
+    s.execute("CIRCLE 1,1 5");
+    const auto a = s.model().entities.rbegin()->first;
+    s.select({a}, false, false);
+    s.execute("CENTER 10,12");
+    s.execute("LAYER Locked");
+    s.execute("CIRCLE 0,0 8");
+    const auto b = s.model().entities.rbegin()->first;
+    s.execute("LAYLOCK Locked");
+    s.select({a, b}, false, false);
+    const auto before = s.model();
+    EXPECT_THROW(s.execute("RADIUS 9"), std::invalid_argument);
+    EXPECT_EQ(firstDifference(before, s.model()), "");
+    s.execute("LAYUNLOCK Locked");
+    s.execute("RADIUS 9");
+    s.execute("RADIUS 9");
+    EXPECT_DOUBLE_EQ(std::get<Circle>(s.model().entities.at(a).geometry).center.y, 12);
+    EXPECT_DOUBLE_EQ(std::get<Circle>(s.model().entities.at(b).geometry).radius, 9);
+    s.execute("UNDO");
+    EXPECT_DOUBLE_EQ(std::get<Circle>(s.model().entities.at(a).geometry).radius, 5);
+    EXPECT_DOUBLE_EQ(std::get<Circle>(s.model().entities.at(b).geometry).radius, 8);
+    EXPECT_THROW(s.execute("RADIUS -2"), std::invalid_argument);
+    s.execute("REDO");
+    EXPECT_DOUBLE_EQ(std::get<Circle>(s.model().entities.at(a).geometry).radius, 9);
+}
 } // namespace pythonoda

@@ -6,6 +6,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QTabWidget>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <cstdio>
@@ -52,6 +53,17 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     EXPECT_EQ(item.layer, L"安装孔");
     const auto capture = window.grab();
     ASSERT_TRUE(capture.save("workspace.png"));
+    auto *properties = window.findChild<QTableWidget *>("properties");
+    ASSERT_NE(properties, nullptr);
+    for (int i = 0; i < properties->rowCount(); ++i)
+        if (properties->item(i, 0)->text() == "半径")
+            properties->cellDoubleClicked(i, 1);
+    EXPECT_EQ(input->text(), "RADIUS 5");
+    EXPECT_EQ(input->selectedText(), "5");
+    QTest::keyClicks(input, "7");
+    QTest::keyClick(input, Qt::Key_Return);
+    EXPECT_DOUBLE_EQ(std::get<Circle>(page->session.model().entities.at(*page->session.selection().begin()).geometry).radius, 7);
+    enter("UNDO");
     QTemporaryDir output(QDir::currentPath() + "/roundtrip-XXXXXX");
     ASSERT_TRUE(output.isValid());
     const auto file = output.filePath("四孔板.dwg");

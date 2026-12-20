@@ -44,6 +44,21 @@ struct ChangeLayer
     std::wstring layer;
 };
 
+struct SetGeometry
+{
+    Handle handle;
+    std::variant<Line, Circle> geometry;
+};
+
+enum class GeometryField
+{
+    Start,
+    End,
+    Center,
+    Radius
+};
+using FieldValue = std::variant<Point3d, double>;
+
 struct MoveEntity
 {
     Handle handle;
@@ -55,7 +70,7 @@ struct EraseEntity
     Handle handle;
 };
 
-using Edit = std::variant<CreateLayer, AddLine, AddCircle, ChangeLayer, MoveEntity, EraseEntity, SetLayerFlag>;
+using Edit = std::variant<CreateLayer, AddLine, AddCircle, ChangeLayer, MoveEntity, EraseEntity, SetLayerFlag, SetGeometry>;
 
 class Drawing final
 {

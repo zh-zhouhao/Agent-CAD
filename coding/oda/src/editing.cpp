@@ -92,6 +92,15 @@ void checkPlanarEntity(OdDbEntity *entity, Vector3d delta = {})
     }
 }
 
+void checkGeometry(OdDbEntity *entity, const SetGeometry &edit)
+{
+    // 必须先检查原有几何，防止把有高程、厚度或倾斜法向的对象悄悄降维。
+    checkPlanarEntity(entity);
+    if ((entity->isA() == OdDbLine::desc()) != std::holds_alternative<Line>(edit.geometry))
+        throw std::invalid_argument("不允许改变图元类型");
+    std::visit([](const auto &shape) { validatePlanar(shape); }, edit.geometry);
+}
+
 // startUndoRecord 会立即清空已有的重做栈。先检查整批输入，并允许后续操作引用本批次新建的图层。
 void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
 {
@@ -127,6 +136,8 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                         if (erased.contains(op.handle))
                             throw std::invalid_argument("Entity already erased in batch");
                         auto entity = editable(db, op.handle, OdDb::kForRead);
+                        if constexpr (std::is_same_v<T, SetGeometry>)
+                            checkGeometry(entity, op);
                         if constexpr (std::is_same_v<T, MoveEntity>)
                             checkPlanarEntity(entity, op.delta);
                         if constexpr (std::is_same_v<T, EraseEntity>)
@@ -202,6 +213,28 @@ Handle perform(OdDbDatabase *db, const ChangeLayer &edit)
     auto entity = editable(db, edit.handle, OdDb::kForWrite);
     // 改层只写属性，不通过投影重建几何，原始 Z 值、法向及厚度都应保留。
     assignLayer(entity, targetLayer(db, edit.layer));
+    return edit.handle;
+}
+
+Handle perform(OdDbDatabase *db, const SetGeometry &edit)
+{
+    auto entity = editable(db, edit.handle, OdDb::kForWrite);
+    checkGeometry(entity, edit);
+    const auto point = [](Point3d p) { return OdGePoint3d(p.x, p.y, p.z); };
+    // 原位写入，只改指定几何，保留句柄、图层和附加信息。
+    if (auto *shape = std::get_if<Line>(&edit.geometry))
+    {
+        auto line = OdDbLine::cast(entity);
+        line->setStartPoint(point(shape->start));
+        line->setEndPoint(point(shape->end));
+    }
+    else
+    {
+        auto circle = OdDbCircle::cast(entity);
+        const auto &value = std::get<Circle>(edit.geometry);
+        circle->setCenter(point(value.center));
+        circle->setRadius(value.radius);
+    }
     return edit.handle;
 }
 

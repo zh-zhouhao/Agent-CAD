@@ -44,6 +44,7 @@ public:
         return history_[cursor_] != saved_;
     }
 
+    std::size_t setGeometry(const std::vector<Handle> &ids, oda::GeometryField field, const oda::FieldValue &value);
     void chooseLayer(const std::wstring &name);
     void select(const std::vector<Handle> &handles, bool extend, bool remove);
     void execute(const QString &command);

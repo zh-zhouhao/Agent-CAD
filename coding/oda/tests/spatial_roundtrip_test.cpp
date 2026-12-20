@@ -78,6 +78,7 @@ TEST_P(SpatialRoundTrip, PreservesVersionNormalElevationAndSlopedLine)
             EXPECT_NEAR(circle->normal.y, 0.6, 1e-9);
             EXPECT_NEAR(circle->normal.z, 0.8, 1e-9);
             EXPECT_NEAR(entity.thickness, 2.5, 1e-9);
+            EXPECT_THROW(doc->apply({SetGeometry{id, Circle{{0, 0}, 4}}}), std::invalid_argument);
             foundCircle = true;
         }
         if (id != target && std::holds_alternative<Line>(entity.geometry))
@@ -85,6 +86,7 @@ TEST_P(SpatialRoundTrip, PreservesVersionNormalElevationAndSlopedLine)
             const auto &line = std::get<Line>(entity.geometry);
             EXPECT_NEAR(line.start.z, -8, 1e-9);
             EXPECT_NEAR(line.end.z, 17, 1e-9);
+            EXPECT_THROW(doc->apply({SetGeometry{id, Line{{0, 0}, {1, 1}}}}), std::invalid_argument);
             foundSlope = true;
         }
     }

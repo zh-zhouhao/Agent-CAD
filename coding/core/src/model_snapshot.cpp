@@ -34,6 +34,18 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
 }
 } // namespace
 
+bool EntityInfo::planar() const
+{
+    if (thickness != 0)
+        return false;
+    auto upright = [](Vector3d n) { return n.x == 0 && n.y == 0 && n.z == 1; };
+    if (auto *line = std::get_if<Line>(&geometry))
+        return line->start.z == 0 && line->end.z == 0 && upright(line->normal);
+    if (auto *circle = std::get_if<Circle>(&geometry))
+        return circle->center.z == 0 && upright(circle->normal);
+    return false;
+}
+
 bool ModelSnapshot::visible(Handle handle) const
 {
     const auto found = entities.find(handle);

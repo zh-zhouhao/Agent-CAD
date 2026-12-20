@@ -129,6 +129,52 @@ void Session::saveCopy(const std::filesystem::path &path) const
     drawing_->saveCopy(path);
 }
 
+std::size_t Session::setGeometry(const std::vector<Handle> &ids, oda::GeometryField field, const oda::FieldValue &value)
+{
+    using Field = oda::GeometryField;
+    std::vector<oda::Edit> batch;
+    auto replacePoint = [&](Point3d &old)
+    {
+        const auto p = std::get<Point3d>(value);
+        const bool changed = p.x != old.x || p.y != old.y || p.z != old.z;
+        old = p;
+        return changed;
+    };
+    // 整组选集先解析再提交。跳过完全相同的值，不消耗撤销步，也不丢掉可重做的分支。
+    for (const auto id : std::set<Handle>(ids.begin(), ids.end()))
+    {
+        const auto &geometry = model_.entities.at(id).geometry;
+        if (field == Field::Start || field == Field::End)
+        {
+            if (!std::holds_alternative<Line>(geometry))
+                throw std::invalid_argument("起点、终点只能修改直线");
+            auto line = std::get<Line>(geometry);
+            if (replacePoint(field == Field::Start ? line.start : line.end))
+                batch.push_back(oda::SetGeometry{id, line});
+        }
+        else
+        {
+            if (!std::holds_alternative<Circle>(geometry))
+                throw std::invalid_argument("圆心、半径只能修改圆");
+            auto circle = std::get<Circle>(geometry);
+            if (field == Field::Center)
+            {
+                if (!replacePoint(circle.center))
+                    continue;
+            }
+            else
+            {
+                const auto r = std::get<double>(value);
+                if (circle.radius == r)
+                    continue;
+                circle.radius = r;
+            }
+            batch.push_back(oda::SetGeometry{id, circle});
+        }
+    }
+    return apply(batch).size();
+}
+
 void Session::execute(const QString &command)
 {
     const auto input = command.trimmed();
@@ -180,6 +226,17 @@ void Session::execute(const QString &command)
                 batch.push_back(oda::EraseEntity{id});
         }
         apply(batch);
+    }
+    else if ((op == "STARTPOINT" || op == "ENDPOINT" || op == "CENTER" || op == "RADIUS") && parts.size() == 2)
+    {
+        if (selection_.empty() || (op != "RADIUS" && selection_.size() != 1))
+            throw std::invalid_argument("请选中一个图元。批量修改半径时可同时选择多个圆");
+        using Field = oda::GeometryField;
+        const std::vector<Handle> ids(selection_.begin(), selection_.end());
+        if (op == "RADIUS")
+            setGeometry(ids, Field::Radius, input::number(parts[1]));
+        else
+            setGeometry(ids, op == "STARTPOINT" ? Field::Start : op == "ENDPOINT" ? Field::End : Field::Center, input::point(parts[1]));
     }
     else if (op == "CHPROP" && parts.size() >= 2)
     {

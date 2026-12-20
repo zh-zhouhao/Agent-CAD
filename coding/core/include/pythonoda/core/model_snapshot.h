@@ -25,6 +25,7 @@ struct EntityInfo
     std::variant<std::monostate, Line, Circle> geometry;
     double thickness = 0;
     bool visible = true;
+    bool planar() const;
 };
 
 // 用于诊断、属性展示和副本校验。数据库始终由 SDK 持有，禁止用这个有限快照重建整图。

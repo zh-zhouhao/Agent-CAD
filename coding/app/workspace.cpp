@@ -26,6 +26,7 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
+#include <cmath>
 
 namespace pythonoda
 {
@@ -321,7 +322,20 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
     properties_->horizontalHeader()->setStretchLastSection(true);
     properties_->setShowGrid(false);
     properties_->setAlternatingRowColors(true);
+    properties_->setObjectName("properties");
+    connect(properties_, &QTableWidget::cellDoubleClicked, this,
+            [this](int row, int)
+            {
+                const auto text = properties_->item(row, 1)->data(Qt::UserRole).toString();
+                if (text.isEmpty())
+                    return;
+                input_->setText(text);
+                input_->setFocus();
+                const auto start = text.indexOf(' ') + 1;
+                input_->setSelection(start, text.size() - start);
+            });
     right->addWidget(properties_, 3);
+    right->addWidget(new QLabel("双击绿色属性，在命令栏修改并回车"));
     split->addWidget(side);
     split->setStretchFactor(0, 1);
     split->setChildrenCollapsible(false);
@@ -426,12 +440,19 @@ void Workspace::sync()
                           .arg(model.layers.size())
                           .arg(displayName(session.layer())));
     selection_->setText(QString("<b>属性</b>    已选择 %1 个对象").arg(session.selection().size()));
-    auto entry = [&](const QString &label, const QString &value)
+    auto entry = [&](const QString &label, const QString &value, const QString &edit = {})
     {
         const int row = properties_->rowCount();
         properties_->insertRow(row);
         properties_->setItem(row, 0, new QTableWidgetItem(label));
-        properties_->setItem(row, 1, new QTableWidgetItem(value));
+        auto *cell = new QTableWidgetItem(value);
+        properties_->setItem(row, 1, cell);
+        if (!edit.isEmpty())
+        {
+            cell->setData(Qt::UserRole, edit);
+            cell->setForeground(QColor("#00786b"));
+            cell->setToolTip("双击编辑，按 Esc 取消");
+        }
     };
     if (session.selection().size() != 1)
     {
@@ -442,18 +463,23 @@ void Workspace::sync()
     }
     const auto id = *session.selection().begin();
     const auto &item = model.entities.at(id);
+    const bool writable = item.planar() && !model.layers.at(item.layer).locked;
+    auto editPoint = [&](const QString &op, Point3d p)
+    { return writable ? op + " " + QString::number(p.x, 'g', 17) + "," + QString::number(p.y, 'g', 17) : QString(); };
     entry("类型", displayName(item.type));
     entry("句柄", QString::number(id, 16).toUpper());
     entry("图层", displayName(item.layer));
     if (const auto *line = std::get_if<Line>(&item.geometry))
     {
-        entry("起点", formatPoint(line->start));
-        entry("终点", formatPoint(line->end));
+        entry("起点", formatPoint(line->start), editPoint("STARTPOINT", line->start));
+        entry("终点", formatPoint(line->end), editPoint("ENDPOINT", line->end));
+        entry("长度", QString::number(std::hypot(line->end.x - line->start.x, line->end.y - line->start.y, line->end.z - line->start.z), 'g', 10));
     }
     if (const auto *circle = std::get_if<Circle>(&item.geometry))
     {
-        entry("圆心", formatPoint(circle->center));
-        entry("半径", QString::number(circle->radius, 'g', 10));
+        entry("圆心", formatPoint(circle->center), editPoint("CENTER", circle->center));
+        entry("半径", QString::number(circle->radius, 'g', 10), writable ? "RADIUS " + QString::number(circle->radius, 'g', 17) : QString());
+        entry("直径", QString::number(circle->radius * 2, 'g', 10));
         const auto n = circle->normal;
         entry("法向", formatPoint({n.x, n.y, n.z}));
     }
