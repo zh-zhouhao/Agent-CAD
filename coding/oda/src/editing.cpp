@@ -268,6 +268,12 @@ void validateBatch(OdDbDatabase *db, const std::vector<Edit> &changes)
                             checkGeometry(entity, op);
                         if constexpr (std::is_same_v<T, MoveEntity> || std::is_same_v<T, CopyEntity>)
                             checkTransform(entity, op.delta);
+                        if constexpr (std::is_same_v<T, RotateSolid>)
+                        {
+                            if (!isSolid(entity))
+                                throw std::invalid_argument("空间旋转仅支持三维实体");
+                            rotationAxis(op.first, op.second, op.degrees);
+                        }
                         if constexpr (std::is_same_v<T, MirrorEntity>)
                         {
                             checkPlanarEntity(entity);

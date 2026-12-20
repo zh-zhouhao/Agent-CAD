@@ -71,6 +71,13 @@ enum class BooleanKind
     Intersect
 };
 
+struct RotateSolid
+{
+    Handle handle;
+    Point3d first, second;
+    double degrees;
+};
+
 struct CombineSolids
 {
     Handle target, tool;
@@ -190,7 +197,7 @@ struct DeleteBlock
 
 using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, OffsetEntity,
                           TrimEntity, EraseEntity, SetLayerFlag, SetGeometry, AddText, SetText, AddDimension, DefineBlock, InsertBlock, RenameBlock,
-                          DeleteBlock, MirrorEntity, AddSolid, ExtrudeProfile, CombineSolids>;
+                          DeleteBlock, MirrorEntity, AddSolid, ExtrudeProfile, CombineSolids, RotateSolid>;
 
 class Drawing final
 {

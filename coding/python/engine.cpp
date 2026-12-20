@@ -185,6 +185,8 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
               const auto kind = name == "UNION" ? Kind::Unite : name == "INTERSECT" ? Kind::Intersect : Kind::Subtract;
               return context().edit({oda::CombineSolids{target, tool, kind}}).at(0);
           });
+    m.def("rotate3d", [](Handle id, const XYZ &a, const XYZ &b, double angle)
+          { return context().edit({oda::RotateSolid{id, point(a), point(b), angle}}).at(0); });
     m.def("view", [](const std::string &name) { context().view(name); });
     m.def("arc", [](const XYZ &a, const XYZ &b, const XYZ &c, const std::wstring &layer)
           { return context().edit({oda::AddArc{threePointArc(point(a), point(b), point(c)), layer}}).at(0); });

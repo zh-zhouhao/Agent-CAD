@@ -85,7 +85,7 @@ void Session::captureBatch(const std::vector<oda::Edit> &batch, const std::vecto
                     entry.sourceType = model_.entities.at(op.profile).scriptType();
                 else if constexpr (std::is_same_v<T, oda::ChangeLayer> || std::is_same_v<T, oda::MoveEntity> || std::is_same_v<T, oda::CopyEntity> ||
                                    std::is_same_v<T, oda::MirrorEntity> || std::is_same_v<T, oda::SetText> || std::is_same_v<T, oda::RotateEntity> ||
-                                   std::is_same_v<T, oda::EraseEntity> || std::is_same_v<T, oda::SetGeometry>)
+                                   std::is_same_v<T, oda::RotateSolid> || std::is_same_v<T, oda::EraseEntity> || std::is_same_v<T, oda::SetGeometry>)
                 {
                     const auto found = model_.entities.find(op.handle);
                     if (found == model_.entities.end())

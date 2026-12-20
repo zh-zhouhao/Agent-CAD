@@ -64,6 +64,15 @@ std::optional<oda::Edit> modeling(const QStringList &parts, const std::set<Handl
         return create(Cylinder{spatialPoint(parts[1]), number(parts[2]), number(parts[3])});
     if (op == "SPHERE" && parts.size() == 3)
         return create(Sphere{spatialPoint(parts[1]), number(parts[2])});
+    if (op == "ROTATE3D")
+    {
+        if (selection.size() != 1 || parts.size() != 4)
+            throw std::invalid_argument("先选一个三维实体，再输入 ROTATE3D 轴起点 轴终点 角度");
+        const auto a = spatialPoint(parts[1]), b = spatialPoint(parts[2]);
+        const auto degrees = number(parts[3]);
+        rotationAxis(a, b, degrees);
+        return oda::RotateSolid{*selection.begin(), a, b, degrees};
+    }
     if (op == "EXTRUDE")
     {
         if (selection.size() != 1 || parts.size() != 2)

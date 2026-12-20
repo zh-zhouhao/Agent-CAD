@@ -395,6 +395,9 @@ class _Operations:
         if name in ("VISO", "VTOP", "VFRONT", "VRIGHT", "VLEFT", "VBACK", "VBOTTOM") and not params:
             _native.view(name)
             return _result([])
+        if name == "ROTATE3D" and set(params) == {"target", "first", "second", "angle"}:
+            return _result([_native.rotate3d(params["target"].id, _point(params["first"]),
+                                             _point(params["second"]), _number(params["angle"]))])
         if name in ("UNION", "SUBTRACT", "INTERSECT"):
             if set(params) != {"target", "tool"}:
                 raise ValueError("实体布尔运算需要明确指定 target 和 tool")

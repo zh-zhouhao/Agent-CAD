@@ -15,6 +15,13 @@ TEST(SpatialCommand, CoordinatesAndSelection)
     EXPECT_THROW(input::modeling({"SUBTRACT", "A", "a"}, {}, L"0"), std::invalid_argument);
     EXPECT_THROW(input::modeling({"SUBTRACT", "1", "-1"}, {}, L"0"), std::invalid_argument);
     EXPECT_FALSE(input::modeling({"LINE", "0,0", "1,1"}, {}, L"0"));
+    auto turn = input::modeling({"ROTATE3D", "2,0,1", "3,0,1", "90"}, {99}, L"0");
+    ASSERT_TRUE(turn.has_value());
+    auto bytes = ipc::pack(*turn);
+    auto command = std::get<RotateSolid>(ipc::Reader(bytes).get<Edit>());
+    EXPECT_EQ(command.handle, 99u);
+    EXPECT_EQ(command.second.z, 1);
+    EXPECT_EQ(command.degrees, 90);
     EXPECT_EQ(input::viewPreset("VRIGHT")->eyeDirection().x, 1);
     EXPECT_EQ(input::viewPreset("VFRONT")->eyeDirection().y, -1);
 }

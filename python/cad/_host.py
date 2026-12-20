@@ -13,7 +13,7 @@ from . import _assistant, _console, _recording
 _plugins = {}
 _commands = {}
 _pending = None
-_reserved = {"BOX", "CYLINDER", "SPHERE", "EXTRUDE", "UNION", "SUBTRACT", "INTERSECT",
+_reserved = {"ROTATE3D", "BOX", "CYLINDER", "SPHERE", "EXTRUDE", "UNION", "SUBTRACT", "INTERSECT",
              "VISO", "VTOP", "VFRONT", "VRIGHT", "VLEFT", "VBACK", "VBOTTOM", "HIDE", "WIREFRAME",
              "TEXT", "TEXTEDIT", "DIMLINEAR", "DIMVERTICAL", "DIMALIGNED", "DIMRADIUS", "DIMDIAMETER",
              "BLOCK", "BLOCKS", "INSERT", "RENAMEBLOCK", "DELETEBLOCK", "MIRROR", "ARRAY", "ARRAYRECT",

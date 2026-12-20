@@ -184,6 +184,7 @@ void Workspace::buildActions()
     dialogAction(spatial, "cylinder", Glyph::Cylinder, "圆柱体…", "CYLINDER");
     dialogAction(spatial, "sphere", Glyph::Sphere, "球体…", "SPHERE");
     dialogAction(spatial, "extrude", Glyph::Extrude, "拉伸所选轮廓…", "EXTRUDE");
+    dialogAction(spatial, "rotate3d", Glyph::Rotate, "绕空间轴旋转…", "ROTATE3D");
     spatial->addSeparator();
     dialogAction(spatial, "unite", Glyph::Add, "并集…", "UNION");
     dialogAction(spatial, "subtract", Glyph::Trim, "差集 / 切孔…", "SUBTRACT");
@@ -409,6 +410,7 @@ void Workspace::syncActions()
         actions_->get(id)->setEnabled(selected);
     for (auto id : {"box", "cylinder", "sphere", "iso", "top", "front", "right", "left", "back", "bottom", "wireframe", "hideLines"})
         actions_->get(id)->setEnabled(page != nullptr);
+    actions_->get("rotate3d")->setEnabled(item && std::holds_alternative<SolidInfo>(item->geometry));
     const auto *profile = item ? std::get_if<Polyline>(&item->geometry) : nullptr;
     actions_->get("extrude")->setEnabled(item && item->planar() && (std::holds_alternative<Circle>(item->geometry) || (profile && profile->closed)));
     const bool pair = selected && page->session.selection().size() == 2 &&

@@ -147,6 +147,17 @@ Handle perform(OdDbDatabase *db, const ExtrudeProfile &op)
     return append(db, solid, op.layer);
 }
 
+Handle perform(OdDbDatabase *db, const RotateSolid &op)
+{
+    auto solid = body(db, op.handle, OdDb::kForWrite);
+    const auto axis = rotationAxis(op.first, op.second, op.degrees);
+    const auto angle = std::remainder(op.degrees, 360.0) * pi / 180;
+    const auto matrix = OdGeMatrix3d::rotation(angle, {axis.x, axis.y, axis.z}, {op.first.x, op.first.y, op.first.z});
+    requireResult(solid->transformBy(matrix));
+    requireBody(solid);
+    return op.handle;
+}
+
 Handle perform(OdDbDatabase *db, const CombineSolids &op)
 {
     auto target = body(db, op.target, OdDb::kForWrite);

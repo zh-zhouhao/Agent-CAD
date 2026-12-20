@@ -19,7 +19,7 @@ def _parameters(steps, values):
     if not points:
         points = [p for s in steps for p in s.get("points", ())]
     # 圆弧不能做非等比拉伸。旋转与非等比缩放也不能交换顺序。
-    stretch = not any(s["op"] in ("arc", "rotate", "polar", "mirror", "define_block", "insert") for s in steps)
+    stretch = not any(s["op"] in ("arc", "rotate", "rotate3d", "polar", "mirror", "define_block", "insert") for s in steps)
 
     def add(key, label, original, positive=False):
         value = _number(values.get(key, original), positive)
@@ -197,6 +197,11 @@ def _operations(steps, names, transform):
                 delta = f"(*{delta}, {_number(s['dz'])!r})"
             call = f'cad.ops.execute("{op.upper()}", entities=[{target}], delta={delta})'
             lines.append(f"{name} = {call}.entity" if op == "copy" else call)
+        elif op == "rotate3d":
+            first = f"(*{point(s['first'][:2])}, {_number(s['first'][2])!r})"
+            second = f"(*{point(s['second'][:2])}, {_number(s['second'][2])!r})"
+            lines.append(f'cad.ops.execute("ROTATE3D", target={target}, first={first}, '
+                         f'second={second}, angle={_number(s["angle"])!r})')
         elif op == "rotate":
             lines.append(f'cad.ops.execute("ROTATE", entities=[{target}], base={point(s["base"])}, angle={s["angle"]!r})')
         elif op == "change":

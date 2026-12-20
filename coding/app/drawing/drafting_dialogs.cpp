@@ -92,6 +92,30 @@ bool Canvas::draftingDialog(const QString &token)
         }
         return true;
     }
+    if (token == "ROTATE3D")
+    {
+        cancelPreview();
+        if (ids.size() != 1 || !std::holds_alternative<SolidInfo>(session.model().entities.at(*ids.begin()).geometry))
+            throw std::invalid_argument("请先选择一个三维实体");
+        Form form(this, "绕空间轴旋转", "旋转");
+        auto *first = new QLineEdit("0,0,0");
+        auto *second = new QLineEdit("1,0,0");
+        form.form->addRow("轴起点 XYZ", first);
+        form.form->addRow("轴终点 XYZ", second);
+        auto *angle = form.number("角度（°）", 90);
+        form.form->addRow(new QLabel("从起点指向终点，正角遵循右手定则。"));
+        if (form.exec())
+        {
+            // 先按坐标解析两个输入框，防止空格改变命令的参数位置。
+            auto xyz = [](QLineEdit *field)
+            {
+                auto p = input::spatialPoint(field->text());
+                return QString("%1,%2,%3").arg(p.x, 0, 'g', 17).arg(p.y, 0, 'g', 17).arg(p.z, 0, 'g', 17);
+            };
+            execute("ROTATE3D " + xyz(first) + " " + xyz(second) + " " + QString::number(angle->value(), 'g', 17));
+        }
+        return true;
+    }
     if (token == "EXTRUDE")
     {
         cancelPreview();

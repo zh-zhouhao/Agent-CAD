@@ -34,6 +34,8 @@ struct Bounds3d
 Bounds3d bounds(const Primitive &shape);
 void validateExtrusion(double height);
 void validateDisplacement(Vector3d delta);
+// 正角按从 first 指向 second 的轴使用右手定则。
+Vector3d rotationAxis(Point3d first, Point3d second, double degrees);
 
 // 相机朝向使用弧度。方位角为零时从 -Y 看向原点，俯视时保持 X 向右、Y 向上。
 struct ViewAngles

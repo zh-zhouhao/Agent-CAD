@@ -189,6 +189,14 @@ QJsonArray describe(const Recording &recording)
                             step["out"] = symbol(entry.result);
                         }
                     }
+                    else if constexpr (std::is_same_v<T, RotateSolid>)
+                    {
+                        ref(edit.handle);
+                        step["op"] = "rotate3d";
+                        step["first"] = QJsonArray{edit.first.x, edit.first.y, edit.first.z};
+                        step["second"] = QJsonArray{edit.second.x, edit.second.y, edit.second.z};
+                        step["angle"] = edit.degrees;
+                    }
                     else if constexpr (std::is_same_v<T, RotateEntity>)
                     {
                         ref(edit.handle);

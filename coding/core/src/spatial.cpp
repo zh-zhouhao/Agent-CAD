@@ -73,6 +73,17 @@ void validateDisplacement(Vector3d delta)
         throw std::invalid_argument("空间位移必须为有限值");
 }
 
+Vector3d rotationAxis(Point3d first, Point3d second, double degrees)
+{
+    const Vector3d d{second.x - first.x, second.y - first.y, second.z - first.z};
+    const auto length = std::hypot(d.x, d.y, d.z);
+    if (!std::isfinite(length) || length <= distanceTolerance)
+        throw std::invalid_argument("旋转轴需要两个不同的有限空间点");
+    if (!std::isfinite(degrees) || std::remainder(degrees, 360.0) == 0)
+        throw std::invalid_argument("请输入有效旋转角度，不能为整圈");
+    return {d.x / length, d.y / length, d.z / length};
+}
+
 ViewAngles ViewAngles::isometric()
 {
     return {pi / 4, std::asin(1 / std::sqrt(3.0))};

@@ -10,5 +10,6 @@ void validateProfile(OdDbDatabase *db, const ExtrudeProfile &op);
 void validateOperands(OdDbDatabase *db, const CombineSolids &op);
 Handle perform(OdDbDatabase *db, const AddSolid &op);
 Handle perform(OdDbDatabase *db, const ExtrudeProfile &op);
+Handle perform(OdDbDatabase *db, const RotateSolid &op);
 Handle perform(OdDbDatabase *db, const CombineSolids &op);
 } // namespace pythonoda::oda::detail

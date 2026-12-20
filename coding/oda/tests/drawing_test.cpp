@@ -49,6 +49,11 @@ TEST(OdaDrawing, SolidModelingRoundtripAndRollback)
     auto copy = doc->apply({CopyEntity{ids[1], {0, 0, 25}}}).front();
     ASSERT_TRUE(solid(copy).extents);
     EXPECT_NEAR(solid(copy).extents->minimum.z, 28, 1e-6);
+    doc->apply({RotateSolid{copy, {0, 2, 28}, {1, 2, 28}, 90}});
+    const auto rotated = solid(copy);
+    ASSERT_TRUE(rotated.extents);
+    EXPECT_NEAR(rotated.extents->maximum.z, 58, 1e-6);
+    EXPECT_NEAR(rotated.extents->minimum.y, -8, 1e-6);
     doc->saveCopy(file);
     EXPECT_EQ(firstDifference(doc->snapshot(), Drawing::open(runtime, file)->snapshot()), "");
 }

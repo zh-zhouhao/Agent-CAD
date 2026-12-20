@@ -31,6 +31,16 @@ TEST(Spatial, InvalidInputs)
     EXPECT_THROW(ViewAngles{}.orbit(inf, 0), std::invalid_argument);
 }
 
+TEST(Spatial, RightHandRotationAxis)
+{
+    const auto axis = rotationAxis({3, 4, 7}, {3, 1, 11}, -45);
+    EXPECT_DOUBLE_EQ(axis.y, -0.6);
+    EXPECT_DOUBLE_EQ(axis.z, 0.8);
+    EXPECT_THROW(rotationAxis({}, {}, 20), std::invalid_argument);
+    EXPECT_THROW(rotationAxis({}, {0, 0, 1}, 360), std::invalid_argument);
+    EXPECT_THROW(rotationAxis({}, {0, 0, 1}, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+}
+
 TEST(Spatial, CameraAtPolesAndIsometric)
 {
     const auto iso = ViewAngles::isometric();

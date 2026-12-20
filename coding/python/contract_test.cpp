@@ -113,5 +113,8 @@ scope["draw_recording"](insert_x=20, insert_y=30, length=80)
     EXPECT_EQ(std::get<oda::MoveEntity>(log[18]).delta.z, 20);
     EXPECT_FALSE(run(L"_recording.build(dict(steps=steps[1:]))").ok);
     EXPECT_EQ(log.size(), 19u);
+    ASSERT_TRUE(run(L"cad.ops.execute('ROTATE3D', target=b, first=(0,0,1), second=(0,2,1), angle=-45)").ok);
+    ASSERT_EQ(log.size(), 20u);
+    EXPECT_EQ(std::get<oda::RotateSolid>(log.back()).degrees, -45);
 }
 } // namespace pythonoda::scripts
