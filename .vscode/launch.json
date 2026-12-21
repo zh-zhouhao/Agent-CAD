@@ -2,11 +2,11 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Agent-ODA · 调试 CAD",
+      "name": "Agent-CAD · 调试 CAD",
       "type": "cppvsdbg",
       "request": "launch",
-      "preLaunchTask": "构建 Agent-ODA",
-      "program": "${workspaceFolder}/build/x64-windows-md-zh/out/vs2022-x64-cad-debug/bin/Debug/Agent-ODA.exe",
+      "preLaunchTask": "构建 Agent-CAD",
+      "program": "${workspaceFolder}/build/x64-windows-md-zh/out/vs2022-x64-cad-debug/bin/Debug/Agent-CAD.exe",
       "cwd": "${workspaceFolder}",
       "console": "internalConsole",
       "environment": [

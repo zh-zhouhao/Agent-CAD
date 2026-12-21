@@ -66,7 +66,7 @@ Publication publish(const QString &destination, const DrawingStep &write, const 
         checkLocalFile(target.absoluteFilePath());
 
     // 让 SDK 只接触同卷的独立工作目录。失败时随作用域回收本次写入及 SDK 产生的辅助文件。
-    QTemporaryDir staging(target.absoluteDir().filePath(QStringLiteral(".agent-oda-XXXXXX")));
+    QTemporaryDir staging(target.absoluteDir().filePath(QStringLiteral(".agent-cad-XXXXXX")));
     if (!staging.isValid())
         throw PublishError("无法创建暂存目录，请检查写入权限和磁盘空间。");
 

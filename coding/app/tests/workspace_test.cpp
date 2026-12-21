@@ -32,15 +32,23 @@ TEST(DesktopStartup, PreservesExistingWorkspaceAndRecoveryAcrossRename)
 {
     QTemporaryDir root;
     ASSERT_TRUE(root.isValid());
-    const QDir current(root.filePath("Agent-ODA"));
-    const QDir legacy(root.filePath(legacyProfileName));
+    EXPECT_EQ(QApplication::applicationName(), QStringLiteral("Agent-CAD"));
+    const QDir current(root.filePath(CAD_PRODUCT_NAME));
+    const QDir previous(root.filePath(legacyProfileNames[0]));
+    const QDir legacy(root.filePath(legacyProfileNames[1]));
     EXPECT_EQ(workspaceProfile(current.path()).path(), current.path());
     ASSERT_TRUE(legacy.mkpath("recovery/drawing"));
     EXPECT_EQ(workspaceProfile(current.path()).path(), legacy.path());
     ASSERT_TRUE(legacy.rmdir("recovery/drawing"));
     ASSERT_TRUE(QFile(legacy.filePath("workspace.ini")).open(QIODevice::WriteOnly));
     EXPECT_EQ(workspaceProfile(current.path()).path(), legacy.path());
+    // 新目录只有空壳时仍须找到恢复图。两个旧版本同时存在时按版本优先，不混用配置。
     ASSERT_TRUE(current.mkpath("."));
+    ASSERT_TRUE(previous.mkpath("recovery/drawing"));
+    EXPECT_EQ(workspaceProfile(current.path()).path(), previous.path());
+    ASSERT_TRUE(previous.rmdir("recovery/drawing"));
+    ASSERT_TRUE(QFile(previous.filePath("workspace.ini")).open(QIODevice::WriteOnly));
+    EXPECT_EQ(workspaceProfile(current.path()).path(), previous.path());
     ASSERT_TRUE(QFile(current.filePath("workspace.ini")).open(QIODevice::WriteOnly));
     EXPECT_EQ(workspaceProfile(current.path()).path(), current.path());
 }
@@ -58,7 +66,7 @@ TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
     ASSERT_TRUE(bar && combo && layers);
     auto *brand = window.findChild<QLabel *>("brand");
     ASSERT_TRUE(brand);
-    EXPECT_EQ(brand->text(), QStringLiteral("Agent-ODA"));
+    EXPECT_EQ(brand->text(), QStringLiteral("Agent-CAD"));
     EXPECT_TRUE(window.windowTitle().contains(brand->text()));
     for (auto id : {"select", "line", "circle", "save", "undo", "redo", "move", "erase", "run"})
     {

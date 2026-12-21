@@ -15,13 +15,13 @@ Api apiForEndpoint(const QUrl &url)
 QJsonObject request(const QString &model, const QString &task, Stage stage, const QJsonObject &summary, Api api, const QJsonArray &recent)
 {
     // 历史只含同一网关已经收到的任务与有限回复，不读取屏幕上的本地日志或几何明细。
-    QString policy = "你是 Agent-ODA 内的 CAD 助手。结合上下文，用用户的语言简洁回答。当前仅对话，不能访问或修改图纸。";
+    QString policy = "你是 " CAD_PRODUCT_NAME " 内的 CAD 助手。结合上下文，用用户的语言简洁回答。当前仅对话，不能访问或修改图纸。";
     QJsonObject turn{{"task", task}};
     if (!recent.isEmpty())
         turn["recent"] = recent;
     if (stage != Stage::Chat)
     {
-        policy = "你是 Agent-ODA 内的 CAD 助手。优先解决 task，recent 是之前几轮的参考，不重复执行旧任务。"
+        policy = "你是 " CAD_PRODUCT_NAME " 内的 CAD 助手。优先解决 task，recent 是之前几轮的参考，不重复执行旧任务。"
                  "普通技术问题、用法、Python 示例或闲聊请直接回答；追问时利用之前给出的信息。"
                  "只返回一个 JSON 对象，不加 Markdown 围栏。action 为动作，message 为简洁答复。"
                  "答疑或补问示例 {\"action\":\"answer\",\"message\":\"圆心在哪里？\"}。"

@@ -5,7 +5,8 @@
 namespace pythonoda
 {
 // 配置路径参与凭据匹配。升级时沿用旧工作区，避免迁移密钥、移动恢复图或覆盖用户设置。
-inline constexpr char legacyProfileName[] = "PythonOda";
+// 按发布时间从新到旧查找。旧名称只用于定位已经存在的目录与对应的 Windows 凭据。
+inline constexpr const char *legacyProfileNames[] = {"Agent-ODA", "PythonOda"};
 
 inline QDir workspaceProfile(const QString &appDataPath)
 {
@@ -17,7 +18,13 @@ inline QDir workspaceProfile(const QString &appDataPath)
     };
     if (hasProfile(current))
         return current;
-    const QDir legacy(QFileInfo(current.absolutePath()).dir().filePath(legacyProfileName));
-    return hasProfile(legacy) ? legacy : current;
+    const QDir parent = QFileInfo(current.absolutePath()).dir();
+    for (const char *name : legacyProfileNames)
+    {
+        const QDir legacy(parent.filePath(QString::fromLatin1(name)));
+        if (hasProfile(legacy))
+            return legacy;
+    }
+    return current;
 }
 } // namespace pythonoda
