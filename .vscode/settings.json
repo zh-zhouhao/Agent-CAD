@@ -1,5 +1,15 @@
 {
   "cmake.sourceDirectory": "${workspaceFolder}/coding",
   "cmake.useCMakePresets": "always",
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "C_Cpp.default.includePath": [
+    "${workspaceFolder}/coding/**",
+    "${workspaceFolder}/tools/**"
+  ],
+  "C_Cpp.files.exclude": {
+    "**/3rd": true,
+    "**/build": true,
+    "**/package_tools": true
+  },
   "C_Cpp.clang_format_style": "file"
 }
