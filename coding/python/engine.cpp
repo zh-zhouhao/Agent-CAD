@@ -1,9 +1,11 @@
 #include "bridge.h"
 #include <agentcad/commands/drafting.h>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <pybind11/embed.h>
 #include <pybind11/stl.h>
+#include <string>
 
 namespace py = pybind11;
 
@@ -462,10 +464,40 @@ public:
         try
         {
             // 只导入随宿主构建的 SDK。用户脚本和插件仍需显式选择。
-            py::module_::import("sys").attr("path").attr("insert")(0, packageRoot);
+            auto sys = py::module_::import("sys");
+            sys.attr("path").attr("insert")(0, packageRoot);
             dispatch_ = py::module_::import("cad._host").attr("dispatch");
             if (!PyCallable_Check(dispatch_.ptr()))
                 throw std::runtime_error("cad._host.dispatch is not callable");
+
+            // 嵌入式解释器没有独立的 python.exe。需要调试 Python 时，先把 debugpy
+            // 所在目录显式加入 sys.path，再由 VS Code 的 debugpy 配置连接当前进程。
+            const char *debugEnabled = std::getenv("AGENTCAD_PY_DEBUG");
+            if (debugEnabled && std::string(debugEnabled) == "1")
+            {
+                const char *debugpyPath = std::getenv("AGENTCAD_PY_DEBUGPY_PATH");
+                if (!debugpyPath || *debugpyPath == '\0')
+                    throw std::runtime_error("AGENTCAD_PY_DEBUGPY_PATH is required when AGENTCAD_PY_DEBUG=1");
+                sys.attr("path").attr("insert")(0, debugpyPath);
+
+                int port = 5678;
+                if (const char *portText = std::getenv("AGENTCAD_PY_DEBUG_PORT"); portText && *portText)
+                    port = std::stoi(portText);
+                if (port < 1 || port > 65535)
+                    throw std::runtime_error("AGENTCAD_PY_DEBUG_PORT must be between 1 and 65535");
+
+                auto debugpy = py::module_::import("debugpy");
+                // debugpy 默认用 sys.executable 启动适配器。嵌入式解释器的
+                // sys.executable 可能是 Agent-CAD.exe，因此必须指定真正的 python.exe，
+                // 否则适配器会递归启动宿主进程。
+                const std::wstring pythonExecutable = std::wstring(AGENTCAD_PY_HOME) + L"/python.exe";
+                debugpy.attr("configure")(py::arg("python") = py::cast(pythonExecutable), py::arg("subProcess") = false);
+                debugpy.attr("listen")(py::make_tuple("127.0.0.1", port));
+
+                const char *waitForClient = std::getenv("AGENTCAD_PY_DEBUG_WAIT");
+                if (waitForClient && std::string(waitForClient) == "1")
+                    debugpy.attr("wait_for_client")();
+            }
         }
         catch (const py::error_already_set &error)
         {

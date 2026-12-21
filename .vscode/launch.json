@@ -12,13 +12,119 @@
       "environment": [
         {
           "name": "PATH",
-          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/bin;${env:PATH}"
+          "value": "${env:LOCALAPPDATA}/Programs/Python/Python313;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/bin;${env:PATH}"
         },
         {
           "name": "QT_PLUGIN_PATH",
           "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/plugins"
         }
       ]
+    },
+    {
+      "name": "Agent-CAD · 调试 CAD + Python",
+      "presentation": {
+        "hidden": true
+      },
+      "type": "cppvsdbg",
+      "request": "launch",
+      "preLaunchTask": "构建 Agent-CAD",
+      "program": "${workspaceFolder}/build/x64-windows-md-zh/out/vs2022-x64-debug/bin/Debug/Agent-CAD.exe",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "environment": [
+        {
+          "name": "PATH",
+          "value": "${env:LOCALAPPDATA}/Programs/Python/Python313;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/bin;${env:PATH}"
+        },
+        {
+          "name": "QT_PLUGIN_PATH",
+          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/plugins"
+        },
+        {
+          "name": "AGENTCAD_PY_DEBUG",
+          "value": "1"
+        },
+        {
+          "name": "AGENTCAD_PY_DEBUG_PORT",
+          "value": "5678"
+        },
+        {
+          "name": "AGENTCAD_PY_DEBUG_WAIT",
+          "value": "0"
+        },
+        {
+          "name": "AGENTCAD_PY_DEBUGPY_PATH",
+          "value": "${env:APPDATA}/Python/Python313/site-packages"
+        }
+      ]
+    },
+    {
+      "name": "Agent-CAD · 宿主等待 Python 附加",
+      "presentation": {
+        "hidden": true
+      },
+      "type": "cppvsdbg",
+      "request": "launch",
+      "preLaunchTask": "构建 Agent-CAD",
+      "program": "${workspaceFolder}/build/x64-windows-md-zh/out/vs2022-x64-debug/bin/Debug/Agent-CAD.exe",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "environment": [
+        {
+          "name": "PATH",
+          "value": "${env:LOCALAPPDATA}/Programs/Python/Python313;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/bin;${env:PATH}"
+        },
+        {
+          "name": "QT_PLUGIN_PATH",
+          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/plugins"
+        },
+        {
+          "name": "AGENTCAD_PY_DEBUG",
+          "value": "1"
+        },
+        {
+          "name": "AGENTCAD_PY_DEBUG_PORT",
+          "value": "5678"
+        },
+        {
+          "name": "AGENTCAD_PY_DEBUG_WAIT",
+          "value": "1"
+        },
+        {
+          "name": "AGENTCAD_PY_DEBUGPY_PATH",
+          "value": "${env:APPDATA}/Python/Python313/site-packages"
+        }
+      ]
+    },
+    {
+      "name": "Python · Attach 到嵌入式 CPython",
+      "presentation": {
+        "hidden": true
+      },
+      "type": "debugpy",
+      "request": "attach",
+      "preLaunchTask": "等待嵌入式 Python 调试端口",
+      "connect": {
+        "host": "127.0.0.1",
+        "port": 5678
+      },
+      "justMyCode": false,
+      "pathMappings": [
+        {
+          "localRoot": "${workspaceFolder}/python",
+          "remoteRoot": "${workspaceFolder}/build/x64-windows-md-zh/out/vs2022-x64-debug/bin/Debug/python"
+        }
+      ]
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Agent-CAD · C++ + Python 联合调试",
+      "configurations": [
+        "Agent-CAD · 宿主等待 Python 附加",
+        "Python · Attach 到嵌入式 CPython"
+      ],
+      "stopAll": true
     }
   ]
 }
