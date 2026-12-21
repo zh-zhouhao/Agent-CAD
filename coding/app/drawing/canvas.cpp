@@ -184,16 +184,6 @@ void Canvas::refresh(bool fit)
 {
     if (move_)
         cancelGesture();
-    // 平移、缩放和环绕不改变图纸版本，避免每一帧重新遍历模型空间。
-    if (spatialRevision_ != session.revision())
-    {
-        const auto &model = session.model();
-        // 检查模型是否含有可见三维实体，用于更新画布的三维交互状态。
-        // 参数 entry 为句柄与实体信息组成的模型条目。
-        visibleSolid_ = std::any_of(model.entities.begin(), model.entities.end(), [&](const auto &entry)
-                                    { return std::holds_alternative<SolidInfo>(entry.second.geometry) && model.visible(entry.first); });
-        spatialRevision_ = session.revision();
-    }
     clearCurvePreview();
     if (snapRevision_ != session.revision())
         snapIndex_.reset();

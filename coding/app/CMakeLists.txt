@@ -63,8 +63,6 @@ add_library(cad_workspace STATIC
     # 视图控件、编辑器与主题
     ui/view_bar.cpp
     ui/view_bar.h
-    ui/view_cube.cpp
-    ui/view_cube.h
     ui/spatial_overlay.cpp
     ui/spatial_overlay.h
     ui/drafting_guides.cpp
@@ -136,28 +134,6 @@ if(BUILD_TESTING)
     set(qt_test_environment
         "QT_QPA_PLATFORM=windows"
         "QT_PLUGIN_PATH=${plugins}"
-    )
-
-    # 导航立方体的绘制与拾取可单独测试，无需创建建模文档。
-    add_executable(view_cube_tests
-        tests/view_cube_test.cpp
-        ui/view_cube.cpp
-    )
-
-    target_include_directories(view_cube_tests PRIVATE .)
-    target_link_libraries(view_cube_tests
-        PRIVATE
-            Agent-CAD::Core
-            Qt5::Gui
-            GTest::gtest
-    )
-    set_target_properties(view_cube_tests PROPERTIES FOLDER "Agent-CAD/Tests")
-
-    add_test(NAME Spatial.ViewCube COMMAND view_cube_tests)
-    set_tests_properties(Spatial.ViewCube PROPERTIES
-        LABELS "ui"
-        ENVIRONMENT "${qt_test_environment}"
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>"
     )
 
     # 集成测试需要完整宿主及其随附的脚本、规则文件。

@@ -1,7 +1,6 @@
 #include "drawing/canvas.h"
 #include "ui/drafting_guides.h"
 #include "ui/spatial_overlay.h"
-#include "ui/view_cube.h"
 #include <QPainter>
 #include <algorithm>
 #include <cmath>
@@ -293,8 +292,6 @@ void Canvas::paintEvent(QPaintEvent *)
     {
         report(e);
     }
-    if (showViewCube())
-        ui::ViewCube(size(), angles_).paint(p, cursor_);
     if (box_)
     {
         const auto crossing = cursor_.x() < box_->x();

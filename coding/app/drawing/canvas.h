@@ -278,15 +278,15 @@ private:
     /// 处理视图、工作模式与显示样式相关的命令。
     /// @param token 已转为大写的命令文本。
     bool viewCommand(const QString &token);
-    /// 判断当前画布是否应显示视图立方体。
-    bool showViewCube() const;
 
     struct Orbit
     {
         Qt::MouseButton button;
         QPoint start;
         ViewAngles original;
-        QString face;
+        occt::Framing frame;
+        std::optional<Point3d> pivot = {};
+        QPointF anchor = {};
         bool moved = false;
         bool enteredSpace = false;
         bool pendingFrame = false;
@@ -299,8 +299,6 @@ private:
     void updateOrbit(QPoint position);
     /// 清除平移、框选、移动或环绕手势并恢复必要的视口状态。
     void cancelGesture();
-    std::optional<std::size_t> spatialRevision_;
-    bool visibleSolid_ = false;
     ViewAngles angles_;
     bool hidden_ = false, shaded_ = false;
     bool initial_ = true;

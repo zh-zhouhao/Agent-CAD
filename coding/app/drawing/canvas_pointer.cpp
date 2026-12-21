@@ -1,5 +1,4 @@
 #include "drawing/canvas.h"
-#include "ui/view_cube.h"
 #include <QApplication>
 #include <QFocusEvent>
 #include <QMouseEvent>
@@ -20,8 +19,7 @@ void Canvas::focusOutEvent(QFocusEvent *event)
 /// @param e 包含点击位置和按键状态的鼠标事件。
 void Canvas::mouseDoubleClickEvent(QMouseEvent *e)
 {
-    if (!orbit_ && !move_ && !pan_ && spatial_ && !drawingTool() && ready() && e->button() == Qt::LeftButton && !e->modifiers() &&
-        ui::ViewCube(size(), angles_).commandAt(e->localPos()).isEmpty())
+    if (!orbit_ && !move_ && !pan_ && spatial_ && !drawingTool() && ready() && e->button() == Qt::LeftButton && !e->modifiers())
     {
         try
         {
@@ -50,7 +48,9 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent *e)
 void Canvas::mousePressEvent(QMouseEvent *e)
 {
     cursor_ = e->pos();
-    if (e->button() == Qt::RightButton)
+    const bool right = e->button() == Qt::RightButton;
+    // 右键只在三维选择状态下发起环绕。绘图和其他拖动中的右键仍用于取消。
+    if (right && (!spatial_ || drawingTool() || orbit_ || pan_ || box_ || move_ || !ready()))
     {
         activate(Tool::Select);
         return;
@@ -59,9 +59,9 @@ void Canvas::mousePressEvent(QMouseEvent *e)
         return;
     const bool middle = e->button() == Qt::MiddleButton;
     const bool left = e->button() == Qt::LeftButton;
-    if (!drawingTool() && ((middle && e->modifiers().testFlag(Qt::ShiftModifier)) || (left && e->modifiers().testFlag(Qt::AltModifier))))
+    if (!drawingTool() && (right || (middle && e->modifiers().testFlag(Qt::ShiftModifier)) || (left && e->modifiers().testFlag(Qt::AltModifier))))
     {
-        orbit_ = Orbit{e->button(), cursor_, angles_, {}};
+        orbit_ = Orbit{e->button(), cursor_, angles_, view.framing()};
         return;
     }
     if (middle)
@@ -75,15 +75,6 @@ void Canvas::mousePressEvent(QMouseEvent *e)
         return;
     if (!drawingTool())
     {
-        if (showViewCube() && !e->modifiers())
-        {
-            const auto face = ui::ViewCube(size(), angles_).commandAt(e->localPos());
-            if (!face.isEmpty())
-            {
-                orbit_ = Orbit{Qt::LeftButton, cursor_, angles_, face};
-                return;
-            }
-        }
         // 先尝试开启移动手势。没有可拖动目标，或按住修饰键时，进入选择手势。
         try
         {
@@ -113,9 +104,6 @@ void Canvas::mousePressEvent(QMouseEvent *e)
 /// @param e 包含鼠标当前位置的事件。
 void Canvas::mouseMoveEvent(QMouseEvent *e)
 {
-    const auto area = ui::ViewCube::area(size());
-    if (showViewCube() && (area.contains(cursor_) || area.contains(e->pos())))
-        update(area);
     cursor_ = e->pos();
     if (!ready())
         return;
@@ -146,7 +134,7 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
         if (spatial_)
         {
             if (coordinates)
-                coordinates("Alt + 左键旋转视角    中键平移    滚轮缩放");
+                coordinates("右键旋转视角    中键平移    滚轮缩放");
             if (box_ || !session.selection().empty())
                 update();
             return;
@@ -192,13 +180,13 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
         try
         {
             updateOrbit(e->pos());
-            const auto gesture = *orbit_;
+            const bool moved = orbit_->moved;
             orbit_.reset();
             setCursor(Qt::CrossCursor);
-            if (gesture.moved)
+            if (moved)
                 refresh();
-            else if (!gesture.face.isEmpty() && gesture.face == ui::ViewCube(size(), angles_).commandAt(e->localPos()))
-                execute(gesture.face);
+            else if (e->button() == Qt::RightButton)
+                activate(Tool::Select);
         }
         catch (const std::exception &error)
         {

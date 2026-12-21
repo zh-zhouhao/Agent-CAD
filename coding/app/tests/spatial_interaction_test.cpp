@@ -65,15 +65,18 @@ TEST(Workspace, DraftingIndependentCamerasAndOrbitGestures)
     const auto revision = page->session.revision();
     const auto selection = page->session.selection();
     const auto first = page->orientation();
-    const auto cube = QPoint(page->width() - 72, 39);
-    drag(page, cube, cube + QPoint(-63, 25));
-    EXPECT_NE(page->orientation().azimuth, first.azimuth);
-    const auto rotated = page->orientation();
     drag(page, center, center + QPoint(30, 6), Qt::LeftButton, Qt::AltModifier);
-    EXPECT_NE(rotated.azimuth, page->orientation().azimuth);
+    EXPECT_NE(page->orientation().azimuth, first.azimuth);
     drag(page, center, center + QPoint(-30, -6), Qt::MiddleButton, Qt::ShiftModifier);
-    EXPECT_NEAR(rotated.azimuth, page->orientation().azimuth, 1e-10);
+    EXPECT_NEAR(first.azimuth, page->orientation().azimuth, 1e-10);
+    EXPECT_NEAR(first.elevation, page->orientation().elevation, 1e-10);
     drag(page, center, center + QPoint(19, 31), Qt::MiddleButton);
+    const Point3d pivot{20, 10, 6};
+    const auto anchor = page->view.project(pivot);
+    drag(page, center, center + QPoint(80, 44), Qt::RightButton);
+    EXPECT_NE(first.azimuth, page->orientation().azimuth);
+    EXPECT_NE(first.elevation, page->orientation().elevation);
+    EXPECT_LT(QLineF(anchor, page->view.project(pivot)).length(), 1e-6);
     const auto modelOrigin = page->view.project({});
     QTest::mouseClick(plan, Qt::LeftButton);
     EXPECT_TRUE(page->topView());
@@ -98,6 +101,43 @@ TEST(Workspace, DraftingIndependentCamerasAndOrbitGestures)
     EXPECT_FALSE(window.current()->spatialMode());
     window.current()->execute("MODE3D");
     EXPECT_FALSE(page->spatialMode());
+}
+
+/// 画布右上角既可正常点选，也可像其他位置一样发起和取消右键环绕。
+TEST(Workspace, DraftingOrbitDoesNotReserveCanvasCorner)
+{
+    Canvas page(std::make_unique<occt::Document>(), "画布导航");
+    page.setAttribute(Qt::WA_DontShowOnScreen);
+    page.resize(800, 520);
+    page.show();
+    QApplication::processEvents();
+    page.execute("BOX 0,0,0 20 20 10");
+    page.execute("VTOP");
+    const auto revision = page.session.revision();
+    const auto id = *page.session.selection().begin();
+    const auto corner = QPoint(page.width() - 72, 63);
+    const auto ratio = page.devicePixelRatioF();
+    page.view.pan(corner * ratio - page.view.project({10, 10, 5}));
+    page.refresh();
+    page.session.select({}, false, false);
+    QTest::mouseClick(&page, Qt::LeftButton, Qt::NoModifier, corner);
+    EXPECT_EQ(page.session.selection(), std::set<Handle>{id});
+    const auto before = page.view.project({});
+    QTest::mouseClick(&page, Qt::RightButton, Qt::NoModifier, corner);
+    EXPECT_EQ(before, page.view.project({}));
+    const auto end = corner + QPoint(-64, 48);
+    QTest::mousePress(&page, Qt::RightButton, Qt::NoModifier, corner);
+    movePointer(&page, end, Qt::RightButton);
+    EXPECT_FALSE(page.topView());
+    QTest::keyClick(&page, Qt::Key_Escape);
+    QTest::mouseRelease(&page, Qt::RightButton, Qt::NoModifier, end);
+    EXPECT_TRUE(page.topView());
+    EXPECT_EQ(before, page.view.project({}));
+    EXPECT_EQ(page.session.selection(), std::set<Handle>{id});
+    page.execute("MODE2D");
+    drag(&page, corner, end, Qt::RightButton);
+    EXPECT_FALSE(page.spatialMode());
+    EXPECT_EQ(page.session.revision(), revision);
 }
 
 /// 验证实体拖动可预览、取消和一次提交。
@@ -376,7 +416,8 @@ TEST(Workspace, DraftingAxisHandlesAtStandardViewsAndCompactWidth)
     auto *mode = page.findChild<QToolButton *>("mode3d");
     ASSERT_TRUE(mode);
     EXPECT_TRUE(mode->isVisible() && mode->isChecked());
-    EXPECT_LT(mode->parentWidget()->geometry().right(), page.width() - 136);
+    EXPECT_EQ(mode->text(), "三维建模");
+    EXPECT_LT(mode->parentWidget()->geometry().right(), page.width());
     const auto id = *page.session.selection().begin();
     // 读取被拖动实体当前的包围盒中心。
     const auto center = [&] { return std::get<SolidInfo>(page.session.model().entities.at(id).geometry).extents->center(); };

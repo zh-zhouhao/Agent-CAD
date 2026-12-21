@@ -40,7 +40,7 @@ void Canvas::prompt()
     switch (tool_)
     {
     case Tool::Select:
-        note(spatial_ ? "拖动立方体或 Alt + 左键旋转视角，拖动实体移动" : "选择实体或拖动框选，Shift 加选，Ctrl 移除");
+        note(spatial_ ? "右键拖动旋转视角，中键平移，左键拖动实体移动" : "选择实体或拖动框选，Shift 加选，Ctrl 移除");
         break;
     case Tool::Line:
         note(first ? "指定直线起点或输入 x,y" : "指定直线终点或输入 x,y");

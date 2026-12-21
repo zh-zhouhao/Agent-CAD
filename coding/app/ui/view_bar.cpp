@@ -41,7 +41,7 @@ ViewBar::ViewBar(QWidget *parent, const std::function<void(QString)> &dispatch) 
         return b;
     };
     plan_ = button("mode2d", "二维绘图", "返回 XY 俯视线框，恢复二维取景", "MODE2D");
-    space_ = button("mode3d", "三维建模", "恢复三维视角。拖动右上角立方体或 Alt + 左键旋转视角", "MODE3D");
+    space_ = button("mode3d", "三维建模", "恢复三维视角。在画布内右键拖动旋转，中键平移，滚轮缩放", "MODE3D");
     for (auto *b : {plan_, space_})
     {
         b->setCheckable(true);

@@ -1,6 +1,5 @@
 #include "drawing/canvas.h"
 #include "ui/view_bar.h"
-#include "ui/view_cube.h"
 #include <QApplication>
 
 namespace agentcad
@@ -8,8 +7,7 @@ namespace agentcad
 /// 将相机模式、显示样式和画布宽度同步给视图栏。
 void Canvas::syncViewBar()
 {
-    const auto cube = ui::ViewCube::area(size());
-    viewBar_->sync(spatial_, shaded_, hidden_, (cube.isEmpty() ? width() : cube.left()) - 18);
+    viewBar_->sync(spatial_, shaded_, hidden_, width() - 18);
 }
 
 /// 把当前朝向和显示模式应用到内核视口。
@@ -110,12 +108,6 @@ bool Canvas::viewCommand(const QString &token)
     return true;
 }
 
-/// 判断当前画布是否应显示视图立方体。
-bool Canvas::showViewCube() const
-{
-    return !drawingTool() && (spatial_ || visibleSolid_);
-}
-
 /// 根据指针相对按下点的位移更新环绕预览。
 /// @param position 鼠标当前位置的逻辑像素。
 void Canvas::updateOrbit(QPoint position)
@@ -130,14 +122,36 @@ void Canvas::updateOrbit(QPoint position)
         {
             switchMode(true);
             gesture.original = angles_;
+            gesture.frame = view.framing();
             gesture.enteredSpace = true;
+        }
+        // 只在手势开始时读取选集。零件偏离画面中心时，固定其中心的屏幕位置。
+        std::optional<Bounds3d> bounds;
+        for (auto id : session.selection())
+        {
+            const auto *solid = std::get_if<SolidInfo>(&session.model().entities.at(id).geometry);
+            if (!solid || !solid->extents)
+                continue;
+            if (bounds)
+                bounds->include(*solid->extents);
+            else
+                bounds = solid->extents;
+        }
+        if (bounds)
+        {
+            gesture.pivot = bounds->center();
+            gesture.anchor = view.project(*gesture.pivot);
         }
         gesture.moved = true;
         setCursor(Qt::ClosedHandCursor);
     }
     // 以按下时的方向累计整段位移，避免丢帧及接近极点时逐帧夹角产生漂移。
     angles_ = gesture.original.orbit(-delta.x() * .008, -delta.y() * .008);
+    if (gesture.pivot)
+        view.restore(gesture.frame);
     view.orient(angles_, hidden_);
+    if (gesture.pivot)
+        view.pan(gesture.anchor - view.project(*gesture.pivot));
     // 只在绘制事件消费最新角度，让 Qt 合并高频鼠标消息。释放时丢弃待绘制的预览帧。
     gesture.pendingFrame = true;
     update();
@@ -152,6 +166,7 @@ void Canvas::cancelGesture()
     if (orbit_ && orbit_->moved)
     {
         angles_ = orbit_->original;
+        view.restore(orbit_->frame);
         view.orient(angles_, hidden_);
         if (orbit_->enteredSpace)
             switchMode(false);

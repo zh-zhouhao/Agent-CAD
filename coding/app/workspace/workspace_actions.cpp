@@ -345,7 +345,7 @@ void Workspace::buildActions()
                    "三维    BOX 0,0,0 100 60 10    CYLINDER 10,10,-1 3 12    SPHERE 0,0,15 5\n"
                    "选轮廓后 EXTRUDE 10。双击实体编辑位置与尺寸，SCALE3D 2 或 ROTATE3D 0,0,0 1,0,0 90。\n"
                    "选两个实体后 INTERFERE 检查干涉，三维菜单可执行并集、差集或交集。\n"
-                   "VISO 等轴测，VTOP 俯视，VFRONT 正视，VRIGHT 右视。拖动立方体、Alt + 左键或 Shift + 中键旋转视图。\n"
+                   "VISO 等轴测，VTOP 俯视，VFRONT 正视，VRIGHT 右视。三维中右键拖动旋转，也可用 Alt + 左键或 Shift + 中键。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
                    "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\n"

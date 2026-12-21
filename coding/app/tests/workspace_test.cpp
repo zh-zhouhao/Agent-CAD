@@ -85,9 +85,10 @@ TEST(Workspace, DraftingSolidMenusAndPlanarTools)
     ASSERT_EQ(page->session.selection().size(), 1u);
     auto box = *page->session.selection().begin();
     const auto revision = page->session.revision();
-    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, QPoint(page->width() - 72, 39));
+    ASSERT_TRUE(item("top") && item("top")->isEnabled());
+    item("top")->trigger();
     EXPECT_TRUE(page->topView());
-    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, QPoint(page->width() - 97, 132));
+    item("iso")->trigger();
     EXPECT_FALSE(page->topView());
     EXPECT_EQ(page->session.revision(), revision);
     EXPECT_EQ(page->session.selection().count(box), 1u);
