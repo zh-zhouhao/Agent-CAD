@@ -12,6 +12,7 @@ struct Context
 {
     std::wstring name;
     std::wstring path;
+    // 选择集取自调用开始时，model 回调读取会话的当前快照，脚本内可看见同次调用已完成的编辑。
     std::vector<Handle> selection;
     std::function<const ModelSnapshot &()> model;
     std::function<std::vector<Handle>(const std::vector<Edit> &)> edit;
@@ -39,10 +40,16 @@ struct Result
 
 struct Engine
 {
+    /// 执行宿主动作，并返回执行状态、输出及插件列表。
+    /// @param action 宿主分派的动作名称。
+    /// @param argument 要传递的文本参数。
+    /// @param context 当前图纸上下文，不访问图纸时可为空。
     virtual Result run(const std::string &action, const std::wstring &argument, Context *context) = 0;
+    /// 在提供引擎实现的模块内销毁实例。
     virtual void release() noexcept = 0;
 
 protected:
+    /// 关闭通过 release 管理的引擎基类生命周期。
     ~Engine() = default;
 };
 

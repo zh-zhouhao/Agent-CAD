@@ -13,10 +13,16 @@ namespace
 class DesktopStyle final : public QProxyStyle
 {
 public:
+    /// 创建应用桌面主题使用的 Qt 代理样式。
     DesktopStyle() : QProxyStyle("Fusion")
     {
     }
 
+    /// 绘制指定基础控件元素，并对项目定制元素应用样式。
+    /// @param type 需要绘制的元素类型。
+    /// @param opt Qt 提供的状态和范围。
+    /// @param painter 目标绘制器。
+    /// @param widget 请求绘制的控件。
     void drawPrimitive(PrimitiveElement type, const QStyleOption *opt, QPainter *painter, const QWidget *widget) const override
     {
         if (type == PE_IndicatorTabClose)
@@ -27,6 +33,10 @@ public:
         QProxyStyle::drawPrimitive(type, opt, painter, widget);
     }
 
+    /// 为项目定制的系统按钮选取图标，其余交回基础样式。
+    /// @param type Qt 标准图标类型。
+    /// @param opt Qt 样式选项。
+    /// @param widget 请求图标的控件。
     QIcon standardIcon(StandardPixmap type, const QStyleOption *opt, const QWidget *widget) const override
     {
         if (type == SP_TitleBarCloseButton || type == SP_LineEditClearButton)
@@ -36,6 +46,7 @@ public:
 };
 } // namespace
 
+/// 在应用创建前启用 Qt 高 DPI 缩放和图标处理。
 void enableHighDpi()
 {
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
@@ -43,6 +54,8 @@ void enableHighDpi()
     QApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 }
 
+/// 为整个桌面应用设置主题、字体和颜色。
+/// @param app 要配置的 Qt 应用。
 void configureDesktop(QApplication &app)
 {
     QApplication::setStyle(new DesktopStyle);

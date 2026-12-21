@@ -11,6 +11,7 @@ namespace
 {
 const std::vector<Edit> drawingBatch{CreateLayer{L"轮廓"}, AddLine{{{0, 0}, {120, 0}}, L"轮廓"}, AddCircle{{{60, 30}, 12.5}, L"轮廓"}};
 
+/// 验证多种实体的接续建模、工程往返与失败回滚。
 TEST(OcctDocument, SolidModelingRoundtripAndRollback)
 {
     QTemporaryDir dir;
@@ -20,6 +21,8 @@ TEST(OcctDocument, SolidModelingRoundtripAndRollback)
     auto ids = doc->apply({CreateLayer{L"零件"}, AddSolid{Box{{1, 2, 3}, 40, 30, 10}, L"零件"}, AddSolid{Cylinder{{10, 10, 2}, 3, 12}, L"零件"},
                            AddSolid{Sphere{{60, 5, -1}, 4}, L"0"}});
     auto initial = doc->snapshot();
+    // 从当前文档快照读取实体的测量信息。
+    // 参数 id 为三维实体句柄。
     auto solid = [&](Handle id) { return std::get<SolidInfo>(doc->snapshot().entities.at(id).geometry); };
     ASSERT_TRUE(solid(ids[1]).extents);
     ASSERT_TRUE(solid(ids[2]).extents && solid(ids[3]).extents);
@@ -43,6 +46,7 @@ TEST(OcctDocument, SolidModelingRoundtripAndRollback)
     ASSERT_TRUE(doc->redo());
     auto cut = doc->snapshot();
     EXPECT_THROW(doc->atomic(
+                     // 在同一次事务中移动实体并尝试求交，用于验证失败时回滚前一笔编辑。
                      [&]
                      {
                          doc->apply({MoveEntity{ids[1], {1, 1, 1}}});
@@ -70,6 +74,7 @@ TEST(OcctDocument, SolidModelingRoundtripAndRollback)
     EXPECT_THROW(reopened->apply({CombineSolids{ids[1], probes[1], BooleanKind::Subtract}}), std::invalid_argument);
 }
 
+/// 验证围绕世界包围盒缩放时保持拓扑、结果范围和历史。
 TEST(OcctDocument, ScalesAroundWorldBoundsPreservingTopologyAndHistory)
 {
     QTemporaryDir dir;
@@ -112,6 +117,7 @@ TEST(OcctDocument, ScalesAroundWorldBoundsPreservingTopologyAndHistory)
     EXPECT_THROW(reopened->apply({ScaleSolid{target, {2, 2, 2}}}), std::invalid_argument);
 }
 
+/// 验证事务内的并集和交集基于前序修改后的模型。
 TEST(OcctDocument, UnionAndIntersectionRespectPreviousBatchEdits)
 {
     auto doc = std::make_unique<Document>();
@@ -137,6 +143,7 @@ TEST(OcctDocument, UnionAndIntersectionRespectPreviousBatchEdits)
         EXPECT_NEAR(*result.volume, 1125, 1e-5);
 }
 
+/// 验证拉伸采用有符号高度，并保留原平面轮廓。
 TEST(OcctDocument, ExtrusionPreservesProfileAndRespectsWorldHeight)
 {
     auto doc = std::make_unique<Document>();
@@ -155,12 +162,15 @@ TEST(OcctDocument, ExtrusionPreservesProfileAndRespectsWorldHeight)
     EXPECT_THROW(doc->apply({EraseEntity{bodies[0]}}), std::invalid_argument);
 }
 
+/// 验证首次创建标注的伴随图层也可回滚和撤销。
 TEST(OcctDocument, FirstDimensionLeavesNoLayerOnRollbackOrUndo)
 {
     auto d = std::make_unique<Document>();
     auto before = d->snapshot();
+    // 在当前测试文档中添加固定尺寸的对齐标注。
     auto place = [&] { d->apply({AddDimension{{DimensionKind::Aligned, {0, 0}, {40, 0}, {0, 5}}, L"0"}}); };
     EXPECT_THROW(d->atomic(
+                     // 添加标注后模拟事务异常，检查未提交的标注被撤销。
                      [&]
                      {
                          place();
@@ -179,6 +189,7 @@ TEST(OcctDocument, FirstDimensionLeavesNoLayerOnRollbackOrUndo)
     EXPECT_EQ(d->snapshot().entities.size(), 1u);
 }
 
+/// 验证原生标注与命名块在工程重开及历史操作中保留。
 TEST(OcctDocument, AnnotationsAndNamedBlocksSurviveProjectAndHistory)
 {
     QTemporaryDir dir;
@@ -220,6 +231,7 @@ TEST(OcctDocument, AnnotationsAndNamedBlocksSurviveProjectAndHistory)
     EXPECT_TRUE(d->snapshot().blocks.empty());
 }
 
+/// 验证工作副本可再次编辑和重开，外部原件字节保持一致。
 TEST(OcctDocument, WritesReadsEditsAndReopensWithoutChangingOriginal)
 {
     QTemporaryDir dir;
@@ -270,6 +282,7 @@ TEST(OcctDocument, WritesReadsEditsAndReopensWithoutChangingOriginal)
     EXPECT_EQ(fingerprint.sha256, std::get<0>(after)->fingerprint().sha256);
 }
 
+/// 验证失败批次回滚部分写入，成功批次整体撤销和重做。
 TEST(OcctDocument, RollsBackPartialFailureAndGroupsUndoRedo)
 {
     auto doc = std::make_unique<Document>();
@@ -290,6 +303,7 @@ TEST(OcctDocument, RollsBackPartialFailureAndGroupsUndoRedo)
     EXPECT_EQ(firstDifference(before, doc->snapshot()), "");
 }
 
+/// 验证后续批次失败时先前提交仍然存在。
 TEST(OcctDocument, FailedBatchPreservesThePreviousCommit)
 {
     auto doc = std::make_unique<Document>();
@@ -303,12 +317,14 @@ TEST(OcctDocument, FailedBatchPreservesThePreviousCommit)
     EXPECT_EQ(firstDifference(before, doc->snapshot()), "");
 }
 
+/// 验证工程隔离及文档所属线程限制。
 TEST(OcctDocument, KeepsDocumentsIndependentAndRejectsWorkerAccess)
 {
     auto first = std::make_unique<Document>();
     auto second = std::make_unique<Document>();
     first->apply(drawingBatch);
     EXPECT_TRUE(second->snapshot().entities.empty());
+    // 从后台任务请求文档快照，用于检验跨线程访问约束。
     auto job = std::async(std::launch::async, [&] { return first->snapshot(); });
     EXPECT_THROW((void)job.get(), std::logic_error);
     EXPECT_EQ(first->snapshot().entities.size(), 2u);

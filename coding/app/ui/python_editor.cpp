@@ -10,6 +10,8 @@ namespace agentcad::ui
 {
 namespace
 {
+/// 判断按键是否为主键盘或小键盘的回车。
+/// @param event 待判断的按键事件。
 bool enter(const QKeyEvent *event)
 {
     return event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return;
@@ -22,6 +24,8 @@ public:
     using QSyntaxHighlighter::QSyntaxHighlighter;
 
 protected:
+    /// 为一个 Python 文本块着色，并传播多行字符串状态。
+    /// @param text 当前文档块的文本。
     void highlightBlock(const QString &text) override
     {
         static const QRegularExpression token(
@@ -76,6 +80,8 @@ protected:
 };
 } // namespace
 
+/// 为 Python 文本框设置字体、换行及语法高亮。
+/// @param edit 要配置的文本框。
 void configureCode(QPlainTextEdit *edit)
 {
     QFont font("Consolas", 11);
@@ -85,6 +91,7 @@ void configureCode(QPlainTextEdit *edit)
     edit->setLineWrapMode(QPlainTextEdit::NoWrap);
 }
 
+/// 初始化 Python 控制台的单行提示区。
 PythonPrompt::PythonPrompt()
 {
     configureCode(this);
@@ -98,6 +105,8 @@ PythonPrompt::PythonPrompt()
     setTabChangesFocus(true);
 }
 
+/// 处理提交、输入历史和文本编辑按键。
+/// @param event Qt 按键事件。
 void PythonPrompt::keyPressEvent(QKeyEvent *event)
 {
     if (enter(event))
@@ -127,6 +136,8 @@ void PythonPrompt::keyPressEvent(QKeyEvent *event)
     QPlainTextEdit::keyPressEvent(event);
 }
 
+/// 处理粘贴和拖放，按输入行数选择单行框或编辑区。
+/// @param mime 包含粘贴或拖入内容的 MIME 对象。
 void PythonPrompt::insertFromMimeData(const QMimeData *mime)
 {
     // Ctrl+V、右键粘贴和拖入文本共用此入口。多行代码需用户显式执行，不能随粘贴自动提交。
@@ -138,17 +149,22 @@ void PythonPrompt::insertFromMimeData(const QMimeData *mime)
         insertPlainText(source);
 }
 
+/// 创建多行 Python 编辑器及其行号栏。
 PythonEditor::PythonEditor() : numbers_(new QWidget(this))
 {
     configureCode(this);
     new PythonColors(document());
     numbers_->installEventFilter(this);
+    // 行数变化时重新计算编辑器的行号区域。
     connect(this, &QPlainTextEdit::blockCountChanged, this, [this] { layoutNumbers(); });
+    // 光标移到另一行时重绘行号。
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] { numbers_->update(); });
+    // 文本区域请求重绘时同步刷新行号。
     connect(this, &QPlainTextEdit::updateRequest, this, [this] { numbers_->update(); });
     layoutNumbers();
 }
 
+/// 按当前布局计算行号栏位置并更新编辑区边距。
 void PythonEditor::layoutNumbers()
 {
     const int digits = qMax(2, QString::number(blockCount()).size());
@@ -159,12 +175,17 @@ void PythonEditor::layoutNumbers()
     numbers_->setGeometry(view.x() - gutter, view.y(), gutter, view.height());
 }
 
+/// 编辑器尺寸变化时重新布局行号栏。
+/// @param event Qt 尺寸变化事件。
 void PythonEditor::resizeEvent(QResizeEvent *event)
 {
     QPlainTextEdit::resizeEvent(event);
     layoutNumbers();
 }
 
+/// 在行号栏绘制事件中绘制可见文本块的行号。
+/// @param object 被监视的控件。
+/// @param event 收到的 Qt 事件。
 bool PythonEditor::eventFilter(QObject *object, QEvent *event)
 {
     if (object != numbers_ || event->type() != QEvent::Paint)
@@ -185,6 +206,8 @@ bool PythonEditor::eventFilter(QObject *object, QEvent *event)
     return true;
 }
 
+/// 处理多行执行快捷键、缩进和默认文本编辑。
+/// @param event Qt 按键事件。
 void PythonEditor::keyPressEvent(QKeyEvent *event)
 {
     if (isReadOnly())

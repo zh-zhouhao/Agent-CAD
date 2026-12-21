@@ -3,10 +3,16 @@
 
 namespace agentcad::ui
 {
+/// 在视口角落绘制当前相机方向下的三维坐标轴。
+/// @param p 画布绘制器。
+/// @param canvas 画布逻辑尺寸。
+/// @param angles 要表达的相机方向。
 void paintSpatialAxes(QPainter &p, QSize canvas, ViewAngles angles)
 {
     p.save();
     const QPointF origin(58, canvas.height() - 61);
+    // 用屏幕方向绘制坐标轴和标签，略过投影长度过短的轴。
+    // 参数 label 为轴标签，color 为轴线颜色，direction 为轴的屏幕投影方向。
     auto axis = [&](QString label, QColor color, QPointF direction)
     {
         if (std::hypot(direction.x(), direction.y()) < 0.15)
@@ -22,9 +28,14 @@ void paintSpatialAxes(QPainter &p, QSize canvas, ViewAngles angles)
     p.restore();
 }
 
+/// 投影并描画实体空间包围盒的边。
+/// @param p 画布绘制器。
+/// @param bounds 原始三维包围盒。
+/// @param project 把模型点投影为屏幕点的回调。
 void paintSolidBounds(QPainter &p, const Bounds3d &bounds, const std::function<QPointF(Point3d)> &project)
 {
     const auto a = bounds.minimum, b = bounds.maximum;
+    // 三个位分别选择 X、Y、Z 的最小或最大值，相差一位的顶点组成包围盒的一条边。
     QPointF vertices[8];
     for (int i = 0; i < 8; ++i)
         vertices[i] = project({i & 1 ? b.x : a.x, i & 2 ? b.y : a.y, i & 4 ? b.z : a.z});

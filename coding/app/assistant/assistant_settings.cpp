@@ -18,6 +18,8 @@ namespace agentcad
 {
 using namespace assistant_ui;
 
+/// 组装知识库与模型连接设置页。
+/// @param preferences 工作区配置文件路径。
 QWidget *AssistantPanel::settingsPage(const QString &preferences)
 {
     settings_ = new QTabWidget;
@@ -25,6 +27,8 @@ QWidget *AssistantPanel::settingsPage(const QString &preferences)
     settings_->setDocumentMode(true);
     settings_->setStyleSheet("QTabBar::tab {background:#243343;color:#b8cce0;padding:9px 14px;border-bottom:2px solid transparent;}"
                              "QTabBar::tab:selected {color:#ecf6ff;border-bottom:2px solid #63baf9;}");
+    // 把设置页内容放进可滚动容器，再添加到设置标签栏。
+    // 参数 content 为页面内容控件，title 为标签页标题。
     const auto add = [this](QWidget *content, const QString &title)
     {
         auto *scroll = new QScrollArea;
@@ -38,6 +42,7 @@ QWidget *AssistantPanel::settingsPage(const QString &preferences)
     return settings_;
 }
 
+/// 构建知识库选择、匹配和规则范围设置界面。
 QWidget *AssistantPanel::knowledgeTab()
 {
     auto *page = new QWidget;
@@ -83,16 +88,19 @@ QWidget *AssistantPanel::knowledgeTab()
     box->addLayout(actions);
     box->addWidget(label("本地检查不调用模型。结果会显示在对话中，修改需另行确认。也可以直接在对话中输入“检查孔位”。"));
     box->addStretch();
+    // 通过本地入口启动任务，无需发起模型请求。
     connect(local_, &QPushButton::clicked, this, [this] { start(false); });
     connect(query, &QLineEdit::returnPressed, search, &QPushButton::click);
     for (auto *combo : {source_, scope_, localIntent_})
         connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                // 放弃当前助手任务，刷新所选图元说明。
                 [this]
                 {
                     cancel();
                     describe();
                 });
     connect(open, &QPushButton::clicked, this,
+            // 选择新的孔位知识库文件，确认路径后加载。
             [this]
             {
                 cancel();
@@ -101,6 +109,7 @@ QWidget *AssistantPanel::knowledgeTab()
                     load(file);
             });
     connect(search, &QPushButton::clicked, this,
+            // 用查询框或当前任务文本检索规则，并提示找不到唯一结果的情况。
             [this, query]
             {
                 cancel();
@@ -112,6 +121,8 @@ QWidget *AssistantPanel::knowledgeTab()
     return page;
 }
 
+/// 载入并校验本地知识库，成功时更新规则列表。
+/// @param path 知识库 JSON 路径。
 void AssistantPanel::load(const QString &path)
 {
     cancel();
@@ -134,6 +145,7 @@ void AssistantPanel::load(const QString &path)
     describe();
 }
 
+/// 展示当前所选规则的适用范围和孔位尺寸摘要。
 void AssistantPanel::describe()
 {
     const int i = source_->currentIndex();
@@ -163,6 +175,7 @@ void AssistantPanel::describe()
     rule_->setText(text);
 }
 
+/// 组装当前连接配置，并按需取得已保存的密钥。
 assistant::Connection AssistantPanel::connection() const
 {
     assistant::Connection config{endpoint_->text().trimmed(), model_->text().trimmed(), key_->text().trimmed().toUtf8()};
@@ -172,6 +185,7 @@ assistant::Connection AssistantPanel::connection() const
     return config;
 }
 
+/// 取消正在进行的连接测试并恢复测试按钮状态。
 void AssistantPanel::stopTest()
 {
     if (!testing_)
@@ -182,6 +196,7 @@ void AssistantPanel::stopTest()
     testResult_->setText("已取消测试。");
 }
 
+/// 向配置的网关发送固定问候，验证连接和回复格式。
 void AssistantPanel::testConnection()
 {
     if (testing_)
@@ -195,6 +210,8 @@ void AssistantPanel::testConnection()
     testing_ = true;
     test_->setText("取消测试");
     testResult_->setText("正在等待网关回复…");
+    // 结束连接测试，恢复按钮文字并显示结果。
+    // 参数 message 为要显示的测试结果。
     auto finish = [this](const QString &message)
     {
         testing_ = false;
@@ -206,6 +223,8 @@ void AssistantPanel::testConnection()
         const auto config = connection();
         const auto api = apiForEndpoint(resolveEndpoint(config.endpoint));
         probe_.post(config, request(config.model, "你好，请用一句简短的中文回应。", Stage::Chat, {}, api),
+                    // 连接测试返回后优先呈现网络错误，成功时解析并显示简短的答复。
+                    // 参数 body 为网关响应正文，error 为客户端生成的错误提示，成功时为空。
                     [finish](const QByteArray &body, const QString &error)
                     {
                         if (!error.isEmpty())
@@ -227,6 +246,8 @@ void AssistantPanel::testConnection()
     }
 }
 
+/// 构建模型地址、密钥、授权和连接测试界面。
+/// @param preferences 读写设置的工作区配置路径。
 QWidget *AssistantPanel::modelTab(const QString &preferences)
 {
     auto *config = new QWidget;
@@ -236,6 +257,8 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     chatOnly_->setObjectName("ai.chatOnly");
     layout->addWidget(chatOnly_);
     auto *form = new QFormLayout;
+    // 创建设置输入框。修改内容时取消当前请求并清空对话上下文。
+    // 参数 id 为对象名后缀，name 为表单标签，hint 为输入框占位提示。
     auto edit = [&](const QString &id, const QString &name, const QString &hint)
     {
         auto *field = new QLineEdit;
@@ -243,6 +266,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
         field->setPlaceholderText(hint);
         form->addRow(name, field);
         connect(field, &QLineEdit::textChanged, this,
+                // 连接设置变化时取消请求并重置对话，防止继续沿用原连接的上下文。
                 [this]
                 {
                     cancel();
@@ -270,6 +294,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     auto *notice = label({});
     notice->setObjectName("ai.keyStatus");
     layout->addWidget(notice);
+    // 查询当前接口的本地凭据状态，刷新提示和忘记密钥按钮。
     const auto refreshKey = [this, notice, forget]
     {
         const auto state = keys_.read(endpoint_->text());
@@ -295,6 +320,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     }
     refreshKey();
     connect(forget, &QPushButton::clicked, this,
+            // 用户确认后删除当前接口在本机保存的凭据，并重置与该凭据关联的界面状态。
             [this, notice, refreshKey]
             {
                 const auto endpoint = endpoint_->text().trimmed();
@@ -314,6 +340,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
                 notice->setText("已忘记此接口的密钥，地址和模型名保留。");
             });
     connect(save, &QPushButton::clicked, this,
+            // 先验证接口和模型名，再保存助手设置及用户输入的凭据。
             [this, preferences, notice, refreshKey]
             {
                 const QUrl url(endpoint_->text().trimmed(), QUrl::StrictMode);
@@ -359,6 +386,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     testResult_->setObjectName("ai.testResult");
     layout->addWidget(testResult_);
     connect(test_, &QPushButton::clicked, this, &AssistantPanel::testConnection);
+    // 按当前接口地址推断请求协议，并显示实际请求路径。
     const auto showRoute = [this, route]
     {
         const auto url = assistant::resolveEndpoint(endpoint_->text());
@@ -367,6 +395,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     };
     showRoute();
     connect(endpoint_, &QLineEdit::textChanged, this,
+            // 接口地址变化时清空输入的密钥和发送授权，并重新计算请求路径。
             [this, showRoute, refreshKey]
             {
                 key_->clear();
@@ -376,6 +405,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
                 refreshKey();
             });
     connect(model_, &QLineEdit::textChanged, this,
+            // 模型配置变化时清除当前发送授权和上次连接测试结果。
             [this]
             {
                 consent_->setChecked(false);
@@ -383,6 +413,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
             });
     connect(key_, &QLineEdit::textChanged, testResult_, &QLabel::clear);
     connect(consent_, &QCheckBox::toggled, this,
+            // 发送授权变化时取消当前流程，重置与原授权关联的对话和测试状态。
             [this]
             {
                 cancel();

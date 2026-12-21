@@ -12,6 +12,8 @@ namespace agentcad
 {
 namespace
 {
+/// 从受控目录枚举有效恢复快照，按新到旧返回。
+/// @param folder 文档的恢复目录。
 QStringList snapshots(const QDir &folder)
 {
     // 清单只是展示信息。恢复路径始终由受控目录内的实际文件产生，不执行清单提供的任意路径。
@@ -24,12 +26,17 @@ QStringList snapshots(const QDir &folder)
 }
 } // namespace
 
+/// 绑定恢复目录并配置用于跨进程保护的锁。
+/// @param folder 该图纸独用的恢复目录。
 RecoverySlot::RecoverySlot(QDir folder) : folder_(std::move(folder)), lock_(folder_.filePath("active.lock"))
 {
     // 文档可能打开数小时。禁止按文件年龄抢锁，仍允许 Qt 清理已退出进程的锁。
     lock_.setStaleLockTime(0);
 }
 
+/// 创建或查找恢复目录，并尝试取得独占使用权。
+/// @param root 工作区恢复根目录。
+/// @param key 已有恢复目录的键，留空时创建新目录。
 std::unique_ptr<RecoverySlot> RecoverySlot::acquire(const QDir &root, const QString &key)
 {
     static const QRegularExpression pattern("^[0-9a-f]{32}$");
@@ -45,6 +52,7 @@ std::unique_ptr<RecoverySlot> RecoverySlot::acquire(const QDir &root, const QStr
     return slot;
 }
 
+/// 汇总此恢复槽位的快照路径和用于显示的图纸信息。
 RecoveryEntry RecoverySlot::entry() const
 {
     RecoveryEntry result{folder_.dirName(), "恢复图纸", {}, snapshots(folder_)};
@@ -58,6 +66,8 @@ RecoveryEntry RecoverySlot::entry() const
     return result;
 }
 
+/// 枚举可恢复且未被活动工作区占用的图纸条目。
+/// @param root 工作区恢复根目录。
 QList<RecoveryEntry> RecoverySlot::pending(const QDir &root)
 {
     QList<RecoveryEntry> result;
@@ -80,6 +90,9 @@ QList<RecoveryEntry> RecoverySlot::pending(const QDir &root)
     return result;
 }
 
+/// 为新提交的修订写一份恢复副本，并轮换旧快照。
+/// @param session 提供文档与修订的命令会话。
+/// @param name 恢复列表显示的图纸名称。
 bool RecoverySlot::checkpoint(Session &session, const QString &name)
 {
     if (session.busy() || !session.modified() || revision_ == session.revision())
@@ -99,6 +112,7 @@ bool RecoverySlot::checkpoint(Session &session, const QString &name)
     return true;
 }
 
+/// 删除该图纸保留的恢复副本和恢复信息。
 bool RecoverySlot::discard()
 {
     bool ok = true;

@@ -23,13 +23,18 @@
 
 namespace agentcad
 {
+/// 验证桌面启动需要 Python，并在编辑前导入 CAD SDK。
 TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
 {
     // 用临时副本模拟残缺的部署，避免移动正式构建内或用户正在使用的文件。
     QTemporaryDir stage;
     ASSERT_TRUE(stage.isValid());
     const QDir bin(QCoreApplication::applicationDirPath());
+    // 把启动验证所需的单个文件复制到临时运行目录。
+    // 参数 name 为可执行程序目录中的文件名。
     auto copy = [&](const QString &name) { return QFile::copy(bin.filePath(name), stage.filePath(name)); };
+    // 启动临时目录下的程序执行自检，并核对退出码和错误输出。
+    // 参数 code 为预期退出码，diagnostic 为预期标准错误子串，空指针时略过子串检查。
     auto check = [&](int code, const char *diagnostic)
     {
         QProcess process;
@@ -77,6 +82,7 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     check(0, nullptr);
 }
 
+/// 验证带尺寸的板件示例重开后仍包含原生标注。
 TEST(PythonHost, DimensionedPlateExampleReopensWithNativeAnnotations)
 {
     Workspace window;
@@ -106,6 +112,7 @@ TEST(PythonHost, DimensionedPlateExampleReopensWithNativeAnnotations)
     EXPECT_EQ(firstDifference(s.model(), original), "");
 }
 
+/// 验证工程命令共享图纸历史并保留块引用。
 TEST(PythonHost, EngineeringCommandsShareHistoryAndRetainBlockReferences)
 {
     Workspace window;
@@ -115,6 +122,8 @@ TEST(PythonHost, EngineeringCommandsShareHistoryAndRetainBlockReferences)
     QApplication::processEvents();
     auto *page = window.current();
     auto &session = page->session;
+    // 用当前图纸的 Python 控制台按代码块执行测试源码。
+    // 参数 text 为待执行的 Python 源码。
     auto run = [&](QString text) { return window.scripts.console(*page, text, true); };
     auto before = session.model();
     run(R"PY(
@@ -152,6 +161,7 @@ with doc.transaction("工程制图"):
     EXPECT_EQ(firstDifference(expected, session.model()), "");
 }
 
+/// 验证控制台变量按图纸隔离，失败的提交逐次回滚。
 TEST(PythonHost, ConsoleSharesNamesOnlyInsideOneDrawingAndRollsBackEachSubmission)
 {
     Workspace window;
@@ -162,7 +172,11 @@ TEST(PythonHost, ConsoleSharesNamesOnlyInsideOneDrawingAndRollsBackEachSubmissio
     auto *page = window.current();
     auto &s = page->session;
     const auto initial = s.model();
+    // 用控制台的单行入口提交 Python 输入。
+    // 参数 text 为Python 输入行。
     auto line = [&](QString text) { return window.scripts.console(*page, text, false); };
+    // 用控制台的多行入口执行 Python 代码块。
+    // 参数 text 为Python 代码块。
     auto block = [&](QString text) { return window.scripts.console(*page, text, true); };
     EXPECT_EQ(line("2 + 3"), "5\n");
     EXPECT_EQ(line("_ * 3"), "15\n");
@@ -213,16 +227,23 @@ TEST(PythonHost, ConsoleSharesNamesOnlyInsideOneDrawingAndRollsBackEachSubmissio
 
 namespace
 {
+/// 取得测试窗口使用的 ADS 停靠管理器。
+/// @param window 被测工作区。
 ads::CDockManager *testDocks(Workspace &window)
 {
     window.setAttribute(Qt::WA_DontShowOnScreen);
     auto *docks = qobject_cast<ads::CDockManager *>(window.centralWidget());
     QObject::connect(docks, &ads::CDockManager::floatingWidgetCreated,
+                     // 设置测试停靠面板在屏幕外运行。
+                     // 参数 frame 为测试窗口中的停靠面板容器。
                      [](ads::CFloatingDockContainer *frame) { frame->setAttribute(Qt::WA_DontShowOnScreen); });
     return docks;
 }
 
 // 走 Qt 与粘贴共用的 insertFromMimeData 路径，测试期间不读写用户剪贴板。
+/// 向指定编辑区模拟文本拖放。
+/// @param edit 接收文本的编辑器。
+/// @param source 拖放的源码文本。
 void dropText(QPlainTextEdit *edit, const QString &source)
 {
     QMimeData data;
@@ -236,6 +257,7 @@ void dropText(QPlainTextEdit *edit, const QString &source)
 }
 } // namespace
 
+/// 验证 Python 控制台有独立历史，多行粘贴后须显式运行。
 TEST(PythonHost, ConsoleWindowSeparatesCadHistoryAndRunsPastedBlocksOnlyOnRequest)
 {
     Workspace window;
@@ -271,6 +293,8 @@ TEST(PythonHost, ConsoleWindowSeparatesCadHistoryAndRunsPastedBlocksOnlyOnReques
     EXPECT_TRUE(output->isReadOnly());
     auto &session = window.current()->session;
     const auto initial = session.model();
+    // 把源码填入提示框并模拟回车提交。
+    // 参数 source 为要输入的 Python 源码。
     auto line = [&](const QString &source)
     {
         prompt->setPlainText(source);
@@ -328,6 +352,7 @@ TEST(PythonHost, ConsoleWindowSeparatesCadHistoryAndRunsPastedBlocksOnlyOnReques
     EXPECT_FALSE(session.modified());
 }
 
+/// 验证局部粘贴和选定脚本文件均在同一图纸中运行。
 TEST(PythonHost, ConsolePastesPartAndRunsExistingFilesOnTheSameDrawing)
 {
     Workspace window;
@@ -380,6 +405,7 @@ cad.ops.execute("ZOOM_EXTENTS")
     EXPECT_FALSE(session.modified());
 }
 
+/// 验证每张图纸保有独立控制台草稿，配置只恢复面板布局。
 TEST(PythonHost, ConsoleKeepsDraftsPerTabUntilDrawingClosesAndRestoresOnlyLayout)
 {
     QTemporaryDir dir;
@@ -452,6 +478,7 @@ TEST(PythonHost, ConsoleKeepsDraftsPerTabUntilDrawingClosesAndRestoresOnlyLayout
     }
 }
 
+/// 验证脚本制图和桌面操作共享实时模型及撤销边界。
 TEST(PythonHost, DraftingCommandsShareTheLiveDatabaseAndUndoBoundary)
 {
     Workspace window;
@@ -466,6 +493,8 @@ TEST(PythonHost, DraftingCommandsShareTheLiveDatabaseAndUndoBoundary)
     const auto original = s.model();
     QTemporaryDir dir(QDir::currentPath() + "/drafting-XXXXXX");
     ASSERT_TRUE(dir.isValid());
+    // 将 Python 源码写入临时脚本并通过脚本入口执行。
+    // 参数 code 为待写入脚本的源码字节。
     auto run = [&](QByteArray code)
     {
         QFile file(dir.filePath("draft.py"));
@@ -533,6 +562,7 @@ except ValueError:
     EXPECT_FALSE(s.modified());
 }
 
+/// 验证脚本及其插件在当前实际图纸会话中执行。
 TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
 {
     Workspace window;
@@ -549,6 +579,8 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
     const auto holes = root + "/plugins/holes/plugin.json";
     QTemporaryDir temp;
     ASSERT_TRUE(temp.isValid());
+    // 在测试目录中写入脚本文件并返回完整路径。
+    // 参数 name 为临时文件名，data 为要写入的源码字节。
     auto write = [&](QString name, QByteArray data)
     {
         QFile file(temp.filePath(name));
@@ -556,6 +588,8 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
             throw std::runtime_error("Cannot write test script");
         return file.fileName();
     };
+    // 写入带中文文件名的临时脚本，然后交给脚本控制器运行。
+    // 参数 code 为待执行的 Python 源码。
     auto run = [&](QByteArray code) { return scripts.execute(*page, "script", write("验证脚本.py", code)); };
     scripts.manage("load", plate);
     ASSERT_TRUE(scripts.registered("plate"));
@@ -563,6 +597,8 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
     EXPECT_THROW(scripts.manage("load", plate), std::runtime_error);
     auto *input = window.findChild<QLineEdit *>("command");
     ASSERT_NE(input, nullptr);
+    // 从 CAD 命令行提交文本并处理待分发的界面事件。
+    // 参数 line 为命令文本。
     auto enter = [&](const QString &line)
     {
         input->setText(line);
@@ -695,6 +731,7 @@ except ValueError:
     for (const auto &entry : locked.entities)
         ids.push_back(entry.first);
     session.select(ids, false, false);
+    // 针对当前图纸执行示例目录中的改孔脚本。
     auto resize = [&] { return scripts.execute(*page, "script", root + "/examples/resize_holes.py"); };
     EXPECT_THROW(resize(), std::runtime_error);
     EXPECT_EQ(firstDifference(locked, session.model()), "");

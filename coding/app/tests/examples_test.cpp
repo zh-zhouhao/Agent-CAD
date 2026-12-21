@@ -21,6 +21,7 @@ protected:
     Canvas *page = nullptr;
     const QString root = QString::fromWCharArray(AGENTCAD_TEST_SCRIPT_ROOT);
 
+    /// 准备执行 Python 示例所需的空白图纸与桌面会话。
     void SetUp() override
     {
         window.setAttribute(Qt::WA_DontShowOnScreen);
@@ -31,21 +32,30 @@ protected:
         page = window.current();
     }
 
+    /// 在当前图纸运行仓库中的指定示例脚本。
+    /// @param name 示例名称，省略 .py。
     QString script(const QString &name)
     {
         return window.scripts.execute(*page, "script", root + "/examples/" + name + ".py");
     }
 
+    /// 向当前图纸的宿主提交一段 Python 代码。
+    /// @param code 待执行代码。
     void run(const QString &code)
     {
         window.scripts.console(*page, code, true);
     }
 
+    /// 加载仓库内指定示例插件的清单。
+    /// @param directory 插件目录名称。
     void load(const QString &directory)
     {
         window.scripts.manage("load", root + "/plugins/" + directory + "/plugin.json");
     }
 
+    /// 执行已加载插件的命令，可携带参数。
+    /// @param name 插件命令名。
+    /// @param values 可选的 JSON 参数对象文本。
     QString command(const QString &name, const QString &values = {})
     {
         if (values.isEmpty())
@@ -53,6 +63,7 @@ protected:
         return window.scripts.execute(*page, "parameterized_command", QString(R"({"name":"%1","values":%2})").arg(name, values));
     }
 
+    /// 把示例图纸中全部可见实体加入选集。
     void selectAll()
     {
         std::vector<Handle> ids;
@@ -61,6 +72,9 @@ protected:
         page->session.select(ids, false, false);
     }
 
+    /// 保存并重开示例工程，核对内容和可选的额外约束。
+    /// @param name 示例的输出文件名。
+    /// @param verify 可选的重开工程验证回调。
     void checkDrawing(const QString &name, const std::function<void(occt::Document &)> &verify = {})
     {
         auto &session = page->session;
@@ -94,6 +108,7 @@ protected:
     }
 };
 
+/// 验证三维安装板示例在一条命令中提交全部编辑。
 TEST_F(PythonExamples, SolidMountingPlateRunsAsOneCommand)
 {
     auto &s = page->session;
@@ -114,12 +129,16 @@ assert plate.volume is None or abs(plate.volume - (96000 - 640 * __import__("mat
     ASSERT_TRUE(window.findChild<QAction *>("action.step")->isEnabled());
     EXPECT_EQ(revision, s.revision());
     checkDrawing("mounting_plate_3d",
+                 // 在重新打开的图纸上用圆柱探针逐一验证通孔。
+                 // 参数 reopened 为重开的测试文档。
                  [](occt::Document &reopened)
                  {
                      // 仅在重开后的内存副本上放入探针，不保存。没有质量属性时仍可核对每个通孔。
                      const auto model = reopened.snapshot();
                      ASSERT_EQ(model.entities.size(), 1u);
                      const auto plate = model.entities.begin()->first;
+                     // 在重开图纸上放入圆柱探针并检查是否与工件相交。
+                     // 参数 x 为探针轴心的 X 坐标，y 为探针轴心的 Y 坐标。
                      auto probe = [&](double x, double y)
                      {
                          const auto tool = reopened.apply({AddSolid{Cylinder{{x, y, -1}, 3.9, 12}, L"0"}}).front();
@@ -136,6 +155,7 @@ assert plate.volume is None or abs(plate.volume - (96000 - 640 * __import__("mat
     EXPECT_EQ(s.model().entities.size(), 1u);
 }
 
+/// 验证轴和框架示例各自形成独立撤销步骤。
 TEST_F(PythonExamples, ShaftAndFrameRemainSeparateUndoSteps)
 {
     auto &s = page->session;
@@ -161,6 +181,7 @@ assert any(e.layer == "图框" and e.type == "POLYLINE" and e.points[2] == (420,
     EXPECT_EQ(firstDifference(blank, s.model()), "");
 }
 
+/// 验证办公室示例使用可计数的块参照并避免占用已有定义名。
 TEST_F(PythonExamples, OfficeUsesCountableInsertsAndAvoidsExistingBlockNames)
 {
     auto &s = page->session;
@@ -180,6 +201,7 @@ assert len([e for e in items if e.type == "POLYLINE" and e.layer == "家具"]) =
     EXPECT_EQ(firstDifference(before, s.model()), "");
 }
 
+/// 验证插件可统计、测量和检查反向线段，保留源图数据。
 TEST_F(PythonExamples, ReportsMeasureCurvesAndCheckReversedSegmentsWithoutEditing)
 {
     auto &s = page->session;
@@ -214,11 +236,14 @@ cad.draw.text((9,1),"备注")
     EXPECT_FALSE(s.canUndo());
 }
 
+/// 验证法兰先校验节圆、孔数和原点再开始绘制。
 TEST_F(PythonExamples, FlangeValidatesPitchHoleCountAndOriginBeforeDrawing)
 {
     auto &s = page->session;
     load("flange");
     const auto blank = s.model();
+    // 以固定外径与孔径运行法兰示例命令，便于比较孔阵列参数。
+    // 参数 pcd 为孔分布圆直径，count 为孔数量。
     auto make = [&](int pcd, double count)
     {
         return command("FLANGE", QString(R"({"x":30,"y":-10,"outer":160,"bore":64,"pitch":%1,"hole":14,"count":%2,"angle":90})").arg(pcd).arg(count));
@@ -249,6 +274,7 @@ assert sorted(round(e.measurement) for e in items if e.type == "DIMENSION") == [
     EXPECT_EQ(firstDifference(locked, s.model()), "");
 }
 
+/// 验证孔位插件筛选完整法兰，并能撤销操作而保留零件几何。
 TEST_F(PythonExamples, HoleCommandsFilterACompleteFlangeAndUndoWithoutChangingThePart)
 {
     auto &s = page->session;
@@ -270,6 +296,7 @@ TEST_F(PythonExamples, HoleCommandsFilterACompleteFlangeAndUndoWithoutChangingTh
     int prompts = 0;
     QTimer answer;
     QObject::connect(&answer, &QTimer::timeout, &window,
+                     // 由定时器检查法兰参数表单，第二次弹出时核对字段并保存测试截图。
                      [&]
                      {
                          auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -297,6 +324,7 @@ TEST_F(PythonExamples, HoleCommandsFilterACompleteFlangeAndUndoWithoutChangingTh
     ASSERT_TRUE(s.canUndo());
     const auto flange = s.model();
     selectAll();
+    // 用固定孔径和延伸量运行中心标记示例命令。
     auto mark = [&] { return command("CENTERMARKS", R"({"diameter":14,"extra":2})"); };
     EXPECT_TRUE(mark().contains("新增 16 条"));
     const auto marked = s.model();
@@ -322,6 +350,7 @@ assert cells[6:9] == ["-22.961", "55.433", "14.000"]
     EXPECT_FALSE(s.canUndo());
 }
 
+/// 验证同心圆共用标记，已有反向线段受到保留。
 TEST_F(PythonExamples, ConcentricCirclesShareAMarkAndExistingReverseLinesAreKept)
 {
     load("hole_tools");
@@ -340,6 +369,7 @@ cad.draw.line((9,2),(-1,2),layer="孔中心线")
     EXPECT_EQ(firstDifference(original, page->session.model()), "");
 }
 
+/// 验证网格以列中心定位，拒绝相互重叠的列。
 TEST_F(PythonExamples, GridUsesColumnCentersAndRejectsOverlappingColumns)
 {
     auto &s = page->session;
@@ -347,6 +377,8 @@ TEST_F(PythonExamples, GridUsesColumnCentersAndRejectsOverlappingColumns)
     load("column_grid");
     const auto schema = window.scripts.manage("command_parameters", "COLUMNGRID");
     EXPECT_TRUE(schema.contains("柱宽（W）") && schema.contains("柱高（H）"));
+    // 用固定布置间距运行柱网示例命令。
+    // 参数 columns 为柱网列数，width 为柱宽。
     auto make = [&](double columns, int width)
     {
         return command("COLUMNGRID",
@@ -374,6 +406,7 @@ assert len([e for e in items if e.layer == "定位轴线"]) == 9
     EXPECT_EQ(firstDifference(blank, s.model()), "");
 }
 
+/// 验证块工具按空间顺序统计和标记直接插入的块。
 TEST_F(PythonExamples, BlockToolsCountAndLabelDirectInsertsInSpatialOrder)
 {
     auto &s = page->session;

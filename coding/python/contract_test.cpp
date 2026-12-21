@@ -6,12 +6,15 @@
 namespace agentcad::scripts
 {
 // 此处只验证真实 CPython、pybind11 和宿主之间的命令契约。实体运算与工程回读由 OCCT 集成测试验收。
+/// 验证 Python 模块、空间绘图操作和控制台的宿主契约。
 TEST(PythonContract, SpatialScriptAndConsole)
 {
     QLibrary library(CAD_BINDING_PATH);
     library.setLoadHints(QLibrary::PreventUnloadHint);
     const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV9"));
     ASSERT_TRUE(create) << library.errorString().toStdString();
+    // 通过引擎接口释放测试创建的 Python 引擎。
+    // 参数 engine 为待释放的脚本引擎。
     auto close = [](Engine *engine) { engine->release(); };
     auto root = QFileInfo(CAD_BINDING_PATH).absolutePath().toStdWString() + L"/python";
     std::unique_ptr<Engine, decltype(close)> engine(create(root), close);
@@ -19,15 +22,22 @@ TEST(PythonContract, SpatialScriptAndConsole)
     snapshot.layers.emplace(L"0", LayerInfo{});
     Context host{};
     std::string view;
+    // 在测试宿主中记录脚本请求的视图名。
+    // 参数 name 为脚本传入的标准视图名。
     host.view = [&](const std::string &name) { view = name; };
+    // 为 Python 查询提供测试维护的模型快照。
     host.model = [&]() -> const ModelSnapshot & { return snapshot; };
     std::vector<Edit> log;
     std::vector<Handle> checked;
+    // 记录脚本传入的干涉检测对象，并返回固定的命中结果。
+    // 参数 first 为第一个测试实体句柄，second 为第二个测试实体句柄。
     host.interferes = [&](Handle first, Handle second)
     {
         checked = {first, second};
         return true;
     };
+    // 记录脚本交给宿主的编辑，并模拟相应的模型变化。
+    // 参数 batch 为从 Python 绑定发出的编辑批次。
     host.edit = [&](const std::vector<Edit> &batch)
     {
         std::vector<Handle> results;
@@ -74,6 +84,8 @@ TEST(PythonContract, SpatialScriptAndConsole)
         EXPECT_EQ(combine.kind, BooleanKind::Subtract);
     }
     EXPECT_EQ(snapshot.entities.size(), 1u);
+    // 用测试宿主上下文执行 Python 代码块。
+    // 参数 code 为待执行的 Python 源码。
     auto run = [&](const std::wstring &code) { return engine->run("console:block:contract", code, &host); };
     const auto console = run(LR"PY(
 b = cad.draw.box((1,2,3), 4,5,6)

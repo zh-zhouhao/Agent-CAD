@@ -11,12 +11,17 @@ namespace agentcad::assistant
 {
 namespace
 {
+/// 规则校验失败时抛出统一的知识库格式异常。
+/// @param ok 当前校验条件。
 void check(bool ok)
 {
     if (!ok)
         throw std::invalid_argument("知识库格式错误。请核对 schema、唯一编号、来源、关键词和孔位规则");
 }
 
+/// 读取并校验知识库中的必填文本字段。
+/// @param obj 待提取字段的 JSON 对象。
+/// @param name 字段键名。
 QString field(const QJsonObject &obj, const QString &name)
 {
     const auto value = obj.value(name).toString().trimmed();
@@ -25,11 +30,14 @@ QString field(const QJsonObject &obj, const QString &name)
 }
 } // namespace
 
+/// 拼接供方案和诊断显示的知识库引用。
 QString Entry::citation() const
 {
     return QString("%1 · %2 v%3\n%4").arg(title, id, version, source);
 }
 
+/// 读取本地 JSON 知识库并校验模式、规则和条目。
+/// @param path 知识库文件路径。
 QVector<Entry> readKnowledge(const QString &path)
 {
     QFile file(path);
@@ -55,6 +63,7 @@ QVector<Entry> readKnowledge(const QString &path)
             entry.keywords.append(word);
         }
         check(!entry.keywords.isEmpty());
+        // 图纸检查会使用这些规则计算尺寸和坐标。载入时校验字段类型和取值范围。
         const auto &r = entry.rule;
         check(r.size() == 14 && r.value("layout").isBool() && !field(r, "layer").isEmpty());
         check(r.value("scope") == "layer" || r.value("scope") == "selection");
@@ -68,6 +77,9 @@ QVector<Entry> readKnowledge(const QString &path)
     return entries;
 }
 
+/// 按编号和关键词匹配唯一知识条目，歧义时返回未选中。
+/// @param entries 可选知识库条目。
+/// @param query 用户输入的查询。
 int retrieve(const QVector<Entry> &entries, const QString &query)
 {
     // 未命中和同分都交给用户选择。模型不能在两个有效版本中自行猜测适用标准。

@@ -15,6 +15,8 @@
 namespace agentcad
 {
 // 将交互放在宿主事务之前。用户取消不会执行插件，也不会打断正在输入的绘图命令。
+/// 收集插件命令参数，确认后在当前图纸运行该命令。
+/// @param name 已注册的插件命令名。
 bool Workspace::runPlugin(const QString &name)
 {
     QPointer<Canvas> page = current();
@@ -65,6 +67,7 @@ bool Workspace::runPlugin(const QString &name)
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         connect(buttons, &QDialogButtonBox::accepted, &dialog,
+                // 逐项校验插件参数，全部有效时才接受参数对话框。
                 [&]
                 {
                     QJsonObject values;

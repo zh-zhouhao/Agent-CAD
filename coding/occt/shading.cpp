@@ -19,23 +19,33 @@ struct Sample
     double z, light;
 };
 
+/// 计算二维行列式供三角形覆盖测试。
+/// @param a 第一二维向量。
+/// @param b 第二二维向量。
 double det(QPointF a, QPointF b)
 {
     return a.x() * b.y() - a.y() * b.x();
 }
 
+/// 把三维点或向量投影到给定方向。
+/// @tparam V 提供 x、y、z 分量的点或向量类型。
+/// @param p 提供坐标分量的值。
+/// @param v 投影方向。
 template <class V> double dot(const V &p, Vector3d v)
 {
     return p.x * v.x + p.y * v.y + p.z * v.z;
 }
 } // namespace
 
+/// 丢弃当前着色帧的像素拾取数据。
 void SurfaceRenderer::invalidate()
 {
     size_ = {};
     owners_.clear();
 }
 
+/// 汇总屏幕矩形内最前层表面对应的实体句柄。
+/// @param pixels 设备像素坐标下的矩形。
 std::set<Handle> SurfaceRenderer::hits(QRect pixels) const
 {
     std::set<Handle> ids;
@@ -49,6 +59,8 @@ std::set<Handle> SurfaceRenderer::hits(QRect pixels) const
     return ids;
 }
 
+/// 在模型版本变化时重新生成实体三角网格缓存。
+/// @param model 需着色的不可变模型版本。
 void SurfaceRenderer::updateMesh(const std::shared_ptr<const Model> &model)
 {
     if (cached_.lock() == model)
@@ -75,6 +87,8 @@ void SurfaceRenderer::updateMesh(const std::shared_ptr<const Model> &model)
                 throw std::runtime_error("实体面缺少网格");
             if (!mesh->HasNormals())
                 mesh->ComputeNormals();
+            // 把面网格的顶点和法向变换到模型空间，并处理反向面。
+            // 参数 n 为OCCT 网格中的顶点编号。
             auto vertex = [&](int n)
             {
                 auto p = mesh->Node(n).Transformed(location.Transformation());
@@ -94,6 +108,11 @@ void SurfaceRenderer::updateMesh(const std::shared_ptr<const Model> &model)
     cached_ = model;
 }
 
+/// 将三角网格按当前相机光栅化，并生成深度和拾取信息。
+/// @param image 承接着色结果的图像。
+/// @param model 待渲染模型版本。
+/// @param angles 相机朝向。
+/// @param screen 从相机平面到屏幕的变换。
 void SurfaceRenderer::draw(QImage &image, const std::shared_ptr<const Model> &model, ViewAngles angles, const QTransform &screen)
 {
     invalidate();
@@ -103,6 +122,8 @@ void SurfaceRenderer::draw(QImage &image, const std::shared_ptr<const Model> &mo
     const int w = image.width(), h = image.height();
     owners_.assign(w * h, 0);
     std::vector<double> depth(w * h, -std::numeric_limits<double>::infinity());
+    // 计算网格顶点的屏幕位置、视图深度和光照强度。
+    // 参数 v 为含模型坐标与法向的网格顶点。
     auto sample = [&](const Vertex &v)
     {
         auto p = v.position;

@@ -9,12 +9,16 @@
 
 namespace agentcad::assistant
 {
+/// 判断地址是否符合网关 URL 的协议与地址约束。
+/// @param url 待检查的 URL。
 bool validEndpoint(const QUrl &url)
 {
     return url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty() && !url.hasQuery() && !url.hasFragment() &&
            (url.scheme() == "https" || (url.scheme() == "http" && QHostAddress(url.host()).isLoopback()));
 }
 
+/// 解析网关地址，并为可识别的 API 根路径补全请求路径。
+/// @param address 用户配置的地址文本。
 QUrl resolveEndpoint(const QString &address)
 {
     QUrl url(address.trimmed(), QUrl::StrictMode);
@@ -35,6 +39,9 @@ QUrl resolveEndpoint(const QString &address)
 
 namespace
 {
+/// 将 HTTP 状态或 Qt 网络错误转换成可显示的本地诊断。
+/// @param status HTTP 状态码。
+/// @param code Qt 网络错误码。
 QString failure(int status, QNetworkReply::NetworkError code)
 {
     // 服务器的错误原文有时包含密钥、地址和请求正文。只展示本地生成的分类与状态码。
@@ -67,10 +74,13 @@ QString failure(int status, QNetworkReply::NetworkError code)
 }
 } // namespace
 
+/// 为客户端创建 Qt 网络访问管理器。
+/// @param parent 接管客户端生命周期的 Qt 父对象。
 ChatClient::ChatClient(QObject *parent) : QObject(parent), network_(new QNetworkAccessManager(this))
 {
 }
 
+/// 解除回调并取消尚未完成的网关请求。
 void ChatClient::cancel()
 {
     if (auto *reply = active_.data())
@@ -83,6 +93,10 @@ void ChatClient::cancel()
     }
 }
 
+/// 发送单个 JSON 请求，对响应大小和等待时间设限，并回调结果。
+/// @param connection 网关端点、密钥和模型配置。
+/// @param payload 要发送的请求对象。
+/// @param callback 接收正文或错误的完成回调。
 void ChatClient::post(const Connection &connection, const QJsonObject &payload, Callback callback)
 {
     cancel();
@@ -98,6 +112,7 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     req.setRawHeader("Accept", "application/json");
+    // 请求可能带 API 密钥。由客户端处理重定向状态，避免把请求自动发往其他地址。
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
     req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
@@ -108,6 +123,7 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
     constexpr qint64 limit = 256 * 1024;
     reply->setReadBufferSize(limit + 1);
     connect(reply, &QNetworkReply::readyRead, this,
+            // 接收过程中检查响应体大小，超过上限时标记原因并中止请求。
             [reply]
             {
                 if (reply->bytesAvailable() > limit)
@@ -117,6 +133,7 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
                 }
             });
     QTimer::singleShot(60000, reply,
+                       // 超时后只中止尚未完成的网络请求，供完成处理报告具体原因。
                        [reply]
                        {
                            if (!reply->isFinished())
@@ -126,6 +143,7 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
                            }
                        });
     connect(reply, &QNetworkReply::finished, this,
+            // 请求结束时先确认仍是当前请求，再释放响应并把结果交回调用方。
             [this, reply, callback = std::move(callback)]
             {
                 if (reply != active_)

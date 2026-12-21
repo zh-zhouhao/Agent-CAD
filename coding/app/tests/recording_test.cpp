@@ -21,6 +21,8 @@
 namespace agentcad
 {
 // 不同数据库或撤销后的新分支会分配不同句柄。仅在跨图测试中按新建顺序比较几何与图层。
+/// 把模型内实体按创建顺序整理成可比较的快照。
+/// @param model 待调整的模型快照副本。
 static ModelSnapshot byCreationOrder(ModelSnapshot model)
 {
     auto entities = std::move(model.entities);
@@ -36,11 +38,14 @@ class DrawingRecorder : public ::testing::Test
 protected:
     Workspace window;
 
+    /// 从工作区查找录制界面里的目标按钮。
+    /// @param id 按钮对象名。
     QPushButton *button(const char *id)
     {
         return window.findChild<QPushButton *>(id);
     }
 
+    /// 经工作区动作打开录制器，触发录制并返回窗口。
     QWidget *start()
     {
         auto *action = window.findChild<QAction *>("action.recorder");
@@ -54,6 +59,7 @@ protected:
         return rec;
     }
 
+    /// 启动用于录制用例的独立工作区和图纸。
     void SetUp() override
     {
         window.setAttribute(Qt::WA_DontShowOnScreen);
@@ -63,6 +69,7 @@ protected:
     }
 };
 
+/// 验证三维录制通过局部引用回放，保留实体高程。
 TEST_F(DrawingRecorder, ReplaysSolidOperationsWithLocalReferencesAndElevation)
 {
     auto &s = window.current()->session;
@@ -84,6 +91,7 @@ TEST_F(DrawingRecorder, ReplaysSolidOperationsWithLocalReferencesAndElevation)
     EXPECT_TRUE(out->session.model().entities.empty());
 }
 
+/// 验证文字与标注回放不影响板件模板的尺寸参数。
 TEST_F(DrawingRecorder, ReplaysDimensionsAndTextWithoutChangingPlateParameters)
 {
     auto *page = window.current();
@@ -112,6 +120,7 @@ TEST_F(DrawingRecorder, ReplaysDimensionsAndTextWithoutChangingPlateParameters)
     EXPECT_NEAR(std::get<Dimension>(std::next(m.entities.rbegin())->second.geometry).measurement(), 12, 1e-7);
 }
 
+/// 验证块、镜像和阵列录制一次提交并可整体撤销。
 TEST_F(DrawingRecorder, ReplaysBlockMirrorAndArraysAsOneCommand)
 {
     auto *page = window.current();
@@ -134,6 +143,7 @@ TEST_F(DrawingRecorder, ReplaysBlockMirrorAndArraysAsOneCommand)
     EXPECT_TRUE(out->session.model().entities.empty());
 }
 
+/// 验证整段板件回放及带参数插件发布。
 TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
 {
     auto *page = window.current();
@@ -211,6 +221,7 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     int dialogs = 0;
     QTimer answer;
     QObject::connect(&answer, &QTimer::timeout, &window,
+                     // 在定时器回调中按测试条件接受或拒绝参数表单，并验证成功案例的字段。
                      [&]
                      {
                          auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -262,6 +273,7 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     dir.setAutoRemove(false);
 }
 
+/// 验证改变模板尺寸后仍区分原始圆半径，并保留录制的改半径操作。
 TEST_F(DrawingRecorder, KeepsDistinctRadiiAndRecordedRadiusEditsWhenResizing)
 {
     auto &s = window.current()->session;
@@ -288,6 +300,7 @@ TEST_F(DrawingRecorder, KeepsDistinctRadiiAndRecordedRadiusEditsWhenResizing)
     EXPECT_EQ(second.radius, 7.25);
 }
 
+/// 验证回放绑定当前目标图的对象，后续步骤失败时回滚所有编辑。
 TEST_F(DrawingRecorder, BindsExistingObjectsWithoutSourceHandlesAndRollsBackLateErrors)
 {
     auto &s = window.current()->session;
@@ -335,6 +348,7 @@ TEST_F(DrawingRecorder, BindsExistingObjectsWithoutSourceHandlesAndRollsBackLate
     EXPECT_EQ(firstDifference(ready, other.model()), "");
 }
 
+/// 验证副本操作产生的局部引用，以及同类选集要求明确映射顺序。
 TEST_F(DrawingRecorder, LocalReferencesFollowCopiesAndAmbiguousSelectionNeedsExplicitOrder)
 {
     auto *page = window.current();
@@ -375,6 +389,7 @@ TEST_F(DrawingRecorder, LocalReferencesFollowCopiesAndAmbiguousSelectionNeedsExp
     EXPECT_EQ(std::get<Line>(other.model().entities.at(second).geometry).start.x, 6);
 }
 
+/// 验证桌面命令可被录制，参数有效且回放成功后才可发布。
 TEST_F(DrawingRecorder, RecordsThroughDesktopAndValidatesParametersBeforeEnablingPublication)
 {
     auto *page = window.current();
@@ -403,6 +418,8 @@ TEST_F(DrawingRecorder, RecordsThroughDesktopAndValidatesParametersBeforeEnablin
     EXPECT_EQ(code.count("cad.draw.circle"), 4);
     QTest::keyClick(preview, Qt::Key_Return, Qt::ControlModifier);
     EXPECT_EQ(preview->toPlainText(), code);
+    // 按对象名查找录制器的参数输入框。
+    // 参数 id 为录制器字段的对象名后缀。
     auto field = [&](const char *id) { return rec->findChild<QLineEdit *>(QString("rec.") + id); };
     ASSERT_TRUE(field("insert_x") && field("insert_y") && field("length") && field("height"));
     EXPECT_FALSE(field("diameter"));
@@ -439,6 +456,7 @@ TEST_F(DrawingRecorder, RecordsThroughDesktopAndValidatesParametersBeforeEnablin
     EXPECT_EQ(field("insert_y")->text(), "45");
 }
 
+/// 验证鼠标输入可录制，用户可撤销不支持的步骤再结束。
 TEST_F(DrawingRecorder, MouseInputAndUnsupportedStepsCanBeCorrectedBeforeStopping)
 {
     auto *page = window.current();
@@ -464,6 +482,7 @@ TEST_F(DrawingRecorder, MouseInputAndUnsupportedStepsCanBeCorrectedBeforeStoppin
     EXPECT_EQ(std::get<Line>(model.entities.begin()->second.geometry).end.x, 100);
 }
 
+/// 验证选集变化重建目标绑定，关闭源图后脚本仍可使用。
 TEST_F(DrawingRecorder, RebindsRolesOnSelectionChangeAndKeepsScriptWhenSourceCloses)
 {
     auto *page = window.current();
@@ -478,6 +497,7 @@ TEST_F(DrawingRecorder, RebindsRolesOnSelectionChangeAndKeepsScriptWhenSourceClo
     QTimer answer;
     auto choice = QMessageBox::Cancel;
     QObject::connect(&answer, &QTimer::timeout, &window,
+                     // 等待放弃录制的确认框进入模态状态，再按预设决定点击按钮。
                      [&]
                      {
                          if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
@@ -502,6 +522,8 @@ TEST_F(DrawingRecorder, RebindsRolesOnSelectionChangeAndKeepsScriptWhenSourceClo
     page->execute("CIRCLE 20,0 2");
     auto &dest = page->session;
     auto first = dest.model().entities.begin()->first, second = dest.model().entities.rbegin()->first;
+    // 在指定回放角色的下拉框中选择目标。
+    // 参数 role 为目标角色标识，index 为要选中的下拉项索引。
     auto choose = [&](int role, int index) { rec->findChild<QComboBox *>(QString("rec.target_%1").arg(role))->setCurrentIndex(index); };
     dest.select({first, second}, false, false);
     page->changed();
@@ -524,6 +546,7 @@ TEST_F(DrawingRecorder, RebindsRolesOnSelectionChangeAndKeepsScriptWhenSourceClo
     EXPECT_EQ(std::get<Circle>(dest.model().entities.at(second).geometry).center.x, 21);
 }
 
+/// 验证自动匹配仅考虑要求的实体类型，并能回放脚本写入。
 TEST_F(DrawingRecorder, AutoMatchesOnlyTheRequestedTypeAndReplaysScriptedEdits)
 {
     auto *page = window.current();

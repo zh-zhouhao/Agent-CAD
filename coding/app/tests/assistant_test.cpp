@@ -43,38 +43,49 @@ protected:
     QPushButton *confirm = nullptr;
     const QString root = QString::fromWCharArray(AGENTCAD_TEST_SCRIPT_ROOT);
 
+    /// 按标识查找助手测试界面的按钮。
+    /// @param name 省略 ai. 前缀的对象名。
     QPushButton *button(const QString &name)
     {
         return panel->findChild<QPushButton *>("ai." + name);
     }
 
+    /// 按标识查找助手测试界面的输入框。
+    /// @param name 省略 ai. 前缀的对象名。
     QLineEdit *field(const QString &name)
     {
         return panel->findChild<QLineEdit *>("ai." + name);
     }
 
+    /// 通过 Python 控制台在助手用例的图纸中执行准备代码。
+    /// @param text 要执行的 Python 代码。
     void run(const QString &text)
     {
         window.scripts.console(*page, text, true);
     }
 
+    /// 运行孔位样例，建立用例所需的图形。
     void sample()
     {
         window.scripts.execute(*page, "script", root + "/examples/assistant_holes.py");
     }
 
+    /// 触发孔位修正和表格的本地方案预览。
     void preview()
     {
         intent->setCurrentIndex(3);
         button("local")->click();
     }
 
+    /// 准备独立工作区、图纸和助手面板供用例使用。
     void SetUp() override
     {
         ASSERT_TRUE(dir.isValid());
         window.setAttribute(Qt::WA_DontShowOnScreen);
         auto *docks = qobject_cast<ads::CDockManager *>(window.centralWidget());
         QObject::connect(docks, &ads::CDockManager::floatingWidgetCreated,
+                         // 标记测试停靠面板不显示在屏幕上。
+                         // 参数 frame 为测试窗口中的停靠面板容器。
                          [](ads::CFloatingDockContainer *frame) { frame->setAttribute(Qt::WA_DontShowOnScreen); });
         window.loadPreferences(dir.filePath("prefs.ini"));
         window.addDrawing();
@@ -95,6 +106,7 @@ protected:
     }
 };
 
+/// 验证确认时只修改不合格孔和受影响的表格单元，并形成一次撤销。
 TEST_F(CadAssistant, ConfirmChangesOnlyBadHolesAndRefreshesExistingCellsInOneUndo)
 {
     sample();
@@ -143,6 +155,7 @@ assert [e.text for e in items if e.type=="TEXT"].count("14.000")==8
     EXPECT_EQ(firstDifference(corrected, s.model()), "");
 }
 
+/// 验证只生成表格时使用实测孔位，只修正孔位时保留表格。
 TEST_F(CadAssistant, TableOnlyUsesMeasuredHolesAndRepairOnlyLeavesTheTableUntouched)
 {
     sample();
@@ -183,6 +196,7 @@ assert any(e.type=="TEXT" and e.text=="12.000" for e in items)
     EXPECT_EQ(firstDifference(before, session.model()), "");
 }
 
+/// 验证失效方案、未知孔位表和锁定图层无法提交。
 TEST_F(CadAssistant, InvalidatesStalePlansAndRejectsUnknownTablesAndLockedLayers)
 {
     sample();
@@ -221,6 +235,7 @@ TEST_F(CadAssistant, InvalidatesStalePlansAndRejectsUnknownTablesAndLockedLayers
     EXPECT_FALSE(window.current()->session.modified());
 }
 
+/// 验证可生成新表，且修复后建表失败会回滚整次操作。
 TEST_F(CadAssistant, GeneratesANewTableAndRollsBackIfTheTableFailsAfterRepair)
 {
     window.scripts.manage("load", root + "/plugins/flange/plugin.json");
@@ -231,6 +246,7 @@ TEST_F(CadAssistant, GeneratesANewTableAndRollsBackIfTheTableFailsAfterRepair)
     // 故意让表的两列因浮点精度重合。前面的修孔必须随着绘表失败一并回滚。
     rule["tx"] = 1e19;
     QJsonObject args{{"rule", rule}, {"intent", "repair_table"}};
+    // 把测试参数对象序列化成紧凑的 JSON 请求文本。
     auto data = [&] { return QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)); };
     auto plan = QJsonDocument::fromJson(window.scripts.execute(*page, "assistant_plan", data()).toUtf8()).object();
     ASSERT_FALSE(plan.value("stamp").toString().isEmpty());
@@ -247,12 +263,15 @@ TEST_F(CadAssistant, GeneratesANewTableAndRollsBackIfTheTableFailsAfterRepair)
     EXPECT_EQ(firstDifference(before, page->session.model()), "");
 }
 
+/// 验证绘圆方案校验图层和参数，并能回滚复核失败。
 TEST_F(CadAssistant, CirclePlanChecksLayerStateParametersAndRollsBackFailedVerification)
 {
     auto &session = page->session;
     const auto empty = session.model();
     QJsonObject args{{"x", 1}, {"y", -2}, {"radius", 3.5}, {"layer", "Parts"}};
     QJsonObject request{{"intent", "draw_circle"}};
+    // 把当前参数交给脚本控制器的指定动作，并解析返回对象。
+    // 参数 action 为脚本控制器动作名。
     auto invoke = [&](const char *action)
     {
         request["args"] = args;
@@ -319,6 +338,7 @@ finally:
     EXPECT_EQ(firstDifference(existing, session.model()), "");
 }
 
+/// 验证知识库匹配规则以及不合规条目的拒绝行为。
 TEST_F(CadAssistant, KnowledgeMatchesRulesAndFailsClosedOnInvalidEntries)
 {
     auto entries = assistant::readKnowledge(QApplication::applicationDirPath() + "/knowledge/hole_rules.json");
@@ -347,13 +367,16 @@ public:
     QStringList actions;
     QList<QByteArray> replies;
 
+    /// 为本地网关测试接入回环请求处理，收集输入并发送预设回复。
     TestGateway()
     {
         connect(this, &QTcpServer::newConnection, this,
+                // 接受测试网关的新连接，并为它配置独立的请求缓冲区。
                 [this]
                 {
                     auto *peer = nextPendingConnection();
                     connect(peer, &QTcpSocket::readyRead, peer,
+                            // 收齐完整请求后记录头部和正文，再按测试顺序回应或暂缓回应。
                             [this, peer, buffer = QByteArray{}]() mutable
                             {
                                 buffer += peer->readAll();
@@ -369,6 +392,8 @@ public:
                                     return;
                                 headers.append(head);
                                 bodies.append(buffer.mid(end + 4, length));
+                                // 向测试连接发送完整 JSON 响应并关闭连接。
+                                // 参数 body 为响应正文。
                                 auto respond = [peer](const QByteArray &body)
                                 {
                                     peer->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
@@ -393,6 +418,7 @@ public:
     }
 };
 
+/// 验证空白图纸可通过网关问候，无需匹配知识库。
 TEST_F(CadAssistant, BareGatewayGreetsOnEmptyDrawingAndDoesNotRequireKnowledge)
 {
     TestGateway gateway;
@@ -408,6 +434,7 @@ TEST_F(CadAssistant, BareGatewayGreetsOnEmptyDrawingAndDoesNotRequireKnowledge)
     panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
     const auto revision = page->session.revision();
     button("send")->click();
+    // 等待请求结束并重新启用发送。
     ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
     EXPECT_TRUE(output->toPlainText().contains("你好，我是制图助手。")) << output->toPlainText().toStdString();
     ASSERT_EQ(gateway.bodies.size(), 1);
@@ -421,6 +448,7 @@ TEST_F(CadAssistant, BareGatewayGreetsOnEmptyDrawingAndDoesNotRequireKnowledge)
     EXPECT_EQ(task->toPlainText(), "你好");
     panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
     button("send")->click();
+    // 等待当前助手流程返回空闲。
     ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
     ASSERT_EQ(gateway.bodies.size(), 2) << output->toPlainText().toStdString();
     EXPECT_TRUE(gateway.headers.last().startsWith("POST /v1/chat/completions HTTP/1.1"));
@@ -439,6 +467,7 @@ struct TemporaryGatewayKey
     GatewayKey store;
     QString endpoint;
 
+    /// 清理用例在系统凭据库写入的临时密钥。
     ~TemporaryGatewayKey()
     {
         EXPECT_TRUE(store.forget(endpoint));
@@ -446,6 +475,7 @@ struct TemporaryGatewayKey
 };
 } // namespace
 
+/// 验证复用较早的工作区时仍可找到对应的保存密钥。
 TEST(DesktopStartup, KeepsSavedKeyWhenReusingAnEarlierWorkspace)
 {
     // 不依赖绘图内核，只用临时工作区中的合成凭据验证升级和目录隔离。
@@ -471,6 +501,7 @@ TEST(DesktopStartup, KeepsSavedKeyWhenReusingAnEarlierWorkspace)
     }
 }
 
+/// 验证密钥按工作区及解析后的地址隔离，并拒绝无效更新。
 TEST_F(CadAssistant, GatewayKeyIsBoundToProfileAndResolvedPathAndRejectsBadUpdates)
 {
     const auto path = dir.filePath("prefs.ini");
@@ -496,6 +527,7 @@ TEST_F(CadAssistant, GatewayKeyIsBoundToProfileAndResolvedPathAndRejectsBadUpdat
     EXPECT_TRUE(restored.isEmpty());
 }
 
+/// 验证请求可以使用已保存的密钥，界面不回填原文，且支持换钥和删除。
 TEST_F(CadAssistant, RestoresSavedKeyForRequestsWithoutRevealingItAndSupportsRotationAndRemoval)
 {
     TestGateway gateway;
@@ -513,6 +545,8 @@ TEST_F(CadAssistant, RestoresSavedKeyForRequestsWithoutRevealingItAndSupportsRot
     // 重新创建面板，只用设置文件和 Windows 凭据恢复。不能复用旧窗口的内存或授权。
     AssistantPanel reopened(window, path);
     reopened.setAttribute(Qt::WA_DontShowOnScreen);
+    // 查找并点击重开窗口中指定的助手按钮。
+    // 参数 name 为助手按钮对象名的后缀。
     const auto click = [&](const QString &name) { reopened.findChild<QPushButton *>("ai." + name)->click(); };
     auto *entry = reopened.findChild<QLineEdit *>("ai.key");
     auto *endpoint = reopened.findChild<QLineEdit *>("ai.endpoint");
@@ -527,12 +561,14 @@ TEST_F(CadAssistant, RestoresSavedKeyForRequestsWithoutRevealingItAndSupportsRot
     click("test");
     EXPECT_TRUE(result->text().contains("授权"));
     EXPECT_TRUE(gateway.bodies.isEmpty());
+    // 排入成功响应、授权并发起连接测试，等待收到请求且界面报告成功。
     const auto probe = [&]
     {
         gateway.replies << R"({"output_text":"ok"})";
         consent->setChecked(true);
         const auto count = gateway.headers.size();
         click("test");
+        // 等待网关收到本次请求，且界面显示连接成功。
         return QTest::qWaitFor([&] { return gateway.headers.size() == count + 1 && result->text().contains("连接成功"); }, 5000);
     };
     ASSERT_TRUE(probe());
@@ -551,9 +587,12 @@ TEST_F(CadAssistant, RestoresSavedKeyForRequestsWithoutRevealingItAndSupportsRot
     EXPECT_FALSE(gateway.headers.last().toLower().contains("authorization:"));
     endpoint->setText(address);
     EXPECT_TRUE(forget->isEnabled());
+    // 安排回答凭据删除确认框，再触发忘记密钥操作。
+    // 参数 decision 为确认框中要点击的标准按钮。
     const auto remove = [&](QMessageBox::StandardButton decision)
     {
         QTimer::singleShot(0, &reopened,
+                           // 在对话框的事件循环内点击预设的确认或取消按钮。
                            [&reopened, decision]
                            {
                                auto *box = reopened.findChild<QMessageBox *>();
@@ -580,6 +619,7 @@ TEST_F(CadAssistant, RestoresSavedKeyForRequestsWithoutRevealingItAndSupportsRot
         EXPECT_FALSE(body.contains("synthetic-"));
 }
 
+/// 验证网关只接收允许的统计信息，写图仍由本地确认控制。
 TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
 {
     EXPECT_TRUE(QSslSocket::supportsSsl());
@@ -617,6 +657,7 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     EXPECT_TRUE(panel->window()->grab().save("assistant-model.png"));
     button("settings")->click();
     button("send")->click();
+    // 等待助手方案进入可确认状态。
     ASSERT_TRUE(QTest::qWaitFor([&] { return confirm->isEnabled(); }, 6000)) << output->toPlainText().toStdString();
     ASSERT_EQ(gateway.bodies.size(), 2);
     for (int i = 0; i < gateway.bodies.size(); ++i)
@@ -642,16 +683,19 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     EXPECT_EQ(firstDifference(before, page->session.model()), "");
     task->setPlainText("尝试未开放的操作");
     button("send")->click();
+    // 等待当前请求处理完毕并恢复发送按钮。
     ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
     EXPECT_FALSE(confirm->isEnabled());
     EXPECT_TRUE(output->toPlainText().contains("未开放的动作"));
     task->setPlainText("当前图里有多少个实体");
     button("send")->click();
+    // 等待助手再次接收任务。
     ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
     EXPECT_TRUE(output->toPlainText().contains("请按知识库核查孔位。"));
     EXPECT_FALSE(confirm->isEnabled());
     task->setPlainText("等待取消测试");
     button("send")->click();
+    // 等待测试网关记录第五次请求。
     ASSERT_TRUE(QTest::qWaitFor([&] { return gateway.bodies.size() == 5; }, 5000));
     button("cancel")->click();
     EXPECT_TRUE(button("send")->isEnabled());
@@ -670,6 +714,7 @@ TEST_F(CadAssistant, GatewayReceivesOnlyStatisticsAndCannotPerformWrites)
     EXPECT_EQ(firstDifference(before, page->session.model()), "");
 }
 
+/// 验证连接测试和仅对话模式均不执行绘图动作或发送图纸明细。
 TEST_F(CadAssistant, ConnectionTestAndChatOnlyCannotSubmitActionsOrIncludeDrawingFacts)
 {
     TestGateway gateway;
@@ -696,6 +741,7 @@ TEST_F(CadAssistant, ConnectionTestAndChatOnlyCannotSubmitActionsOrIncludeDrawin
     EXPECT_TRUE(gateway.bodies.isEmpty());
     consent->setChecked(true);
     button("test")->click();
+    // 等待界面显示连接测试成功。
     ASSERT_TRUE(QTest::qWaitFor([&] { return result->text().contains("连接成功"); }, 5000)) << result->text().toStdString();
     EXPECT_TRUE(result->text().contains("你好，连接正常。"));
     EXPECT_EQ(task->toPlainText(), "本地任务原文");
@@ -708,6 +754,7 @@ TEST_F(CadAssistant, ConnectionTestAndChatOnlyCannotSubmitActionsOrIncludeDrawin
     chat->setChecked(true);
     EXPECT_TRUE(button("local")->isHidden());
     button("send")->click();
+    // 等待助手处理响应后恢复发送按钮。
     ASSERT_TRUE(QTest::qWaitFor([&] { return button("send")->isEnabled(); }, 5000));
     ASSERT_EQ(gateway.bodies.size(), 2);
     EXPECT_TRUE(output->toPlainText().contains("only text"));
@@ -723,12 +770,14 @@ TEST_F(CadAssistant, ConnectionTestAndChatOnlyCannotSubmitActionsOrIncludeDrawin
     }
     tabs->setCurrentIndex(1);
     button("test")->click();
+    // 等待测试网关记录第三次请求。
     ASSERT_TRUE(QTest::qWaitFor([&] { return gateway.bodies.size() == 3; }, 5000));
     button("test")->click();
     EXPECT_TRUE(result->text().contains("取消"));
     EXPECT_EQ(page->session.revision(), revision);
 }
 
+/// 验证地址只补全 API 根路径，并拒绝不受支持的响应。
 TEST_F(CadAssistant, NormalizesOnlyApiRootsAndRejectsUntrustedResponses)
 {
     using namespace assistant;
@@ -753,6 +802,8 @@ TEST_F(CadAssistant, NormalizesOnlyApiRootsAndRejectsUntrustedResponses)
     EXPECT_THROW(parse(Stage::Inspect, R"({"status":"completed","output":[{"type":"function_call"}]})"), std::runtime_error);
     EXPECT_THROW(parse(Stage::Inspect, R"({"choices":[{"message":{"content":"x","tool_calls":[{}]},"finish_reason":"stop"}]})"), std::runtime_error);
     EXPECT_THROW(parse(Stage::Inspect, R"({"choices":[{"message":{"content":"x"},"finish_reason":"length"}]})"), std::runtime_error);
+    // 检查无效响应被拒绝，诊断包含预期内容且不会带回敏感样例。
+    // 参数 bytes 为待解析的响应正文，expected 为预期诊断的子串。
     const auto diagnose = [](const QByteArray &bytes, const char *expected)
     {
         try
@@ -777,6 +828,9 @@ TEST_F(CadAssistant, NormalizesOnlyApiRootsAndRejectsUntrustedResponses)
 
 namespace
 {
+/// 构造兼容 OpenAI Chat 的测试回复。
+/// @param json 助手消息正文。
+/// @param reason 回复结束原因。
 QByteArray modelReply(const QString &json, const QString &reason = "stop")
 {
     const QJsonObject item{{"finish_reason", reason}, {"message", QJsonObject{{"content", json}}}};
@@ -784,6 +838,7 @@ QByteArray modelReply(const QString &json, const QString &reason = "stop")
 }
 } // namespace
 
+/// 验证空白图纸绘圆可预览和取消，确认后在历史中形成一步。
 TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoableProjectEdit)
 {
     TestGateway gateway;
@@ -801,10 +856,12 @@ TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoablePro
     const auto revision = s.revision();
     auto *locate = button("locate");
     ASSERT_TRUE(locate && locate->isHidden());
+    // 通过助手面板发送当前测试任务并等待预览或失败，返回是否可确认。
     auto send = [&]
     {
         panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText(text);
         button("send")->click();
+        // 等待助手进入预览或返回空闲，再检查最终是否可确认。
         return QTest::qWaitFor([&] { return confirm->isEnabled() || button("send")->isEnabled(); }, 5000) && confirm->isEnabled();
     };
     ASSERT_TRUE(send()) << output->toPlainText().toStdString();
@@ -865,6 +922,7 @@ TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoablePro
     EXPECT_EQ(firstDifference(drawn, s.model()), "");
 }
 
+/// 验证 Responses 绘圆服从对话模式、选集和方案有效性。
 TEST_F(CadAssistant, CircleViaResponsesRespectsChatModeSelectionAndInvalidation)
 {
     TestGateway gateway;
@@ -877,11 +935,13 @@ TEST_F(CadAssistant, CircleViaResponsesRespectsChatModeSelectionAndInvalidation)
     auto *chat = panel->findChild<QCheckBox *>("ai.chatOnly");
     auto *task = panel->findChild<QPlainTextEdit *>("ai.task");
     task->setPlainText("在 (-5,2) 处画一个直径 9 的圆");
+    // 排入测试响应并发送画圆任务，等待助手切到可确认状态或回到空闲。
     auto send = [&]
     {
         gateway.replies << reply;
         task->setPlainText("在 (-5,2) 处画一个直径 9 的圆");
         button("send")->click();
+        // 等待画圆请求处理完毕，再检查是否进入预览。
         return QTest::qWaitFor([&] { return confirm->isEnabled() || button("send")->isEnabled(); }, 5000) && confirm->isEnabled();
     };
     auto &s = page->session;
@@ -921,6 +981,7 @@ TEST_F(CadAssistant, CircleViaResponsesRespectsChatModeSelectionAndInvalidation)
     EXPECT_FALSE(window.current()->session.modified());
 }
 
+/// 验证本地对话可将唯一圆的目标尺寸减半并继续追问。
 TEST_F(CadAssistant, DialogueHalvesTheOnlyCircleAndFollowsUpWithoutAGateway)
 {
     auto &s = page->session;
@@ -985,10 +1046,13 @@ TEST_F(CadAssistant, DialogueHalvesTheOnlyCircleAndFollowsUpWithoutAGateway)
     EXPECT_EQ(firstDifference(changed, s.model()), "");
 }
 
+/// 验证只追问缺失的绘圆参数，并清除不再适用的草稿。
 TEST_F(CadAssistant, DialogueAsksOnlyForMissingCircleParametersAndDiscardsObsoleteDrafts)
 {
     auto *task = panel->findChild<QPlainTextEdit *>("ai.task");
     auto *tabs = panel->findChild<QTabWidget *>("ai.tabs");
+    // 提交任务文本，检查是否立即生成可确认的助手方案。
+    // 参数 text 为要提交的任务文本。
     const auto ask = [&](const QString &text)
     {
         task->setPlainText(text);
@@ -1026,12 +1090,15 @@ TEST_F(CadAssistant, DialogueAsksOnlyForMissingCircleParametersAndDiscardsObsole
     EXPECT_TRUE(page->session.model().entities.empty());
 }
 
+/// 验证多个圆的目标消歧、选集优先和失效目标拒绝。
 TEST_F(CadAssistant, DialogueDisambiguatesCirclesRespectsSelectionAndRejectsStaleTargets)
 {
     auto &s = page->session;
     run("doc=cad.context.active_document\na=cad.draw.circle((0,0),6)\nb=cad.draw.circle((60,0),8)\ncad.draw.line((0,1),(0,3))");
     const auto original = s.model();
     const auto first = original.entities.begin()->first, last = original.entities.rbegin()->first;
+    // 在助手面板输入并发送任务，返回确认按钮当前是否可用。
+    // 参数 text 为要提交的任务文本。
     auto ask = [&](QString text)
     {
         panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText(text);
@@ -1075,9 +1142,12 @@ TEST_F(CadAssistant, DialogueDisambiguatesCirclesRespectsSelectionAndRejectsStal
     EXPECT_FALSE(ask("半径减半"));
 }
 
+/// 验证本地对话绘制、测量、移动、复制和改层的撤销行为。
 TEST_F(CadAssistant, DialogueCreatesMeasuresMovesCopiesAndChangesLayersWithUndo)
 {
     auto &s = page->session;
+    // 发送任务并检查确认前模型维持原样，确认后判断模型是否发生编辑。
+    // 参数 text 为要执行的任务文本。
     auto send = [&](QString text)
     {
         panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText(text);
@@ -1119,6 +1189,7 @@ TEST_F(CadAssistant, DialogueCreatesMeasuresMovesCopiesAndChangesLayersWithUndo)
     EXPECT_FALSE(send("画直线(0,0)到(0,0)"));
 }
 
+/// 验证发送给模型的后续对话与本地几何上下文分离。
 TEST_F(CadAssistant, DialogueKeepsModelFollowupsSeparateFromLocalGeometry)
 {
     TestGateway gateway;
@@ -1127,13 +1198,17 @@ TEST_F(CadAssistant, DialogueKeepsModelFollowupsSeparateFromLocalGeometry)
     field("model")->setText("dialog");
     panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
     auto *task = panel->findChild<QPlainTextEdit *>("ai.task");
+    // 排入模型回复并发送问题，等待出现预览或恢复发送。
+    // 参数 question 为要提交的用户问题，reply 为要注入的模型回复。
     auto ask = [&](const QString &question, const QString &reply)
     {
         gateway.replies << modelReply(reply);
         task->setPlainText(question);
         button("send")->click();
+        // 等待测试问题得到可确认方案或普通答复。
         return QTest::qWaitFor([&] { return confirm->isEnabled() || button("send")->isEnabled(); }, 5000);
     };
+    // 从网关最近一条请求中解析最后一条消息的 JSON 内容。
     const auto input = [&]
     {
         const auto messages = QJsonDocument::fromJson(gateway.bodies.last()).object()["messages"].toArray();
@@ -1190,9 +1265,12 @@ TEST_F(CadAssistant, DialogueKeepsModelFollowupsSeparateFromLocalGeometry)
     EXPECT_FALSE(input().contains("recent"));
 }
 
+/// 验证助手协议拒绝由网关指定内部目标，并检查工具参数形状。
 TEST_F(CadAssistant, DialogueProtocolRejectsUnsafeTargetsAndValidatesToolShapes)
 {
     using namespace assistant;
+    // 构造网关响应，再按指定阶段校验工具参数。
+    // 参数 actionName 为工具动作名称，json 为工具参数的 JSON 文本，stage 为助手协议阶段。
     const auto parseTool = [](const QString &actionName, const QString &json, Stage stage = Stage::Inspect)
     {
         const auto reply = QString(R"({"action":"%1","message":"x","args":%2})").arg(actionName, json);
@@ -1217,9 +1295,12 @@ TEST_F(CadAssistant, DialogueProtocolRejectsUnsafeTargetsAndValidatesToolShapes)
     EXPECT_EQ(parseTool("resize_circle", R"({"radius":5})", Stage::Chat).action, "answer");
 }
 
+/// 验证绘圆协议接受一种尺寸输入，并拒绝非法参数。
 TEST_F(CadAssistant, CircleProtocolNormalizesOneSizeAndRejectsUnsafeArguments)
 {
     using namespace assistant;
+    // 构造画圆工具调用的测试响应。
+    // 参数 args 为画圆参数的 JSON 文本。
     const auto circle = [](const QString &args) { return modelReply(R"({"action":"draw_circle","message":"请核对参数","args":)" + args + "}"); };
     const auto body = circle(R"({"x":-4.25,"y":0,"diameter":7.5})");
     auto decision = parse(Stage::Inspect, body);
@@ -1238,6 +1319,7 @@ TEST_F(CadAssistant, CircleProtocolNormalizesOneSizeAndRejectsUnsafeArguments)
         EXPECT_THROW(parse(Stage::Inspect, circle(args)), std::runtime_error) << args;
 }
 
+/// 验证孔位方案要先经过本地检查，未开放的参数会被拒绝。
 TEST_F(CadAssistant, ProtocolRejectsProposalsBeforeTheLocalCheckAndUnexpectedArguments)
 {
     using namespace assistant;

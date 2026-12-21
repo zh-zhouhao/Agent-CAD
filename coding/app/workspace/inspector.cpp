@@ -19,17 +19,22 @@ namespace agentcad
 {
 namespace
 {
+/// 把模型坐标格式化为属性面板可读的字符串。
+/// @param p 要显示的模型点。
 QString formatPoint(Point3d p)
 {
     return QString("%1, %2, %3").arg(p.x, 0, 'g', 9).arg(p.y, 0, 'g', 9).arg(p.z, 0, 'g', 9);
 }
 
+/// 将模型中的宽字符串名称转换为 Qt 显示文本。
+/// @param value 模型名称。
 QString displayName(const std::wstring &value)
 {
     return QString::fromStdWString(value);
 }
 } // namespace
 
+/// 按过滤输入控制图层行的可见性，再同步图层动作。
 void Workspace::filterLayers()
 {
     const auto filter = layerFilter_->text().trimmed();
@@ -41,6 +46,7 @@ void Workspace::filterLayers()
     syncLayerActions();
 }
 
+/// 按当前图层、锁定状态和选集更新图层操作按钮。
 void Workspace::syncLayerActions()
 {
     const auto *row = layers_->currentItem();
@@ -65,8 +71,10 @@ void Workspace::syncLayerActions()
     hideLayer_->setEnabled(!state.frozen);
 }
 
+/// 根据当前画布重建图层、对象属性、摘要和相关工具状态。
 void Workspace::sync()
 {
+    // 刷新会清空并重建图层列表，屏蔽选择信号以免把界面回显当成用户切层。
     const QSignalBlocker block(layers_);
     syncActions();
     currentLayer_->clear();
@@ -108,6 +116,8 @@ void Workspace::sync()
                           .arg(model.entities.size())
                           .arg(model.layers.size()));
     selection_->setText(session.selection().empty() ? "当前图纸" : QString("已选择  %1  个对象").arg(session.selection().size()));
+    // 添加一行属性，并为可编辑项保存命令草稿。
+    // 参数 label 为左列属性名，value 为右列属性值，edit 为双击时使用的命令文本，空值表示只读。
     auto entry = [&](const QString &label, const QString &value, const QString &edit = {})
     {
         const int row = properties_->rowCount();
@@ -118,6 +128,7 @@ void Workspace::sync()
         auto *cell = new QTableWidgetItem(value);
         cell->setToolTip(value);
         properties_->setItem(row, 1, cell);
+        // 可编辑行把命令文本单独存入 UserRole，供双击处理读取，显示值仍放在表格中。
         if (!edit.isEmpty())
         {
             cell->setData(Qt::UserRole, edit);
@@ -136,6 +147,8 @@ void Workspace::sync()
     const auto id = *session.selection().begin();
     const auto &item = model.entities.at(id);
     const bool writable = item.planar() && !model.layers.at(item.layer).locked;
+    // 为可写点属性生成包含当前坐标的编辑命令。
+    // 参数 op 为编辑命令名，p 为当前模型点。
     auto editPoint = [&](const QString &op, Point3d p)
     { return writable ? op + " " + QString::number(p.x, 'g', 17) + "," + QString::number(p.y, 'g', 17) : QString(); };
     entry("类型", displayName(item.type()));

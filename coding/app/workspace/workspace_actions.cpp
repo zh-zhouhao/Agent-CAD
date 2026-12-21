@@ -38,6 +38,12 @@ class ActionRegistry final : public QObject
 public:
     using QObject::QObject;
 
+    /// 注册并配置可供多个界面入口共用的动作。
+    /// @param menu 拥有动作的菜单。
+    /// @param id 动作稳定标识。
+    /// @param glyph 动作图标。
+    /// @param label 菜单显示文字。
+    /// @param key 可选快捷键。
     QAction *add(QMenu *menu, const char *id, Glyph glyph, const QString &label, const QKeySequence &key = {})
     {
         auto *item = menu->addAction(icon(glyph), label);
@@ -49,6 +55,8 @@ public:
         return item;
     }
 
+    /// 按照稳定标识返回先前注册的动作。
+    /// @param id 用于查找的动作标识。
     QAction *get(const char *id) const
     {
         return items_.at(id);
@@ -58,6 +66,7 @@ private:
     absl::flat_hash_map<std::string, QAction *> items_;
 };
 
+/// 创建菜单、工具栏、快捷键和状态栏开关，并绑定行为。
 void Workspace::buildActions()
 {
     actions_ = new ActionRegistry(this);
@@ -73,10 +82,14 @@ void Workspace::buildActions()
     menuBar()->setCornerWidget(brand, Qt::TopLeftCorner);
 
     auto *files = menuBar()->addMenu("文件(&F)");
+    // 注册动作并连接触发信号，处理函数抛出的标准异常统一写入命令日志。
+    // 参数 menu 为动作所属菜单，id 为动作标识，glyph 为图标类型，label 为动作显示名称，
+    // key 为快捷键，handler 为触发时执行的回调。
     auto action = [this](QMenu *menu, const char *id, Glyph glyph, const QString &label, const QKeySequence &key, auto handler)
     {
         auto *item = actions_->add(menu, id, glyph, label, key);
         connect(item, &QAction::triggered, this,
+                // 执行菜单动作的处理器，异常统一写入工作区日志。
                 [this, handler]
                 {
                     try
@@ -90,15 +103,20 @@ void Workspace::buildActions()
                 });
         return item;
     };
+    // 通过新建动作创建并切换到空白图纸。
     action(files, "new", Glyph::New, "新建", QKeySequence::New, [this] { addDrawing(); });
+    // 通过打开动作选择并打开已有图纸。
     action(files, "open", Glyph::Open, "打开", QKeySequence::Open, [this] { open(); });
     recentMenu_ = files->addMenu("最近打开");
     recentMenu_->setObjectName("recentFiles");
     connect(recentMenu_, &QMenu::aboutToShow, this, &Workspace::populateRecent);
     files->addSeparator();
+    // 注册针对当前图纸的保存动作。
+    // 参数 id 为动作标识，glyph 为图标类型，label 为动作显示名称，mode 为保存模式，key 为快捷键。
     auto saveAction = [&](const char *id, Glyph glyph, const QString &label, SaveMode mode, const QKeySequence &key)
     {
         action(files, id, glyph, label, key,
+               // 用户触发保存时再读取当前图纸和登记的保存模式。
                [this, mode]
                {
                    if (current())
@@ -113,6 +131,7 @@ void Workspace::buildActions()
     files->addSeparator();
     connect(files->addAction("立即创建恢复副本"), &QAction::triggered, this, &Workspace::checkpoint);
     connect(files->addAction("检查未恢复图纸…"), &QAction::triggered, this,
+            // 按需打开待恢复图纸列表，无候选时输出提示。
             [this]
             {
                 if (RecoverySlot::pending(recoveryRoot_).isEmpty())
@@ -122,16 +141,24 @@ void Workspace::buildActions()
             });
     files->addSeparator();
 
+    // 把当前标签交给关闭流程处理。
     action(files, "close", Glyph::Close, "关闭当前图纸", QKeySequence::Close, [this] { closeTab(tabs_->currentIndex()); });
     auto *edit = menuBar()->addMenu("编辑(&E)");
+    // 通过命令行的统一入口撤销。
     action(edit, "undo", Glyph::Undo, "撤销", QKeySequence::Undo, [this] { command("UNDO"); });
+    // 通过命令行的统一入口重做。
     action(edit, "redo", Glyph::Redo, "重做", QKeySequence::Redo, [this] { command("REDO"); });
     edit->addSeparator();
     auto *draw = menuBar()->addMenu("绘图(&D)");
+    // 交互工具在一组互斥动作中切换。syncActions() 用 toolMode 同步当前画布的工具选中状态。
     auto *tools = new QActionGroup(this);
+    // 注册可选中的画布工具，将同一个动作放入菜单和工具栏。
+    // 参数 menu 为动作所属菜单，id 为动作标识，glyph 为图标类型，label 为动作显示名称，
+    // mode 为画布工具模式。
     auto tool = [&](QMenu *menu, const char *id, Glyph glyph, const QString &label, Canvas::Tool mode)
     {
         auto *item = action(menu, id, glyph, label, {},
+                            // 用户触发动作时在当前画布切换到登记的工具。
                             [this, mode]
                             {
                                 if (current())
@@ -151,7 +178,11 @@ void Workspace::buildActions()
     tool(edit, "rotate", Glyph::Rotate, "旋转", Canvas::Tool::Rotate);
     tool(edit, "offset", Glyph::Offset, "偏移", Canvas::Tool::Offset);
     tool(edit, "trim", Glyph::Trim, "修剪", Canvas::Tool::Trim);
+    // 菜单操作复用命令行的 command() 入口，例如 ARRAY 和 ARRAYPOLAR。
+    // 参数 menu 为动作所属菜单，id 为动作标识，glyph 为图标类型，label 为动作显示名称，
+    // token 为对话框命令词。
     auto dialogAction = [&](QMenu *menu, const char *id, Glyph glyph, const QString &label, const char *token)
+    // 触发菜单项时执行登记的命令词，命令分发器处理当前活动图纸。
     { action(menu, id, glyph, label, {}, [this, token] { command(token); }); };
     tool(edit, "mirror", Glyph::Mirror, "镜像", Canvas::Tool::Mirror);
     dialogAction(edit, "array", Glyph::Array, "矩形阵列…", "ARRAY");
@@ -173,12 +204,14 @@ void Workspace::buildActions()
     dialogAction(blocks, "block", Glyph::Add, "从选集创建块…", "BLOCK");
     dialogAction(blocks, "blocks", Glyph::Block, "管理与插入块…", "BLOCKS");
     action(edit, "move", Glyph::Move, "移动", {},
+           // 先在命令行填入移动命令草稿，等待用户输入平移量。
            [this]
            {
                input_->setText("MOVE ");
                focusCommand();
                log("输入平移量，例如 MOVE 10,-5");
            });
+    // 通过命令分发器删除当前选集。
     action(edit, "erase", Glyph::Erase, "删除", {}, [this] { command("ERASE"); });
     auto *spatial = menuBar()->addMenu("三维(&M)");
     spatial->setObjectName("modelingMenu");
@@ -201,7 +234,9 @@ void Workspace::buildActions()
         actions_->get(id)->setCheckable(true);
     view->addSeparator();
     auto *directions = view->addMenu("标准视图");
+    // 经命令分发器切换到等轴测视图。
     action(directions, "iso", Glyph::Block, "等轴测", QKeySequence("Ctrl+Alt+I"), [this] { command("VISO"); });
+    // 经命令分发器切换到俯视视图。
     action(directions, "top", Glyph::Grid, "俯视", QKeySequence("Ctrl+Alt+T"), [this] { command("VTOP"); });
     dialogAction(directions, "front", Glyph::Rectangle, "正视", "VFRONT");
     dialogAction(directions, "right", Glyph::Rectangle, "右视", "VRIGHT");
@@ -214,12 +249,15 @@ void Workspace::buildActions()
     dialogAction(spatial, "shade", Glyph::Block, "实体着色", "SHADE");
     dialogAction(spatial, "wireframe", Glyph::Block, "线框", "WIREFRAME");
     dialogAction(spatial, "hideLines", Glyph::Hidden, "消隐", "HIDE");
+    // 执行全图命令，使当前相机适配图纸范围。
     action(view, "extents", Glyph::Zoom, "全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
     grid_ = actions_->add(view, "grid", Glyph::Grid, "栅格", Qt::Key_F7);
     grid_->setToolTip("显示模型栅格和 XY 方向 (F7)");
     grid_->setCheckable(true);
     grid_->setChecked(true);
     connect(grid_, &QAction::toggled, this,
+            // 把网格显示开关同步到所有已打开的画布。
+            // 参数 enabled 为是否显示网格辅助线。
             [this](bool enabled)
             {
                 for (int i = 0; i < tabs_->count(); ++i)
@@ -229,6 +267,8 @@ void Workspace::buildActions()
     ortho_->setCheckable(true);
     ortho_->setToolTip("水平或垂直绘制，精确输入与对象捕捉优先 (F8)");
     connect(ortho_, &QAction::toggled, this,
+            // 把正交开关同步到所有已打开的画布，并在命令区提示。
+            // 参数 enabled 为是否启用正交限制。
             [this](bool enabled)
             {
                 for (int i = 0; i < tabs_->count(); ++i)
@@ -240,18 +280,23 @@ void Workspace::buildActions()
     snap_->setChecked(true);
     snap_->setToolTip("捕捉端点、中点、圆心、象限点、交点和垂足 (F9)");
     connect(snap_, &QAction::toggled, this,
+            // 把对象捕捉开关同步到所有已打开的画布，并在命令区提示。
+            // 参数 enabled 为是否启用对象捕捉。
             [this](bool enabled)
             {
                 for (int i = 0; i < tabs_->count(); ++i)
                     static_cast<Canvas *>(tabs_->widget(i))->setSnapping(enabled);
                 log(enabled ? "已开启对象捕捉" : "已关闭对象捕捉");
             });
+    // 面板开关使用 ADS 自己的 QAction，从菜单切换后可见状态会自动回显。
     addPanelMenu(view);
     auto *scriptsMenu = menuBar()->addMenu("Python(&P)");
     scriptsMenu->setObjectName("pythonMenu");
+    // 打开并聚焦当前图纸的 Python 控制台。
     action(scriptsMenu, "pythonConsole", Glyph::PythonConsole, "Python 控制台", QKeySequence("Ctrl+Shift+P"), [this] { focusPythonConsole(); })
         ->setIconText("控制台");
     action(scriptsMenu, "run", Glyph::Run, "运行脚本", QKeySequence("Ctrl+Shift+R"),
+           // 用户选择可信脚本后，通过当前图纸的 Python 控制台执行。
            [this]
            {
                if (!current())
@@ -263,6 +308,7 @@ void Workspace::buildActions()
                pythonConsole_->runFile(file);
            });
     action(scriptsMenu, "recorder", Glyph::Record, "绘图录制器", QKeySequence("Ctrl+Shift+M"),
+           // 首次调用时创建录制器，之后复用同一个窗口。
            [this]
            {
                if (!recorder_)
@@ -270,10 +316,13 @@ void Workspace::buildActions()
                recorder_->present();
            })
         ->setIconText("录制");
+    // 打开插件管理界面。
     action(scriptsMenu, "plugins", Glyph::Plugin, "插件", {}, [this] { managePlugins(); });
+    // 打开助手并恢复任务输入焦点。
     action(scriptsMenu, "assistant", Glyph::Assistant, "AI 助手", QKeySequence("Ctrl+Shift+I"), [this] { focusAssistant(); });
     auto *help = menuBar()->addMenu("帮助(&H)");
     action(help, "help", Glyph::Help, "帮助", Qt::Key_F1,
+           // 打开命令与操作速查对话框。
            [this]
            {
                QMessageBox::information(
@@ -311,6 +360,8 @@ void Workspace::buildActions()
     bar->toggleViewAction()->setVisible(false);
     bar->setIconSize(QSize(24, 24));
     bar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    // 按 ID 复用菜单里的 QAction，让工具栏同步使用相同的快捷键和启用状态。
+    // 参数 ids 为这一组的动作标识。
     auto group = [&](std::initializer_list<const char *> ids)
     {
         if (!bar->actions().isEmpty())
@@ -364,6 +415,8 @@ void Workspace::buildActions()
     bar->addWidget(switcher);
     // 工具栏与图层面板共享文档图层顺序。activated 只响应用户操作，刷新列表不会切换目标层。
     connect(currentLayer_, QOverload<int>::of(&QComboBox::activated), this,
+            // 工具栏选中图层后清除筛选，并使用图层面板的选中流程。
+            // 参数 index 为工具栏选择的图层索引。
             [this](int index)
             {
                 layerFilter_->clear();
@@ -382,6 +435,8 @@ void Workspace::buildActions()
     updateToolDensity();
 }
 
+/// 窗口尺寸变化后，按可用宽度调整工具栏。
+/// @param event Qt 尺寸变化事件。
 void Workspace::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
@@ -389,6 +444,7 @@ void Workspace::resizeEvent(QResizeEvent *event)
         updateToolDensity();
 }
 
+/// 按窗口宽度调整常用工具的文字、图标和可见性。
 void Workspace::updateToolDensity()
 {
     // 直接收紧整组按钮，避免窄屏下“保存副本”等文字被截断、图层标签与下拉框分离。
@@ -405,6 +461,7 @@ void Workspace::updateToolDensity()
                                      : "QToolBar QToolButton { min-width:30px; padding:4px 3px; } QToolBar::separator { margin:4px; }");
 }
 
+/// 按当前图纸、可撤销状态和选集更新界面动作。
 void Workspace::syncActions()
 {
     auto *page = current();
@@ -416,6 +473,8 @@ void Workspace::syncActions()
     actions_->get("mode3d")->setChecked(page && page->spatialMode());
     actions_->get("step")->setEnabled(page && !page->session.busy() &&
                                       std::any_of(page->session.model().entities.begin(), page->session.model().entities.end(),
+                                                  // 检查模型条目是否表示三维实体，供工作区判断动作可用性。
+                                                  // 参数 item 为模型中的句柄与实体信息。
                                                   [](const auto &item) { return std::holds_alternative<SolidInfo>(item.second.geometry); }));
     for (const auto *id : {"save", "saveAs", "copy", "close", "select", "line", "circle", "pline", "rect", "arc", "extents", "run"})
         actions_->get(id)->setEnabled(page != nullptr);
@@ -437,6 +496,8 @@ void Workspace::syncActions()
     actions_->get("extrude")->setEnabled(item && item->planar() && (std::holds_alternative<Circle>(item->geometry) || (profile && profile->closed)));
     const bool pair = selected && page->session.selection().size() == 2 &&
                       std::all_of(page->session.selection().begin(), page->session.selection().end(),
+                                  // 检查选中的对象是否为三维实体。
+                                  // 参数 id 为选集中的实体句柄。
                                   [&](Handle id) { return std::holds_alternative<SolidInfo>(page->session.model().entities.at(id).geometry); });
     for (auto id : {"unite", "subtract", "intersect", "interfere"})
         actions_->get(id)->setEnabled(pair);

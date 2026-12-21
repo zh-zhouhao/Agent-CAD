@@ -11,31 +11,43 @@ namespace agentcad
 {
 namespace
 {
+/// 将 JSON 对象编码为供宿主动作传输的紧凑文本。
+/// @param obj 待编码的对象。
 QString json(const QJsonObject &obj)
 {
     return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
+/// 将模型点的二维坐标编码为 JSON 数组。
+/// @param p 原模型点。
 QJsonArray xy(Point3d p)
 {
     return {p.x, p.y};
 }
 
 // 只把本次录制的局部编号交给生成器。句柄保持完整的 64 位精度，不写入脚本或插件。
+/// 把录制操作转换成使用局部引用的脚本生成步骤。
+/// @param recording 会话录制记录。
 QJsonArray describe(const Recording &recording)
 {
     QJsonArray steps;
     std::map<Handle, int> symbols;
+    // 为原图实体分配或复用模板内部编号。
+    // 参数 id 为原图实体句柄。
     auto symbol = [&](Handle id) { return symbols.emplace(id, int(symbols.size() + 1)).first->second; };
     for (const auto &command : recording)
         for (const auto &entry : command.edits)
         {
             QJsonObject step;
+            // 写入模板步骤的来源引用和实体类型。
+            // 参数 id 为当前步骤引用的实体句柄。
             auto ref = [&](Handle id)
             {
                 step["ref"] = symbol(id);
                 step["type"] = QString::fromStdWString(entry.sourceType);
             };
+            // 写入创建步骤的操作、输出编号、图层和坐标。
+            // 参数 op 为创建操作名称，layer 为目标图层名，points 为创建操作所需的 JSON 点列。
             auto create = [&](const char *op, const std::wstring &layer, const QJsonArray &points)
             {
                 step["op"] = op;
@@ -44,6 +56,8 @@ QJsonArray describe(const Recording &recording)
                 step["points"] = points;
             };
             std::visit(
+                // 按编辑类型生成对应的模板步骤、参数与句柄引用。
+                // 参数 edit 为单条已录制编辑。
                 [&](const auto &edit)
                 {
                     using T = std::decay_t<decltype(edit)>;
@@ -245,6 +259,9 @@ QJsonArray describe(const Recording &recording)
     return steps;
 }
 
+/// 以 UTF-8 原子写入文本，失败时报告文件错误。
+/// @param path 输出文件路径。
+/// @param text 待写入的文本。
 void saveUtf8(const QString &path, const QString &text)
 {
     QSaveFile file(path);
@@ -254,11 +271,17 @@ void saveUtf8(const QString &path, const QString &text)
 }
 } // namespace
 
+/// 从录制构造绘图模板并生成初始脚本预览。
+/// @param scripts 调用脚本生成器的控制器。
+/// @param recording 已经录制的操作序列。
 DrawingTemplate::DrawingTemplate(ScriptController &scripts, const Recording &recording) : scripts_(scripts), steps_(describe(recording))
 {
     configure({});
 }
 
+/// 向脚本生成器提交录制步骤和参数，读取生成结果。
+/// @param values 用户提供的模板参数。
+/// @param command 可选的插件命令名。
 QJsonObject DrawingTemplate::generate(const QJsonObject &values, const QString &command) const
 {
     const auto response = scripts_.manage("recording_source", json({{"steps", steps_}, {"values", values}, {"command", command}}));
@@ -268,15 +291,21 @@ QJsonObject DrawingTemplate::generate(const QJsonObject &values, const QString &
     return result;
 }
 
+/// 重新生成脚本预览并更新当前参数和验证状态。
+/// @param values 本次要应用的参数值。
 void DrawingTemplate::configure(const QJsonObject &values)
 {
     auto result = generate(values, {});
+    // 验证结果对应实际回放的源码。参数变动导致源码变化后，需要重新回放才能发布插件。
     if (result.value("source") != preview_.value("source"))
         validated_ = false;
     values_ = values;
     preview_ = std::move(result);
 }
 
+/// 在目标图纸上回放当前脚本，并标记回放验证成功。
+/// @param canvas 目标画布。
+/// @param order 显式的目标对象绑定顺序。
 void DrawingTemplate::play(Canvas &canvas, const QJsonArray &order)
 {
     if (canvas.session.recording() || canvas.session.busy())
@@ -290,6 +319,8 @@ void DrawingTemplate::play(Canvas &canvas, const QJsonArray &order)
     validated_ = true;
 }
 
+/// 把当前生成的 Python 脚本保存到文件。
+/// @param path 目标 .py 路径。
 void DrawingTemplate::saveScript(const QString &path) const
 {
     if (QFileInfo(path).suffix().compare("py", Qt::CaseInsensitive) != 0)
@@ -297,6 +328,9 @@ void DrawingTemplate::saveScript(const QString &path) const
     saveUtf8(path, source());
 }
 
+/// 把通过回放验证的模板发布为可加载插件。
+/// @param folder 存放新插件目录的上级目录。
+/// @param command 新插件命令名。
 QString DrawingTemplate::publish(const QString &folder, const QString &command) const
 {
     if (!validated_)

@@ -19,7 +19,11 @@ namespace agentcad
 using namespace assistant_ui;
 using State = AssistantWorkflow::State;
 
+/// 构建 AI 助手对话、方案预览和设置面板。
+/// @param window 拥有面板和当前图纸的工作区。
+/// @param preferences 工作区配置文件路径。
 AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
+    // 助手每次取目标时读取工作区当前标签，后续由流程对象校验是否仍是原图纸。
     : window_(window), keys_(preferences), flow_(window.scripts, [this] { return window_.current(); })
 {
     setMinimumSize(350, 420);
@@ -71,6 +75,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
             "QPushButton{text-align:left;color:#b8dcf7;background:#253648;border:1px solid #385068;padding:9px 12px;border-radius:5px;}"
             "QPushButton:hover{background:#304a63;border-color:#6ebdfa;}");
         connect(sample, &QPushButton::clicked, this,
+                // 把示例问题填入输入框，用户可修改后发送。
                 [this, text]
                 {
                     task_->setPlainText(text);
@@ -128,6 +133,8 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
 
     tabs_->addTab(settingsPage(preferences), "设置");
     tabs_->tabBar()->hide();
+    // 把工作流状态同步到消息区和操作按钮。
+    // 参数 state 为工作流当前状态，message 为供状态切换时显示的文字。
     flow_.notify = [this, recall](State state, const QString &message)
     {
         const bool idle = state == State::Idle, preview = state == State::Preview;
@@ -148,6 +155,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
                          : preview ? "尚未写入"
                                    : message);
     };
+    // 把未发送的任务带回输入框，并引导用户检查网关授权。
     flow_.configure = [this]
     {
         task_->setPlainText(lastTask_);
@@ -156,6 +164,8 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
         testResult_->setText("请核对网关并勾选发送授权，返回对话后重试。");
     };
     connect(tabs_, &QTabWidget::currentChanged, this,
+            // 切换对话与设置页面时同步确认、取消和连接测试状态。
+            // 参数 index 为切换后的标签索引。
             [this, settings, reset](int index)
             {
                 // 确认只在能看到方案的对话页生效，切到设置仅允许查看或放弃。
@@ -166,6 +176,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
                     stopTest();
             });
     connect(settings, &QPushButton::clicked, this,
+            // 在对话和设置之间切换，回到对话时恢复输入焦点。
             [this]
             {
                 if (tabs_->currentIndex() == 0)
@@ -174,12 +185,14 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
                     focusTask();
             });
     connect(reset, &QPushButton::clicked, this,
+            // 清空当前对话，再把焦点还给任务输入框。
             [this]
             {
                 resetChat();
                 focusTask();
             });
     connect(recall, &QPushButton::clicked, this,
+            // 仅在输入框为空时取回上次任务，方便用户继续修改。
             [this]
             {
                 if (task_->toPlainText().trimmed().isEmpty())
@@ -188,6 +201,8 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
                 task_->setFocus();
             });
     connect(chatOnly_, &QCheckBox::toggled, this,
+            // 切换对话模式时清掉上一模式的上下文和界面内容。
+            // 参数 chat 为是否进入仅对话模式。
             [this, examples, title, hint](bool chat)
             {
                 cancel();
@@ -205,16 +220,20 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
                 sync();
                 flow_.notify(State::Idle, {});
             });
+    // 发送按钮启动允许调用模型的助手流程。
     connect(send_, &QPushButton::clicked, this, [this] { start(true); });
     connect(confirm_, &QPushButton::clicked, this,
+            // 由工作流校验预览和图纸状态后提交方案，随后恢复输入焦点。
             [this]
             {
                 flow_.confirm();
                 task_->setFocus();
             });
+    // 把当前画布定位到待确认方案涉及的区域。
     connect(locate_, &QPushButton::clicked, this, [this] { flow_.locatePreview(); });
     connect(cancel_, &QPushButton::clicked, this, &AssistantPanel::cancel);
     connect(task_, &QPlainTextEdit::textChanged, this,
+            // 用户改写任务时废弃原方案，并按输入框内容更新恢复上次任务的按钮。
             [this, recall]
             {
                 cancel();
@@ -225,6 +244,9 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
     sync();
 }
 
+/// 处理任务输入框的发送快捷键，并转发其余事件。
+/// @param watched 收到事件的 Qt 对象。
+/// @param event 输入或其他 Qt 事件。
 bool AssistantPanel::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == task_ && event->type() == QEvent::KeyPress)
@@ -240,6 +262,10 @@ bool AssistantPanel::eventFilter(QObject *watched, QEvent *event)
     return QWidget::eventFilter(watched, event);
 }
 
+/// 向对话输出追加带角色和颜色的纯文本消息。
+/// @param speaker 说话角色的显示名称。
+/// @param text 消息正文。
+/// @param color 角色标签颜色。
 void AssistantPanel::appendMessage(const QString &speaker, const QString &text, const QColor &color)
 {
     welcome_->hide();
@@ -266,6 +292,8 @@ void AssistantPanel::appendMessage(const QString &speaker, const QString &text, 
     output_->ensureCursorVisible();
 }
 
+/// 收集任务、知识规则和用户选择，启动本地或模型工作流。
+/// @param useModel 是否使用配置的模型。
 void AssistantPanel::start(bool useModel)
 {
     if (flow_.state() != State::Idle)
@@ -301,16 +329,19 @@ void AssistantPanel::start(bool useModel)
     appendMessage("你", useModel ? task : "本地检查  ·  " + localIntent_->currentText(), QColor("#acbbce"));
     AssistantWorkflow::ConnectionProvider provider;
     if (useModel)
+        // 每次准备模型请求时读取当前助手连接设置。
         provider = [this] { return connection(); };
     flow_.start(rule, task, provider, localIntent_->currentData().toString(), chatOnly_->isChecked(), consent_->isChecked());
 }
 
+/// 取消连接测试和当前助手任务，清理预览。
 void AssistantPanel::cancel()
 {
     stopTest();
     flow_.cancel("已取消，图纸未修改。");
 }
 
+/// 重置本地会话上下文，清空输入与输出并恢复欢迎区。
 void AssistantPanel::resetChat()
 {
     stopTest();
@@ -323,6 +354,7 @@ void AssistantPanel::resetChat()
     flow_.notify(State::Idle, {});
 }
 
+/// 使面板与当前文档、选集及工作流状态同步。
 void AssistantPanel::sync()
 {
     auto *page = window_.current();
@@ -345,6 +377,7 @@ void AssistantPanel::sync()
     flow_.sync();
 }
 
+/// 切换到对话页并聚焦任务输入框。
 void AssistantPanel::focusTask()
 {
     tabs_->setCurrentIndex(0);

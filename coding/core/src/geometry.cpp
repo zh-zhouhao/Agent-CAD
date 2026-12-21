@@ -7,6 +7,8 @@ namespace agentcad
 {
 namespace
 {
+/// 检查二维编辑坐标是否有限且严格位于 XY 平面。
+/// @param p 待校验的点。
 void checkPoint(Point3d p)
 {
     if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
@@ -15,6 +17,8 @@ void checkPoint(Point3d p)
         throw std::invalid_argument("Editing requires zero elevation");
 }
 
+/// 验证二维编辑要求的正 Z 单位法向。
+/// @param normal 原几何的法向量。
 void checkNormal(Vector3d normal)
 {
     if (normal.x != 0 || normal.y != 0 || normal.z != 1)
@@ -22,6 +26,8 @@ void checkNormal(Vector3d normal)
 }
 } // namespace
 
+/// 校验直线的二维坐标、法向和最小长度。
+/// @param line 待编辑直线。
 void validatePlanar(const Line &line)
 {
     checkPoint(line.start);
@@ -32,6 +38,8 @@ void validatePlanar(const Line &line)
         throw std::invalid_argument("Line length must be finite and greater than tolerance");
 }
 
+/// 校验圆的二维圆心、法向和最小半径。
+/// @param circle 待编辑圆。
 void validatePlanar(const Circle &circle)
 {
     checkPoint(circle.center);
@@ -40,18 +48,25 @@ void validatePlanar(const Circle &circle)
         throw std::invalid_argument("Circle radius must be finite and greater than tolerance");
 }
 
+/// 把角度归一到零至一周的半开区间。
+/// @param radians 原角度，单位为弧度。
 double positiveAngle(double radians)
 {
     const double angle = std::fmod(radians, 2 * pi);
     return angle < 0 ? angle + 2 * pi : angle;
 }
 
+/// 按相对扫角比例计算圆弧上的点。
+/// @param arc 圆弧几何。
+/// @param fraction 从起点起算的扫角比例。
 Point3d arcPoint(const Arc &arc, double fraction)
 {
     const double a = arc.start + fraction * arc.sweep;
     return {arc.center.x + arc.radius * std::cos(a), arc.center.y + arc.radius * std::sin(a), arc.center.z};
 }
 
+/// 校验圆弧的平面、起始角、扫角和弧长。
+/// @param arc 待编辑圆弧。
 void validatePlanar(const Arc &arc)
 {
     validatePlanar(Circle{arc.center, arc.radius, arc.normal});
@@ -59,6 +74,10 @@ void validatePlanar(const Arc &arc)
         throw std::invalid_argument("圆弧角度无效");
 }
 
+/// 构造穿过中间点的三点弧，并统一为逆时针存储。
+/// @param a 起点。
+/// @param b 经过点。
+/// @param c 终点。
 Arc threePointArc(Point3d a, Point3d b, Point3d c)
 {
     validatePlanar(Line{a, b});
@@ -71,14 +90,19 @@ Arc threePointArc(Point3d a, Point3d b, Point3d c)
         throw std::invalid_argument("圆弧的三个点不能共线");
     const double m = x * x + y * y, n = u * u + v * v;
     Point3d center{a.x + (m * v - n * y) / (2 * cross), a.y + (n * x - m * u) / (2 * cross)};
+    // 交换顺时针输入的两个端点，按逆时针存储，同时保留经过 b 的那段弧。
     if (cross < 0)
         std::swap(a, c);
+    // 计算从圆心指向指定点的极角。
+    // 参数 p 为圆周上的模型点。
     auto angle = [&](Point3d p) { return std::atan2(p.y - center.y, p.x - center.x); };
     Arc result{center, std::hypot(center.x - a.x, center.y - a.y), positiveAngle(angle(a)), positiveAngle(angle(c) - angle(a))};
     validatePlanar(result);
     return result;
 }
 
+/// 校验由直线段组成的二维多段线。
+/// @param path 含顶点和闭合标志的多段线。
 void validatePlanar(const Polyline &path)
 {
     checkNormal(path.normal);
@@ -92,6 +116,9 @@ void validatePlanar(const Polyline &path)
         validatePlanar(Line{path.points.back(), path.points.front()});
 }
 
+/// 用两个对角点构造轴对齐的闭合矩形。
+/// @param a 第一对角点。
+/// @param b 第二对角点。
 Polyline rectangle(Point3d a, Point3d b)
 {
     Polyline result{{a, {b.x, a.y}, b, {a.x, b.y}}, true};
@@ -99,6 +126,9 @@ Polyline rectangle(Point3d a, Point3d b)
     return result;
 }
 
+/// 将拾取点约束到过基点的水平线或垂直线。
+/// @param base 正交基点。
+/// @param point 待约束的二维点。
 Point3d orthogonal(Point3d base, Point3d point)
 {
     checkPoint(base);

@@ -5,6 +5,10 @@
 
 namespace agentcad
 {
+/// 为图纸创建命令会话、内核视口和画布交互控件。
+/// @param drawing 移交给会话的图纸文档。
+/// @param name 标签显示名。
+/// @param recovered 是否由恢复快照创建。
 Canvas::Canvas(std::unique_ptr<occt::Document> drawing, QString name, bool recovered)
     : session(std::move(drawing), recovered), view(session.document()), title(std::move(name))
 {
@@ -20,6 +24,8 @@ Canvas::Canvas(std::unique_ptr<occt::Document> drawing, QString name, bool recov
             break;
         }
     viewBar_ = new ui::ViewBar(this,
+                               // 接收视图栏命令，执行后恢复画布焦点，失败时报告并刷新视图栏。
+                               // 参数 command 为视图栏发出的命令文本。
                                [this](const QString &command)
                                {
                                    try
@@ -44,12 +50,16 @@ Canvas::Canvas(std::unique_ptr<occt::Document> drawing, QString name, bool recov
     connect(&previewTimer_, &QTimer::timeout, this, &Canvas::updateCurvePreview);
 }
 
+/// 将画布操作失败的原因报告给上层。
+/// @param error 捕获的业务异常。
 void Canvas::report(const std::exception &error)
 {
     if (note)
         note(QString::fromUtf8(error.what()));
 }
 
+/// 切换鼠标绘图的水平或垂直约束。
+/// @param enabled 是否启用正交。
 void Canvas::setOrtho(bool enabled)
 {
     ortho_ = enabled;
@@ -58,6 +68,8 @@ void Canvas::setOrtho(bool enabled)
     update();
 }
 
+/// 切换二维鼠标拾取的对象捕捉。
+/// @param enabled 是否启用捕捉。
 void Canvas::setSnapping(bool enabled)
 {
     snapping_ = enabled;
@@ -66,6 +78,7 @@ void Canvas::setSnapping(bool enabled)
     update();
 }
 
+/// 清空未完成的交互工具输入、拾取点和临时预览。
 void Canvas::cancelPreview()
 {
     clearCurvePreview();
@@ -83,12 +96,16 @@ void Canvas::cancelPreview()
     update();
 }
 
+/// 画布隐藏时清理临时手势并转发隐藏事件。
+/// @param event Qt 隐藏事件。
 void Canvas::hideEvent(QHideEvent *event)
 {
     cancelPreview();
     QWidget::hideEvent(event);
 }
 
+/// 鼠标离开画布时清除悬停状态并刷新临时叠加。
+/// @param event Qt 离开事件。
 void Canvas::leaveEvent(QEvent *event)
 {
     cursor_ = {-1, -1};
@@ -99,6 +116,10 @@ void Canvas::leaveEvent(QEvent *event)
     QWidget::leaveEvent(event);
 }
 
+/// 更新助手预览用的圆或多段线及原半径，随后重绘。
+/// @param circle 可选的圆预览。
+/// @param path 多段线预览。
+/// @param originalRadius 供对比显示的原圆半径。
 void Canvas::setAssistantPreview(std::optional<Circle> circle, Polyline path, double originalRadius)
 {
     if (circle)
@@ -111,6 +132,7 @@ void Canvas::setAssistantPreview(std::optional<Circle> circle, Polyline path, do
     update();
 }
 
+/// 调整取景，使当前助手方案的预览几何可见。
 void Canvas::locateAssistantPreview()
 {
     if ((!assistantCircle_ && assistantPath_.points.empty()) || !ready())
@@ -156,6 +178,8 @@ void Canvas::locateAssistantPreview()
     }
 }
 
+/// 根据画布尺寸、相机和文档修订刷新视口像素及交互缓存。
+/// @param fit 是否将相机适配到当前可见图形。
 void Canvas::refresh(bool fit)
 {
     if (move_)
@@ -164,6 +188,8 @@ void Canvas::refresh(bool fit)
     if (spatialRevision_ != session.revision())
     {
         const auto &model = session.model();
+        // 检查模型是否含有可见三维实体，用于更新画布的三维交互状态。
+        // 参数 entry 为句柄与实体信息组成的模型条目。
         visibleSolid_ = std::any_of(model.entities.begin(), model.entities.end(), [&](const auto &entry)
                                     { return std::holds_alternative<SolidInfo>(entry.second.geometry) && model.visible(entry.first); });
         spatialRevision_ = session.revision();
@@ -193,6 +219,8 @@ void Canvas::refresh(bool fit)
     update();
 }
 
+/// 画布尺寸变化后刷新视口和相关控件位置。
+/// 第 1 个参数为 Qt 发送的尺寸变化事件，处理时读取画布当前尺寸。
 void Canvas::resizeEvent(QResizeEvent *)
 {
     cancelGesture();

@@ -22,6 +22,11 @@ struct Handles
 };
 
 // 轴柄尺寸固定在逻辑像素空间。绘制和拾取共享一个计算结果，防止高 DPI 下箭头与热区分离。
+/// 按屏幕投影计算当前选集的三维轴柄位置与命中状态。
+/// @param session 包含选集的当前会话。
+/// @param view 当前相机视口。
+/// @param ratio 设备像素比。
+/// @param cursor 鼠标逻辑像素位置。
 Handles handles(const Session &session, const occt::Viewport &view, double ratio, QPoint cursor)
 {
     std::optional<Bounds3d> bounds;
@@ -42,6 +47,8 @@ Handles handles(const Session &session, const occt::Viewport &view, double ratio
     result.center = view.project(bounds->center()) / ratio;
     const auto offset = cursor - result.center;
     const double scale = view.framing().scale;
+    // 投影移动轴并计算指针是否命中其箭头。
+    // 参数 axis 为模型空间轴向量，name 为轴标签，color 为箭头颜色。
     auto append = [&](Vector3d axis, const char *name, QColor color)
     {
         auto v = view.projectVector(axis) / scale;
@@ -62,11 +69,22 @@ Handles handles(const Session &session, const occt::Viewport &view, double ratio
 
 } // namespace
 
+/// 捕获移动手势开始时的图纸状态和相机参数。
+/// @param session 手势开始时的会话。
+/// @param view 用于换算位移的相机视口。
+/// @param start 按下时的逻辑像素位置。
+/// @param ratio 设备像素比。
 MoveGesture::MoveGesture(const Session &session, const occt::Viewport &view, QPoint start, double ratio)
     : start_(start), ratio_(ratio), revision_(session.revision()), frame_(view.framing()), selection_(session.selection())
 {
 }
 
+/// 根据可移动选集、几何类型和拾取位置创建移动手势。
+/// @param session 当前会话。
+/// @param view 当前相机视口。
+/// @param spatial 是否为三维模式。
+/// @param start 按下时的逻辑像素位置。
+/// @param ratio 设备像素比。
 std::optional<MoveGesture> MoveGesture::begin(const Session &session, const occt::Viewport &view, bool spatial, QPoint start, double ratio)
 {
     if (session.busy() || (!spatial && session.selection().empty()))
@@ -104,6 +122,12 @@ std::optional<MoveGesture> MoveGesture::begin(const Session &session, const occt
     return drag;
 }
 
+/// 以逻辑像素绘制可用于实体移动的世界轴柄。
+/// @param p 画布绘制器。
+/// @param session 提供选集的会话。
+/// @param view 当前相机视口。
+/// @param ratio 设备像素比。
+/// @param cursor 鼠标逻辑像素位置。
 void MoveGesture::paintHandles(QPainter &p, const Session &session, const occt::Viewport &view, double ratio, QPoint cursor)
 {
     const auto gizmo = handles(session, view, ratio, cursor);
@@ -137,6 +161,9 @@ void MoveGesture::paintHandles(QPainter &p, const Session &session, const occt::
     p.restore();
 }
 
+/// 按当前手势计算世界位移，供画布预览。
+/// @param view 用于屏幕与世界坐标换算的视口。
+/// @param cursor 鼠标逻辑像素位置。
 void MoveGesture::update(const occt::Viewport &view, QPoint cursor)
 {
     const auto distance = cursor - start_;
@@ -163,6 +190,10 @@ void MoveGesture::update(const occt::Viewport &view, QPoint cursor)
     validateDisplacement(delta_);
 }
 
+/// 绘制当前对象移动的临时轮廓和位移提示。
+/// @param p 画布绘制器。
+/// @param view 用于投影几何的视口。
+/// @param cursor 鼠标逻辑像素位置。
 void MoveGesture::paint(QPainter &p, const occt::Viewport &view, QPoint cursor) const
 {
     if (!moving_)
@@ -192,6 +223,10 @@ void MoveGesture::paint(QPainter &p, const occt::Viewport &view, QPoint cursor) 
     p.restore();
 }
 
+/// 在释放时校验仍是同一图纸状态，并把有效移动批量提交。
+/// @param session 写入编辑的会话。
+/// @param view 用于计算最终位移的视口。
+/// @param cursor 释放时的逻辑像素位置。
 void MoveGesture::finish(Session &session, const occt::Viewport &view, QPoint cursor)
 {
     const auto now = view.framing();

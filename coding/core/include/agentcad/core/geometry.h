@@ -54,16 +54,39 @@ struct Polyline
     std::vector<double> widths;
 };
 
+/// 把角度归一到零至一周的半开区间。
+/// @param radians 原角度，单位为弧度。
 double positiveAngle(double radians);
+/// 按相对扫角比例计算圆弧上的点。
+/// @param arc 圆弧几何。
+/// @param fraction 从起点起算的扫角比例。
 Point3d arcPoint(const Arc &arc, double fraction);
+/// 构造穿过中间点的三点弧，并统一为逆时针存储。
+/// @param start 起点。
+/// @param through 经过点。
+/// @param end 终点。
 Arc threePointArc(Point3d start, Point3d through, Point3d end);
+/// 用两个对角点构造轴对齐的闭合矩形。
+/// @param a 第一对角点。
+/// @param b 第二对角点。
 Polyline rectangle(Point3d a, Point3d b);
+/// 将拾取点约束到过基点的水平线或垂直线。
+/// @param base 正交基点。
+/// @param point 待约束的二维点。
 Point3d orthogonal(Point3d base, Point3d point);
+/// 校验由直线段组成的二维多段线。
+/// @param path 含顶点和闭合标志的多段线。
 void validatePlanar(const Polyline &path);
+/// 校验圆弧的平面、起始角、扫角和弧长。
+/// @param arc 待编辑圆弧。
 void validatePlanar(const Arc &arc);
 
 // 距离阈值按图形单位解释。它只用于长度校验和往返比较，不能用于消除已有对象的微小高程。
 constexpr double distanceTolerance = 1e-9;
+/// 校验直线的二维坐标、法向和最小长度。
+/// @param line 待编辑直线。
 void validatePlanar(const Line &line);
+/// 校验圆的二维圆心、法向和最小半径。
+/// @param circle 待编辑圆。
 void validatePlanar(const Circle &circle);
 } // namespace agentcad

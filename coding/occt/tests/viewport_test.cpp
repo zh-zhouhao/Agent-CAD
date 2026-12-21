@@ -6,6 +6,7 @@
 
 namespace agentcad::occt
 {
+/// 验证编辑提交前，所有视口继续绘制和拾取旧场景。
 TEST(OcctViewport, PublishesEditsToAllViewsOnlyAfterCommit)
 {
     Document doc;
@@ -14,6 +15,8 @@ TEST(OcctViewport, PublishesEditsToAllViewsOnlyAfterCommit)
     second.resize(800, 500);
     const auto blank = first.render();
     ASSERT_FALSE(blank.isNull());
+    // 事务内的读取立即看见新对象，两个视口仍应显示和拾取上一份已提交场景。
+    // 在事务内画圆并验证模型可见编辑，而现有视口仍显示事务开始时的场景。
     auto draw = [&]
     {
         doc.apply({AddCircle{{{50, 35}, 10}, L"0"}});
@@ -22,6 +25,7 @@ TEST(OcctViewport, PublishesEditsToAllViewsOnlyAfterCommit)
         EXPECT_EQ(second.render(), blank);
         EXPECT_TRUE(first.select({0, 0}, {799, 499}, true).empty());
     };
+    // 画圆后主动抛出异常，触发测试中的文档回滚。
     auto abort = [&]
     {
         draw();
@@ -42,6 +46,7 @@ TEST(OcctViewport, PublishesEditsToAllViewsOnlyAfterCommit)
     EXPECT_EQ(second.render(), committed);
 }
 
+/// 验证关闭文档后，视口仍能绘制最后场景且原文件解除保护。
 TEST(OcctViewport, RetainsLastSceneWithoutKeepingSourceLocked)
 {
     QTemporaryDir dir;
@@ -65,6 +70,7 @@ TEST(OcctViewport, RetainsLastSceneWithoutKeepingSourceLocked)
     EXPECT_EQ(view.render(), before);
 }
 
+/// 验证视口环绕和缩放不依赖与绘图平面相交。
 TEST(OcctViewport, OrbitsAndZoomsWithoutIntersectingDrawingPlane)
 {
     auto doc = std::make_unique<Document>();
@@ -88,6 +94,7 @@ TEST(OcctViewport, OrbitsAndZoomsWithoutIntersectingDrawingPlane)
     EXPECT_LT(QLineF(view.project({0, 0, 0}), view.project({0, 0, 10})).length(), 1e-5);
 }
 
+/// 验证环绕后的屏幕位移换算与相机取景恢复。
 TEST(OcctViewport, MapsDisplacementsAndRestoresFramingAcrossOrbit)
 {
     Document doc;
@@ -111,6 +118,7 @@ TEST(OcctViewport, MapsDisplacementsAndRestoresFramingAcrossOrbit)
     EXPECT_THROW(view.restore({{}, 0}), std::invalid_argument);
 }
 
+/// 验证环绕保持统一转轴中心，释放后恢复前表面拾取。
 TEST(OcctViewport, OrbitKeepsCombinedPivotAndRestoresFrontSurfacePicking)
 {
     Document doc;
@@ -134,6 +142,7 @@ TEST(OcctViewport, OrbitKeepsCombinedPivotAndRestoresFrontSurfacePicking)
     EXPECT_EQ(view.render(), image);
 }
 
+/// 验证平移和缩放前后，渲染、投影和拾取坐标一致。
 TEST(OcctViewport, RendersProjectsAndPicksAcrossPanAndZoom)
 {
     const auto doc = std::make_unique<Document>();
@@ -148,6 +157,8 @@ TEST(OcctViewport, RendersProjectsAndPicksAcrossPanAndZoom)
     const auto world = view.onPlane(edge);
     EXPECT_NEAR(world.x, 72, 1e-7);
     EXPECT_NEAR(world.y, 30, 1e-7);
+    // 在投影位置附近执行框选并断言命中预期的图元。
+    // 参数 p 为屏幕上的拾取位置。
     auto pick = [&](QPointF p)
     {
         auto pos = p.toPoint();

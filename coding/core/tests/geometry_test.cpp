@@ -4,6 +4,7 @@
 
 namespace agentcad
 {
+/// 验证有限 XY 数据可用且退化长度被拒绝。
 TEST(PlanarGeometry, AcceptsFiniteXYAndRejectsDegenerateLengths)
 {
     EXPECT_NO_THROW(validatePlanar(Line{{0, 0}, {3, 4}}));
@@ -14,6 +15,7 @@ TEST(PlanarGeometry, AcceptsFiniteXYAndRejectsDegenerateLengths)
     EXPECT_THROW(validatePlanar(Circle{{0, 0}, distanceTolerance}), std::invalid_argument);
 }
 
+/// 验证二维编辑拒绝非零高程和倾斜法向。
 TEST(PlanarGeometry, NeverProjectsHeightOrTiltDuringEdit)
 {
     EXPECT_THROW(validatePlanar(Line{{0, 0, 1e-14}, {3, 4}}), std::invalid_argument);
@@ -22,6 +24,7 @@ TEST(PlanarGeometry, NeverProjectsHeightOrTiltDuringEdit)
     EXPECT_THROW(validatePlanar(Line{{0, 0}, {3, 4}, {0, 0, -1}}), std::invalid_argument);
 }
 
+/// 验证非有限坐标及数值溢出会被拒绝。
 TEST(PlanarGeometry, RejectsNonFiniteDataAndOverflow)
 {
     using Limits = std::numeric_limits<double>;

@@ -4,6 +4,7 @@
 
 namespace agentcad
 {
+/// 验证镜像圆弧与阵列操作的几何结果及单步撤销。
 TEST(CommandSession, MirrorsArcsAndArraysWithOneUndo)
 {
     Session s(std::make_unique<occt::Document>());
@@ -31,6 +32,7 @@ TEST(CommandSession, MirrorsArcsAndArraysWithOneUndo)
     EXPECT_NEAR(std::get<Dimension>(s.model().entities.rbegin()->second.geometry).measurement(), 6, 1e-9);
 }
 
+/// 验证混合几何可镜像，选集中含锁定对象时整批回滚。
 TEST(CommandSession, MirrorMixedGeometryAndRejectLockedBatch)
 {
     Session s(std::make_unique<occt::Document>());
@@ -61,17 +63,22 @@ TEST(CommandSession, MirrorMixedGeometryAndRejectLockedBatch)
     EXPECT_EQ(firstDifference(before, s.model()), "");
 }
 
+/// 验证延伸和圆角使用正确端点，并能撤销和保存。
 TEST(CommandSession, ExtendAndFilletRespectPickedEndsUndoAndProject)
 {
     Session s(std::make_unique<occt::Document>());
     const auto ids = s.apply({AddLine{{{0, 0}, {6, 0}}, L"0"}, AddLine{{{10, 1}, {10, 10}}, L"0"}, AddCircle{{{14, 0}, 2}, L"0"},
                               AddPolyline{rectangle({15, -1}, {16, 1}), L"0"}});
+    // 把对象句柄格式化成命令行可用的文本。
+    // 参数 id 为对象句柄。
     auto h = [](Handle id) { return QString::fromStdString(formatHandle(id)); };
     s.select({ids[1], ids[2], ids[3]}, false, false);
     EXPECT_THROW(s.execute("EXTEND " + h(ids[0]) + " 1,0"), std::invalid_argument);
     s.execute("EXTEND " + h(ids[0]) + " 5,0");
     EXPECT_EQ(std::get<Line>(s.model().entities.at(ids[0]).geometry).end.x, 12);
     auto before = s.model();
+    // 用固定的两条测试线段和点击位置执行圆角命令。
+    // 参数 r 为圆角半径的命令文本。
     auto fillet = [&](QString r) { s.execute("FILLET " + r + " " + h(ids[0]) + " 2,0 " + h(ids[1]) + " 10,5"); };
     EXPECT_THROW(fillet("11"), std::invalid_argument);
     fillet("2");
@@ -89,6 +96,7 @@ TEST(CommandSession, ExtendAndFilletRespectPickedEndsUndoAndProject)
     EXPECT_EQ(s.model().entities.size(), 4u);
 }
 
+/// 验证录制跟随成功提交、撤销、重做和新分支。
 TEST(CommandSession, RecordsCommittedEditsAcrossUndoRedoAndBranches)
 {
     Session s(std::make_unique<occt::Document>());
@@ -99,6 +107,7 @@ TEST(CommandSession, RecordsCommittedEditsAcrossUndoRedoAndBranches)
     s.execute("REDO");
     EXPECT_EQ(s.recordedCount(), 0u);
     EXPECT_THROW(s.runCommand(
+                     // 先创建图层再执行无效绘制，触发事务回滚。
                      [&]
                      {
                          s.execute("LAYER Aborted");
@@ -107,6 +116,7 @@ TEST(CommandSession, RecordsCommittedEditsAcrossUndoRedoAndBranches)
                  std::exception);
     EXPECT_EQ(s.recordedCount(), 0u);
     s.runCommand(
+        // 在一次命令事务内建层并绘制圆，用于核对单步撤销。
         [&]
         {
             s.execute("LAYER Parts");
@@ -134,6 +144,7 @@ TEST(CommandSession, RecordsCommittedEditsAcrossUndoRedoAndBranches)
     EXPECT_THROW(s.stopRecording(), std::logic_error);
 }
 
+/// 验证图层、选择与命令历史在不同文档间独立。
 TEST(CommandSession, DocumentsKeepSeparateLayersSelectionsAndHistory)
 {
     Session a(std::make_unique<occt::Document>());
@@ -168,6 +179,7 @@ TEST(CommandSession, DocumentsKeepSeparateLayersSelectionsAndHistory)
     EXPECT_EQ(a.layer(), L"0");
 }
 
+/// 验证批量移动和删除选集各占一个撤销步骤。
 TEST(CommandSession, MovesAndErasesSelectionInSingleUndoSteps)
 {
     Session s(std::make_unique<occt::Document>());
@@ -192,10 +204,12 @@ TEST(CommandSession, MovesAndErasesSelectionInSingleUndoSteps)
     EXPECT_THROW(s.execute("REDO"), std::logic_error);
 }
 
+/// 验证事务中的后续读取可见先前写入，失败后整条命令丢弃。
 TEST(CommandSession, NestedWritesAreVisibleAndARejectedCommandCannotCommit)
 {
     Session s(std::make_unique<occt::Document>());
     const auto before = s.model();
+    // 创建测试图层和第一条线段，核对事务内模型可立即读取该编辑。
     auto first = [&]
     {
         s.execute("LAYER Layout");
@@ -203,6 +217,7 @@ TEST(CommandSession, NestedWritesAreVisibleAndARejectedCommandCannotCommit)
         EXPECT_EQ(s.model().entities.size(), 1u);
     };
     EXPECT_THROW(s.runCommand(
+                     // 成功写入后主动抛出异常，验证未提交的编辑会回滚。
                      [&]
                      {
                          first();
@@ -212,6 +227,7 @@ TEST(CommandSession, NestedWritesAreVisibleAndARejectedCommandCannotCommit)
     EXPECT_EQ(firstDifference(before, s.model()), "");
     EXPECT_FALSE(s.modified());
     EXPECT_THROW(s.runCommand(
+                     // 捕获单次写入的失败后正常返回，验证整个事务仍会回滚。
                      [&]
                      {
                          first();
@@ -226,6 +242,7 @@ TEST(CommandSession, NestedWritesAreVisibleAndARejectedCommandCannotCommit)
                  std::runtime_error);
     EXPECT_EQ(firstDifference(before, s.model()), "");
     s.runCommand(
+        // 在同一次事务中执行两笔成功的编辑。
         [&]
         {
             first();
@@ -237,6 +254,7 @@ TEST(CommandSession, NestedWritesAreVisibleAndARejectedCommandCannotCommit)
     EXPECT_FALSE(s.modified());
 }
 
+/// 验证保存点按历史分支识别，并核对真实文件备份。
 TEST(CommandSession, SavePointTracksBranchesAndBackupsAcrossRealProjectWrites)
 {
     QTemporaryDir dir;
@@ -285,10 +303,12 @@ TEST(CommandSession, SavePointTracksBranchesAndBackupsAcrossRealProjectWrites)
     EXPECT_FALSE(s.save().empty());
     EXPECT_FALSE(s.modified());
     EXPECT_EQ(firstDifference(s.model(), occt::Document::open(path)->snapshot()), "");
+    // 尝试在命令事务完成前另存，以验证半成品图纸不能发布。
     EXPECT_THROW(s.runCommand([&] { s.saveAs(dir.filePath("半成品.agcad").toStdWString()); }), std::logic_error);
     EXPECT_FALSE(QFile::exists(dir.filePath("半成品.agcad")));
 }
 
+/// 验证隐藏和锁定图层对拾取、编辑及历史的影响。
 TEST(CommandSession, HiddenAndLockedLayersRespectPickingEditingAndHistory)
 {
     QTemporaryDir dir;
@@ -321,6 +341,7 @@ TEST(CommandSession, HiddenAndLockedLayersRespectPickingEditingAndHistory)
     EXPECT_EQ(s.model().entities.size(), 2u);
 }
 
+/// 验证原位编辑属性与原子化批量改半径。
 TEST(CommandSession, EditsPropertiesInPlaceWithAtomicRadiusUpdates)
 {
     Session s(std::make_unique<occt::Document>());
@@ -356,6 +377,7 @@ TEST(CommandSession, EditsPropertiesInPlaceWithAtomicRadiusUpdates)
     EXPECT_DOUBLE_EQ(std::get<Circle>(s.model().entities.at(a).geometry).radius, 9);
 }
 
+/// 验证圆弧和轻量多段线可读写往返。
 TEST(CommandSession, RoundTripsArcAndLightweightPolylines)
 {
     QTemporaryDir dir;
@@ -387,6 +409,7 @@ TEST(CommandSession, RoundTripsArcAndLightweightPolylines)
     EXPECT_EQ(firstDifference(s.model(), occt::Document::open(file)->snapshot()), "");
 }
 
+/// 验证混合选集的复制和旋转按整批提交。
 TEST(CommandSession, CopiesAndRotatesMixedSelectionsAtomically)
 {
     Session s(std::make_unique<occt::Document>());
@@ -415,9 +438,11 @@ TEST(CommandSession, CopiesAndRotatesMixedSelectionsAtomically)
     EXPECT_EQ(firstDifference(s.model(), locked), "");
 }
 
+/// 验证偏移使用拾取侧，并保留原曲线。
 TEST(CommandSession, OffsetRespectsSideAndKeepsSource)
 {
     Session s(std::make_unique<occt::Document>());
+    // 把模型中句柄最大的实体设为当前唯一选中项。
     auto selectLast = [&] { s.select({s.model().entities.rbegin()->first}, false, false); };
     s.execute("LINE 0,0 10,0");
     selectLast();
@@ -448,6 +473,7 @@ TEST(CommandSession, OffsetRespectsSideAndKeepsSource)
     EXPECT_EQ(s.model().entities.size(), 8u);
 }
 
+/// 验证开放多段线及反向多段线的两侧偏移。
 TEST(CommandSession, OffsetsBothDirectionsForOpenAndReversedPaths)
 {
     Session s(std::make_unique<occt::Document>());
@@ -473,6 +499,7 @@ TEST(CommandSession, OffsetsBothDirectionsForOpenAndReversedPaths)
     }
 }
 
+/// 验证修剪以有限边界为准，结果可撤销和重做。
 TEST(CommandSession, TrimsBetweenFiniteCuttersWithUndoAndRedo)
 {
     QTemporaryDir dir;
@@ -506,6 +533,7 @@ TEST(CommandSession, TrimsBetweenFiniteCuttersWithUndoAndRedo)
     EXPECT_EQ(firstDifference(result, occt::Document::open(path)->snapshot()), "");
 }
 
+/// 验证无效修剪与锁定对象不会留下部分修改。
 TEST(CommandSession, InvalidCutsAndLockedSourceLeaveDatabaseIntact)
 {
     Session s(std::make_unique<occt::Document>());
@@ -532,6 +560,7 @@ TEST(CommandSession, InvalidCutsAndLockedSourceLeaveDatabaseIntact)
     EXPECT_EQ(firstDifference(s.model(), before), "");
 }
 
+/// 验证修剪将圆变成圆弧，同时沿用原句柄。
 TEST(CommandSession, TrimsCircleIntoArcAndKeepsHandle)
 {
     Session s(std::make_unique<occt::Document>());
@@ -546,6 +575,7 @@ TEST(CommandSession, TrimsCircleIntoArcAndKeepsHandle)
     EXPECT_EQ(firstDifference(s.model(), before), "");
 }
 
+/// 验证圆弧和开放多段线仅在真实交点处分割。
 TEST(CommandSession, TrimsArcAndOpenPolylineAtRealCrossings)
 {
     Session s(std::make_unique<occt::Document>());

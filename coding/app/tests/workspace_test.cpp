@@ -30,6 +30,7 @@
 
 namespace agentcad
 {
+/// 验证应用更名后继续使用已有工作区配置和恢复目录。
 TEST(DesktopStartup, PreservesExistingWorkspaceAndRecoveryAcrossRename)
 {
     QTemporaryDir root;
@@ -55,6 +56,7 @@ TEST(DesktopStartup, PreservesExistingWorkspaceAndRecoveryAcrossRename)
     EXPECT_EQ(workspaceProfile(current.path()).path(), current.path());
 }
 
+/// 验证桌面三维菜单和二维交互工具之间的切换。
 TEST(Workspace, DraftingSolidMenusAndPlanarTools)
 {
     Workspace window;
@@ -65,10 +67,13 @@ TEST(Workspace, DraftingSolidMenusAndPlanarTools)
     QApplication::processEvents();
     auto *page = window.current();
     ASSERT_TRUE(page && page->ready());
+    // 按对象名查找工作区动作。
+    // 参数 id 为动作对象名的后缀。
     auto item = [&](const char *id) { return window.findChild<QAction *>(QString("action.") + id); };
     ASSERT_TRUE(item("box") && item("iso") && item("subtract") && item("extrude"));
     EXPECT_FALSE(item("extrude")->isEnabled());
     QTimer::singleShot(0,
+                       // 基础实体对话框出现后接受默认参数。
                        [&]
                        {
                            if (auto *form = page->findChild<QDialog *>("primitiveForm"))
@@ -98,6 +103,7 @@ TEST(Workspace, DraftingSolidMenusAndPlanarTools)
     EXPECT_EQ(page->session.revision(), beforeCheck);
     EXPECT_EQ(page->session.selection().size(), 2u);
     QTimer::singleShot(0,
+                       // 在布尔运算对话框中选择预设主体，再接受参数。
                        [&]
                        {
                            if (auto *form = page->findChild<QDialog *>("booleanForm"))
@@ -119,11 +125,14 @@ TEST(Workspace, DraftingSolidMenusAndPlanarTools)
     EXPECT_EQ(page->session.model().entities.size(), 2u);
 }
 
+/// 验证工具栏动作在命令执行和切换图纸后正确同步。
 TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
 {
     Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.resize(920, 620);
+    // 按对象名查找工作区动作。
+    // 参数 id 为动作对象名的后缀。
     auto item = [&](const char *id) { return window.findChild<QAction *>(QString("action.") + id); };
     auto *bar = window.findChild<QToolBar *>("cadTools");
     auto *combo = window.findChild<QComboBox *>("currentLayer");
@@ -212,6 +221,7 @@ TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
     EXPECT_EQ(combo->currentText(), "轮廓");
 }
 
+/// 验证停靠标签恢复，以及损坏布局可回退至默认值。
 TEST(Workspace, RestoresDockTabsAndRecoversFromInvalidLayout)
 {
     QTemporaryDir dir;
@@ -234,6 +244,8 @@ TEST(Workspace, RestoresDockTabsAndRecoversFromInvalidLayout)
         auto *console = manager->findDockWidget("cad.console");
         ASSERT_TRUE(layers && properties && console);
         QObject::connect(manager, &ads::CDockManager::floatingWidgetCreated,
+                         // 使测试用的脚本面板在屏幕外显示。
+                         // 参数 container 为停靠面板容器。
                          [](ads::CFloatingDockContainer *container) { container->setAttribute(Qt::WA_DontShowOnScreen); });
         properties->setFloating();
         QApplication::processEvents();
@@ -289,6 +301,7 @@ TEST(Workspace, RestoresDockTabsAndRecoversFromInvalidLayout)
     EXPECT_TRUE(recovered.current()->ready());
 }
 
+/// 验证桌面命令输入、选择、复制及切图流程。
 TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
 {
     Workspace window;
@@ -300,6 +313,8 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     ASSERT_TRUE(page && page->ready());
     auto *input = window.findChild<QLineEdit *>("command");
     ASSERT_NE(input, nullptr);
+    // 从 CAD 命令行提交测试输入并处理待分发事件。
+    // 参数 text 为要提交的文字。
     auto enter = [&](QString text)
     {
         input->setText(text);
@@ -367,6 +382,7 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     output.setAutoRemove(false);
 }
 
+/// 验证当前工作图保存后更新标签的未保存标记。
 TEST(Workspace, SavesActiveWorkingFileAndRefreshesDirtyMark)
 {
     QTemporaryDir dir;
@@ -392,6 +408,7 @@ TEST(Workspace, SavesActiveWorkingFileAndRefreshesDirtyMark)
     EXPECT_FALSE(page.session.modified());
 }
 
+/// 验证异常退出后能恢复图纸，并跳过损坏的最新快照。
 TEST(Workspace, RecoversAfterAbruptExitAndFallsBackFromCorruptLatestProject)
 {
     QTemporaryDir root;
@@ -430,6 +447,7 @@ TEST(Workspace, RecoversAfterAbruptExitAndFallsBackFromCorruptLatestProject)
     EXPECT_TRUE(RecoverySlot::pending(root.path()).empty());
 }
 
+/// 验证恢复任务只记录新提交的修订，各图纸互不影响。
 TEST(Workspace, CheckpointsOnlyNewCommittedStatesAndKeepsOtherDocumentsIndependent)
 {
     QTemporaryDir root;
@@ -437,6 +455,7 @@ TEST(Workspace, CheckpointsOnlyNewCommittedStatesAndKeepsOtherDocumentsIndepende
     window.addDrawing();
     auto *a = window.current();
     a->session.runCommand(
+        // 在命令运行期间尝试创建恢复点，检查中间状态没有产生恢复副本。
         [&]
         {
             a->session.execute("LINE 0,0 5,2");
@@ -455,6 +474,7 @@ TEST(Workspace, CheckpointsOnlyNewCommittedStatesAndKeepsOtherDocumentsIndepende
     EXPECT_FALSE(a->recovery);
 }
 
+/// 验证图层筛选和锁定、隐藏按钮跟随当前图层。
 TEST(Workspace, FiltersAndTogglesSelectedLayer)
 {
     Workspace window;
@@ -482,6 +502,7 @@ TEST(Workspace, FiltersAndTogglesSelectedLayer)
     EXPECT_FALSE(canvas->session.model().layers.at(L"孔位 A").off);
 }
 
+/// 验证精确键入的坐标不被捕捉改变，且键鼠可组合输入和取消预览。
 TEST(Workspace, SnapsExactCoordinatesCombinesKeyboardWithMouseAndCancelsPreview)
 {
     Workspace window;
@@ -491,6 +512,8 @@ TEST(Workspace, SnapsExactCoordinatesCombinesKeyboardWithMouseAndCancelsPreview)
     QApplication::processEvents();
     auto *page = window.current();
     auto *input = window.findChild<QLineEdit *>("command");
+    // 模拟在命令行键入文字并按下回车。
+    // 参数 text 为命令文本。
     auto enter = [&](QString text)
     {
         input->setText(text);
@@ -499,6 +522,8 @@ TEST(Workspace, SnapsExactCoordinatesCombinesKeyboardWithMouseAndCancelsPreview)
     enter("LINE 0,0 100,0");
     enter("CIRCLE 50,30 15");
     enter("ZOOM_EXTENTS");
+    // 投影模型点并加上像素偏移，模拟指针靠近捕捉点。
+    // 参数 p 为目标模型点。
     auto near = [&](Point3d p) { return (page->view.project(p) / page->devicePixelRatioF()).toPoint() + QPoint(4, 3); };
     enter("LINE");
     QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, near({100, 0}));
@@ -539,6 +564,7 @@ TEST(Workspace, SnapsExactCoordinatesCombinesKeyboardWithMouseAndCancelsPreview)
     EXPECT_FALSE(page->drawingTool());
 }
 
+/// 验证鼠标与键盘可完成制图工具，多步预览不留下半成品。
 TEST(Workspace, DraftingToolsAcceptMouseAndKeyboardWithoutPartialWrites)
 {
     Workspace window;
@@ -550,12 +576,18 @@ TEST(Workspace, DraftingToolsAcceptMouseAndKeyboardWithoutPartialWrites)
     auto *page = window.current();
     auto &s = page->session;
     auto *input = window.findChild<QLineEdit *>("command");
+    // 按对象名查找待测的菜单或工具栏动作。
+    // 参数 id 为动作标识。
     auto action = [&](QString id) { return window.findChild<QAction *>("action." + id); };
+    // 经命令行的回车事件执行绘图命令。
+    // 参数 line 为命令文本。
     auto enter = [&](QString line)
     {
         input->setText(line);
         QTest::keyClick(input, Qt::Key_Return);
     };
+    // 把模型点投影到画布并模拟一次左键单击。
+    // 参数 point 为模型空间中的点击位置。
     auto click = [&](Point3d point)
     { QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, (page->view.project(point) / page->devicePixelRatioF()).toPoint()); };
     for (auto id : {"pline", "rect", "arc", "duplicate", "rotate", "trim", "offset", "ortho"})
@@ -652,6 +684,7 @@ TEST(Workspace, DraftingToolsAcceptMouseAndKeyboardWithoutPartialWrites)
     QMouseEvent hover(QEvent::MouseMove, pixel, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
     const auto screen = page->grab().toImage();
     QApplication::sendEvent(page, &hover);
+    // 等待鼠标悬停产生偏移预览，再核对模型是否保持原样。
     ASSERT_TRUE(QTest::qWaitFor([&] { return page->grab().toImage() != screen; }, 1500));
     EXPECT_EQ(firstDifference(before, s.model()), "");
     EXPECT_TRUE(window.grab().save("offset-preview.png"));
@@ -663,6 +696,7 @@ TEST(Workspace, DraftingToolsAcceptMouseAndKeyboardWithoutPartialWrites)
     EXPECT_EQ(firstDifference(before, s.model()), "");
 }
 
+/// 验证桌面尺寸标注和块参照放置。
 TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
 {
     Workspace window;
@@ -673,12 +707,16 @@ TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
     QApplication::processEvents();
     auto *page = window.current();
     auto &s = page->session;
+    // 查找动作，检查可用后触发。
+    // 参数 name 为动作对象名的后缀。
     auto action = [&](QString name)
     {
         auto *act = window.findChild<QAction *>("action." + name);
         ASSERT_TRUE(act && act->isEnabled());
         act->trigger();
     };
+    // 把模型点投影到画布并模拟一次左键单击。
+    // 参数 point 为模型空间中的点击位置。
     auto click = [&](Point3d point)
     { QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, (page->view.project(point) / page->devicePixelRatioF()).toPoint()); };
     page->execute("RECTANG 0,0 120,60");
@@ -689,6 +727,7 @@ TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
 
     page->execute("BLOCK 安装孔 15,15");
     QTimer::singleShot(0,
+                       // 验证筛选结果是否正确控制插入按钮，并保存块管理测试截图。
                        [&]
                        {
                            auto *d = window.findChild<QDialog *>("blockManager");
@@ -721,6 +760,7 @@ TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
     page->execute("120,60");
     page->execute("134,30");
     QTimer::singleShot(0,
+                       // 在文字对话框打开后填入测试内容并确认。
                        [&]
                        {
                            auto *d = window.findChild<QDialog *>("textForm");
@@ -745,6 +785,7 @@ TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
     EXPECT_EQ(firstDifference(s.model(), doc->snapshot()), "");
 }
 
+/// 验证点选延伸、圆角和阵列的桌面交互。
 TEST(Workspace, DraftingPickExtendFilletAndArray)
 {
     Workspace window;
@@ -754,6 +795,8 @@ TEST(Workspace, DraftingPickExtendFilletAndArray)
     QApplication::processEvents();
     auto *page = window.current();
     auto &s = page->session;
+    // 把模型点投影到画布并模拟一次左键单击。
+    // 参数 point 为模型空间中的点击位置。
     auto click = [&](Point3d point)
     { QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, (page->view.project(point) / page->devicePixelRatioF()).toPoint()); };
     page->execute("LINE 0,0 35,0");
@@ -782,6 +825,7 @@ TEST(Workspace, DraftingPickExtendFilletAndArray)
     page->execute("1,1");
     EXPECT_EQ(s.model().entities.size(), 3u);
     QTimer::singleShot(0,
+                       // 阵列对话框出现后接受默认测试参数。
                        [&]
                        {
                            auto *d = window.findChild<QDialog *>("arrayForm");
@@ -794,6 +838,7 @@ TEST(Workspace, DraftingPickExtendFilletAndArray)
     EXPECT_EQ(s.model().entities.size(), 3u);
 }
 
+/// 验证修剪只改目标并可以一步撤销。
 TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
 {
     Workspace window;
@@ -807,6 +852,8 @@ TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
     auto id = s.model().entities.begin()->first;
     page->execute("LINE 40,-15 40,15");
     page->execute("ZOOM_EXTENTS");
+    // 把模型点投影到画布并模拟一次左键单击。
+    // 参数 point 为模型空间中的点击位置。
     auto click = [&](Point3d point)
     { QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, (page->view.project(point) / page->devicePixelRatioF()).toPoint()); };
     click({40, 10});
@@ -820,6 +867,7 @@ TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
     QMouseEvent hover(QEvent::MouseMove, pixel, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
     const auto normal = page->grab().toImage();
     QApplication::sendEvent(page, &hover);
+    // 等待修剪目标的悬停预览出现在画布中。
     ASSERT_TRUE(QTest::qWaitFor([&] { return page->grab().toImage() != normal; }, 1500));
     EXPECT_TRUE(window.grab().save("trim-preview.png"));
     EXPECT_EQ(firstDifference(s.model(), before), "");
@@ -833,12 +881,15 @@ TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
     EXPECT_EQ(firstDifference(s.model(), before), "");
 }
 
+/// 验证最近文件、重复打开的标签复用和设置往返。
 TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
 {
     QTemporaryDir dir;
     const auto file = dir.filePath("图 & 1.agcad");
     const auto prefs = dir.filePath("workspace.ini");
     std::make_unique<occt::Document>()->saveCopy(file.toStdWString());
+    // 按 F9 快捷键查找捕捉动作。
+    // 参数 window 为要查找的工作区窗口。
     auto snap = [](Workspace &window) -> QAction *
     {
         for (auto *a : window.findChildren<QAction *>())
@@ -879,6 +930,7 @@ TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
     EXPECT_FALSE(recent->actions().first()->isEnabled());
 }
 
+/// 验证取消工作区退出时保留前面图纸的恢复数据。
 TEST(Workspace, CancellingExitPreservesRecoveryForEarlierDiscardChoices)
 {
     QTemporaryDir dir;
@@ -896,6 +948,7 @@ TEST(Workspace, CancellingExitPreservesRecoveryForEarlierDiscardChoices)
     int prompts = 0;
     QTimer answer;
     QObject::connect(&answer, &QTimer::timeout,
+                     // 依次按用例设定处理关闭提示，第二次选择取消。
                      [&]
                      {
                          if (auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
@@ -918,6 +971,9 @@ TEST(Workspace, CancellingExitPreservesRecoveryForEarlierDiscardChoices)
 }
 } // namespace agentcad
 
+/// 配置桌面测试所需的 Qt 应用并运行 GoogleTest。
+/// @param argc 命令行参数数量。
+/// @param argv 命令行参数数组。
 int main(int argc, char **argv)
 {
     agentcad::ui::enableHighDpi();

@@ -6,6 +6,9 @@
 
 namespace agentcad::occt
 {
+/// 读取 STEP 并把其中定位后的实体展开成工程模型。
+/// @param path STEP 来源路径。
+/// @param next 下一个可分配句柄，导入中推进。
 Model readStep(const QString &path, Handle &next)
 {
     // 使用宽路径打开流，避免转换为本地代码页时丢失中文文件名。
@@ -30,10 +33,14 @@ Model readStep(const QString &path, Handle &next)
     return model;
 }
 
+/// 将工程中的实体拓扑写为 STEP 流。
+/// @param path STEP 输出路径。
+/// @param model 供导出的工程模型。
 void writeStep(const QString &path, const Model &model)
 {
     if (model.shapes.empty())
         throw std::invalid_argument("当前工程没有可导出的实体");
+    // STEP 输出使用文档中全部实体的拓扑，其中也包括隐藏图层上的实体。
     STEPControl_Writer writer;
     for (const auto &[id, shape] : model.shapes)
         if (writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone)

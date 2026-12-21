@@ -8,16 +8,26 @@ namespace agentcad
 {
 namespace
 {
+/// 用图形距离容差比较两个数值。
+/// @param a 基准数值。
+/// @param b 待比较数值。
 bool near(double a, double b)
 {
     return std::abs(a - b) <= distanceTolerance;
 }
 
+/// 逐分量比较具有 X、Y、Z 的坐标值。
+/// @tparam T 提供 x、y、z 分量的坐标类型。
+/// @param a 基准坐标。
+/// @param b 待比较坐标。
 template <class T> bool sameCoordinates(const T &a, const T &b)
 {
     return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
 }
 
+/// 对比两实体的几何类型和相应属性。
+/// @param a 基准实体。
+/// @param b 待比较实体。
 bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
 {
     if (a.geometry.index() != b.geometry.index() || !near(a.thickness, b.thickness))
@@ -46,6 +56,8 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
                std::equal(path->bulges.begin(), path->bulges.end(), other.bulges.begin(), other.bulges.end(), near) &&
                std::equal(path->widths.begin(), path->widths.end(), other.widths.begin(), other.widths.end(), near);
     }
+    // 在角度周期内比较两个方向是否近似相等。
+    // 参数 x 为第一个弧度角，y 为第二个弧度角。
     auto angle = [](double x, double y) { return near(std::remainder(x - y, 2 * pi), 0); };
     if (const auto *t = std::get_if<TextLabel>(&a.geometry))
     {
@@ -79,11 +91,14 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
 }
 } // namespace
 
+/// 将完整对象句柄格式化为大写十六进制。
+/// @param handle 文档内的 64 位句柄。
 std::string formatHandle(Handle handle)
 {
     return absl::AsciiStrToUpper(absl::StrCat(absl::Hex(handle)));
 }
 
+/// 返回标注显示的线性距离、半径或直径。
 double Dimension::measurement() const
 {
     const double dx = second.x - first.x, dy = second.y - first.y;
@@ -92,6 +107,7 @@ double Dimension::measurement() const
     return std::hypot(dx, dy) * (kind == DimensionKind::Diameter ? 2 : 1);
 }
 
+/// 根据几何变体返回命令和脚本使用的实体类型名。
 std::wstring EntityInfo::type() const
 {
     if (std::holds_alternative<Line>(geometry))
@@ -113,10 +129,14 @@ std::wstring EntityInfo::type() const
     return {};
 }
 
+// 这里判断的是二维编辑支持的 XY 几何。高度、法向和线宽等原始数据仍可保存在快照中。
+/// 判断实体是否符合当前二维制图的几何约定。
 bool EntityInfo::planar() const
 {
     if (thickness != 0)
         return false;
+    // 检查法向是否与正 Z 轴一致。
+    // 参数 n 为几何法向。
     auto upright = [](Vector3d n) { return n.x == 0 && n.y == 0 && n.z == 1; };
     if (auto *line = std::get_if<Line>(&geometry))
         return line->start.z == 0 && line->end.z == 0 && upright(line->normal);
@@ -126,6 +146,8 @@ bool EntityInfo::planar() const
         return arc->center.z == 0 && upright(arc->normal);
     if (auto *path = std::get_if<Polyline>(&geometry))
         return upright(path->normal) && path->bulges.empty() && path->widths.empty() &&
+               // 检查折线的每个顶点是否位于 XY 平面。
+               // 参数 p 为折线顶点。
                std::all_of(path->points.begin(), path->points.end(), [](auto p) { return p.z == 0; });
     if (auto *t = std::get_if<TextLabel>(&geometry))
         return t->position.z == 0 && upright(t->normal);
@@ -136,6 +158,8 @@ bool EntityInfo::planar() const
     return false;
 }
 
+/// 判断对象和所属图层是否允许视口查询。
+/// @param handle 待查实体句柄。
 bool ModelSnapshot::visible(Handle handle) const
 {
     const auto found = entities.find(handle);
@@ -145,6 +169,9 @@ bool ModelSnapshot::visible(Handle handle) const
     return layer != layers.end() && !layer->second.off && !layer->second.frozen;
 }
 
+/// 比较快照的持久对象和属性，返回首个不一致的诊断。
+/// @param expected 预期快照。
+/// @param actual 实际快照。
 std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &actual)
 {
     if (expected.insertionUnits != actual.insertionUnits)

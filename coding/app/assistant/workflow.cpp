@@ -5,6 +5,8 @@ namespace agentcad
 {
 namespace
 {
+/// 从异常中提取首行诊断，供助手面板显示。
+/// @param error 工作流捕获的异常。
 QString diagnosis(const std::exception &error)
 {
     // pybind11 会附加内部 Python 栈和绝对路径。面板只显示首行的业务诊断。
@@ -16,10 +18,15 @@ QString diagnosis(const std::exception &error)
 }
 } // namespace
 
+/// 建立助手工作流与本地脚本、当前图纸查询的 连接。
+/// @param scripts 执行本地工具的脚本控制器。
+/// @param current 返回当前画布的回调。
 AssistantWorkflow::AssistantWorkflow(ScriptController &scripts, std::function<Canvas *()> current) : scripts_(scripts), current_(std::move(current))
 {
 }
 
+// 预览和异步回包都绑定开始时的图纸上下文，确认前重新核对版本、选集与操作状态。
+/// 检查等待中的任务或待确认方案是否仍适用于当前图纸。
 bool AssistantWorkflow::valid() const
 {
     if (chatOnly_)
@@ -28,6 +35,9 @@ bool AssistantWorkflow::valid() const
            !page_->session.busy() && !page_->drawingTool();
 }
 
+/// 更新工作流当前阶段并通知面板。
+/// @param state 要进入的阶段。
+/// @param text 展示给用户的说明。
 void AssistantWorkflow::publish(State state, const QString &text)
 {
     state_ = state;
@@ -35,6 +45,8 @@ void AssistantWorkflow::publish(State state, const QString &text)
         notify(state, text);
 }
 
+/// 关闭本轮请求，移除预览并重置临时任务数据。
+/// @param text 结束时显示的结果或原因。
 void AssistantWorkflow::finish(const QString &text)
 {
     client_.cancel();
@@ -51,12 +63,15 @@ void AssistantWorkflow::finish(const QString &text)
     publish(State::Idle, text);
 }
 
+/// 取消可中止的任务或方案。
+/// @param reason 显示的取消原因。
 void AssistantWorkflow::cancel(const QString &reason)
 {
     if (state_ != State::Idle && state_ != State::Applying)
         finish(reason);
 }
 
+/// 清空跨轮对话、待补全草稿及最近对象上下文。
 void AssistantWorkflow::resetConversation()
 {
     cancel({});
@@ -66,6 +81,8 @@ void AssistantWorkflow::resetConversation()
     contextPage_.clear();
 }
 
+/// 把本轮已发送任务与简短回复记录到有界对话历史。
+/// @param response 可以保存为助手回复的摘要。
 void AssistantWorkflow::remember(const QString &response)
 {
     // 只有本轮实际发送过的输入才能再次发给网关。查询结果、图层、句柄和方案快照留在本机。
@@ -76,6 +93,8 @@ void AssistantWorkflow::remember(const QString &response)
         recent_.removeFirst();
 }
 
+/// 保存本地工具给出的焦点对象及其上下文版本。
+/// @param result 本地工具结果。
 void AssistantWorkflow::focus(const QJsonObject &result)
 {
     focus_ = result.value("focus").toString();
@@ -83,6 +102,7 @@ void AssistantWorkflow::focus(const QJsonObject &result)
     contextRevision_ = page_->session.revision();
 }
 
+/// 在文档、修订或选集变化时清理失效的对话上下文和方案。
 void AssistantWorkflow::sync()
 {
     if (contextPage_ != current_() || !contextPage_ || contextPage_->session.revision() != contextRevision_)
@@ -94,6 +114,9 @@ void AssistantWorkflow::sync()
         finish("图纸、选集或命令状态已变化，请重试。");
 }
 
+/// 在绑定的图纸上执行本地助手动作并解析结果。
+/// @param name 宿主 Python 动作名称。
+/// @param args 传给工具的 JSON 参数。
 QJsonObject AssistantWorkflow::tool(const std::string &name, const QJsonObject &args)
 {
     if (!valid())
@@ -106,6 +129,7 @@ QJsonObject AssistantWorkflow::tool(const std::string &name, const QJsonObject &
     return out;
 }
 
+/// 为当前孔位规则生成可显示的来源和公差摘要。
 QString AssistantWorkflow::ruleSummary() const
 {
     if (rule_.isEmpty())
@@ -116,6 +140,13 @@ QString AssistantWorkflow::ruleSummary() const
         .arg(rule_.value("tolerance").toDouble(), 0, 'g', 15);
 }
 
+/// 捕获本轮图纸上下文，分派本地动作、模型对话或规则分析。
+/// @param rule 当前选择的孔位规则。
+/// @param task 用户任务。
+/// @param connection 按需提供模型连接配置的回调。
+/// @param localIntent 无模型时要执行的本地意图。
+/// @param chatOnly 是否只进行对话。
+/// @param authorized 是否授权向模型发送请求。
 void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, const ConnectionProvider &connection, const QString &localIntent,
                               bool chatOnly, bool authorized)
 {
@@ -174,6 +205,9 @@ void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, cons
     }
 }
 
+/// 发送阶段性模型请求，并根据返回的意图继续本地处理。
+/// @param stage 当前协议阶段。
+/// @param summary 可向模型发送的规则或统计摘要。
 void AssistantWorkflow::post(assistant::Stage stage, const QJsonObject &summary)
 {
     using namespace assistant;
@@ -181,6 +215,8 @@ void AssistantWorkflow::post(assistant::Stage stage, const QJsonObject &summary)
     publish(State::Waiting, stage == Stage::Review ? "正在分析孔位检查结果…" : "正在等待模型回复…");
     sent_ = true;
     client_.post(connection_, request(connection_.model, task_, stage, summary, api, recent_),
+                 // 网关返回后先复查目标图版本，再按协议阶段形成答复、检查结果或待确认方案。
+                 // 参数 body 为网关响应正文，error 为请求失败时的错误提示。
                  [this, stage](const QByteArray &body, const QString &error)
                  {
                      if (!error.isEmpty())
@@ -213,10 +249,14 @@ void AssistantWorkflow::post(assistant::Stage stage, const QJsonObject &summary)
                  });
 }
 
+/// 把本地生成的几何方案转换成画布预览图元。
+/// @param shape 含圆参数或多段线坐标的预览对象。
 void AssistantWorkflow::showGeometry(const QJsonObject &shape)
 {
     if (shape.isEmpty())
         return;
+    // 把预览 JSON 中的二维坐标转换成绘图点，拒绝格式无效的输入。
+    // 参数 value 为包含两个数值的 JSON 坐标。
     const auto point = [](const QJsonValue &value)
     {
         const auto xy = value.toArray();
@@ -239,6 +279,9 @@ void AssistantWorkflow::showGeometry(const QJsonObject &shape)
     overlay_ = true;
 }
 
+/// 调用本地规划器，处理只读结果或保存待确认的方案。
+/// @param intent 通过校验的操作意图。
+/// @param arguments 本轮操作参数。
 void AssistantWorkflow::preview(const QString &intent, const QJsonObject &arguments)
 {
     connection_ = {};
@@ -255,6 +298,7 @@ void AssistantWorkflow::preview(const QString &intent, const QJsonObject &argume
         pending_["args"] = arguments;
         pending_["focus"] = focus_;
     }
+    // 本地规划器根据当前图纸计算结果，返回值决定展示只读信息还是等待确认。
     const auto plan = tool("assistant_plan", pending_);
     const auto stamp = plan.value("stamp").toString();
     auto detail = plan.value("detail").toString();
@@ -267,6 +311,7 @@ void AssistantWorkflow::preview(const QString &intent, const QJsonObject &argume
         remember("本地已完成查询或检查，没有写入图纸。");
         return finish(detail);
     }
+    // 本地方案有 stamp 才等待确认。保存同一份参数供 assistant_apply 在提交时复核。
     pending_["stamp"] = stamp;
     showGeometry(plan.value("preview").toObject());
     if (holes)
@@ -274,6 +319,7 @@ void AssistantWorkflow::preview(const QString &intent, const QJsonObject &argume
     publish(State::Preview, detail);
 }
 
+/// 在当前有效的方案上定位预览几何。
 void AssistantWorkflow::locatePreview()
 {
     sync();
@@ -281,6 +327,7 @@ void AssistantWorkflow::locatePreview()
         page_->locateAssistantPreview();
 }
 
+/// 确认当前方案并调用本地应用入口完成图纸事务。
 void AssistantWorkflow::confirm()
 {
     if (state_ != State::Preview)
@@ -295,6 +342,7 @@ void AssistantWorkflow::confirm()
     publish(State::Applying, "正在执行并复核…");
     try
     {
+        // 复用预览时的参数和 stamp，让本地应用入口核对方案后在同一个事务内写图。
         const auto result = tool("assistant_apply", approved);
         focus(result);
         remember("已确认并完成 " + approved.value("intent").toString());

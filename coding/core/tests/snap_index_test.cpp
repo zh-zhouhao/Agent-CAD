@@ -5,6 +5,7 @@ namespace agentcad
 {
 namespace
 {
+/// 构造捕捉测试使用的线段快照。
 ModelSnapshot scene()
 {
     ModelSnapshot model;
@@ -12,6 +13,7 @@ ModelSnapshot scene()
     return model;
 }
 
+/// 验证有限线段交点、垂足和图层可见性。
 TEST(SnapIndex, FiniteSegmentsAndFootRespectVisibility)
 {
     auto m = scene();
@@ -19,6 +21,8 @@ TEST(SnapIndex, FiniteSegmentsAndFootRespectVisibility)
     m.entities[2] = {L"0", Line{{0, -1}, {6, 5}}};
     m.entities[3] = {L"0", Line{{8, 3}, {8, 6}}};
     SnapIndex index(m);
+    // 进行一次捕捉查询并验证命中的种类。
+    // 参数 p 为指针模型位置，k 为预期捕捉类型，b 为可选基点。
     auto check = [&](Point3d p, SnapKind k, std::optional<Point3d> b = {})
     {
         auto result = index.nearest(p, 0.01, b);
@@ -38,6 +42,7 @@ TEST(SnapIndex, FiniteSegmentsAndFootRespectVisibility)
     EXPECT_FALSE(SnapIndex(m).nearest({8, 3}, 0.01));
 }
 
+/// 验证圆形交点必须处于实际圆弧范围。
 TEST(SnapIndex, CircularCrossingsAreClippedToArcSweep)
 {
     auto m = scene();
@@ -58,6 +63,7 @@ TEST(SnapIndex, CircularCrossingsAreClippedToArcSweep)
     EXPECT_EQ(index.nearest({4, 3}, 0.1, Point3d{8, 6}).value().kind, SnapKind::Perpendicular);
 }
 
+/// 验证闭合多段线和正交捕捉采用模型坐标。
 TEST(SnapIndex, ClosedPathAndOrthoUseModelCoordinates)
 {
     auto m = scene();

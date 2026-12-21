@@ -5,12 +5,15 @@
 
 namespace agentcad
 {
+/// 将相机模式、显示样式和画布宽度同步给视图栏。
 void Canvas::syncViewBar()
 {
     const auto cube = ui::ViewCube::area(size());
     viewBar_->sync(spatial_, shaded_, hidden_, (cube.isEmpty() ? width() : cube.left()) - 18);
 }
 
+/// 把当前朝向和显示模式应用到内核视口。
+/// @param fit 是否重新计算全图取景。
 void Canvas::applyCamera(bool fit)
 {
     view.setShaded(shaded_);
@@ -19,6 +22,10 @@ void Canvas::applyCamera(bool fit)
     refresh(fit);
 }
 
+/// 切换二维与三维画布模式，并处理各自的相机取景。
+/// @param spatial 是否切换到三维。
+/// @param fit 是否执行全图取景。
+/// @param preset 可选的目标相机预设。
 void Canvas::switchMode(bool spatial, bool fit, std::optional<ViewAngles> preset)
 {
     if (spatial == spatial_)
@@ -56,12 +63,16 @@ void Canvas::switchMode(bool spatial, bool fit, std::optional<ViewAngles> preset
         toolChanged();
 }
 
+/// 进入适合查看新实体的三维模式。
+/// @param preset 可选的相机朝向。
 void Canvas::showSolids(std::optional<ViewAngles> preset)
 {
     cancelPreview();
     switchMode(true, true, preset);
 }
 
+/// 应用给定的标准视图朝向。
+/// @param angles 目标相机方向。
 void Canvas::setView(ViewAngles angles)
 {
     cancelPreview();
@@ -69,6 +80,8 @@ void Canvas::setView(ViewAngles angles)
     switchMode(spatial_ || angles.azimuth != 0 || angles.elevation != pi / 2, true, angles);
 }
 
+/// 处理视图、工作模式与显示样式相关的命令。
+/// @param token 已转为大写的命令文本。
 bool Canvas::viewCommand(const QString &token)
 {
     if (token == "MODE2D" || token == "MODE3D")
@@ -97,11 +110,14 @@ bool Canvas::viewCommand(const QString &token)
     return true;
 }
 
+/// 判断当前画布是否应显示视图立方体。
 bool Canvas::showViewCube() const
 {
     return !drawingTool() && (spatial_ || visibleSolid_);
 }
 
+/// 根据指针相对按下点的位移更新环绕预览。
+/// @param position 鼠标当前位置的逻辑像素。
 void Canvas::updateOrbit(QPoint position)
 {
     auto &gesture = *orbit_;
@@ -127,6 +143,7 @@ void Canvas::updateOrbit(QPoint position)
     update();
 }
 
+/// 清除平移、框选、移动或环绕手势并恢复必要的视口状态。
 void Canvas::cancelGesture()
 {
     move_.reset();

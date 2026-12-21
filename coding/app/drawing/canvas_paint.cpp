@@ -8,6 +8,8 @@
 
 namespace agentcad
 {
+/// 绘制内核视口图像并叠加选集、工具和临时预览。
+/// 第 1 个参数为 Qt 绘制事件，本函数根据当前画布状态绘制。
 void Canvas::paintEvent(QPaintEvent *)
 {
     if (orbit_ && orbit_->pendingFrame)
@@ -35,7 +37,11 @@ void Canvas::paintEvent(QPaintEvent *)
     p.drawImage(rect(), frame_);
     p.setRenderHint(QPainter::Antialiasing);
     const auto ratio = devicePixelRatioF();
+    // 把模型坐标投影为 Qt 绘制使用的逻辑像素。
+    // 参数 point 为模型空间点。
     auto project = [&](Point3d point) { return view.project(point) / ratio; };
+    // 把 XY 平面上的圆投影到画布。
+    // 参数 center 为圆心，radius 为模型半径。
     auto ring = [&](Point3d center, double radius)
     {
         Point3d edge = center;
@@ -63,6 +69,8 @@ void Canvas::paintEvent(QPaintEvent *)
             ui::paintSpatialAxes(p, size(), angles_);
         else if (guides_)
             ui::paintDraftingGuides(p, size(), project({0, 0, 0}), project({1, 0, 0}), project({0, 1, 0}));
+        // 根据投影半径决定采样密度，再绘制圆弧折线。
+        // 参数 arc 为包含圆心、半径、起点角和扫角的圆弧。
         auto drawArc = [&](const Arc &arc)
         {
             QPolygonF samples;
@@ -72,6 +80,8 @@ void Canvas::paintEvent(QPaintEvent *)
                 samples << project(arcPoint(arc, double(i) / count));
             p.drawPolyline(samples);
         };
+        // 投影并绘制折线，需要闭合时补上首尾一段。
+        // 参数 points 为按连接顺序排列的模型顶点，closed 为是否闭合折线。
         auto stroke = [&](const std::vector<Point3d> &points, bool closed)
         {
             QPolygonF vertices;
@@ -81,12 +91,18 @@ void Canvas::paintEvent(QPaintEvent *)
                 vertices << vertices.first();
             p.drawPolyline(vertices);
         };
+        // 在模型点的投影位置画固定屏幕大小的方形夹点。
+        // 参数 point 为夹点对应的模型点。
         auto grip = [&](Point3d point) { p.drawRect(QRectF(project(point) - QPointF(4, 4), QSizeF(8, 8))); };
+        // 绘制尺寸线和夹点，按标注类型补充延伸线。
+        // 参数 dim 为标注的类型与几何位置，value 为是否同时显示测量值。
         auto drawDim = [&](const Dimension &dim, bool value)
         {
             const auto a = dim.first, b = dim.second;
             const auto angle = dim.kind == DimensionKind::Aligned ? std::atan2(b.y - a.y, b.x - a.x) : dim.rotation;
             const auto co = std::cos(angle), si = std::sin(angle);
+            // 沿标注轴投影端点，找出延伸线与尺寸线相交的位置。
+            // 参数 q 为要投影的模型点。
             auto projectToDim = [&](Point3d q)
             {
                 const auto t = (q.x - dim.location.x) * co + (q.y - dim.location.y) * si;
@@ -108,6 +124,8 @@ void Canvas::paintEvent(QPaintEvent *)
             if (value)
                 p.drawText((project(left) + project(right)) / 2 + QPointF(5, -6), QString::number(dim.measurement(), 'g', 8));
         };
+        // 根据实体几何类型绘制交互叠加轮廓。
+        // 参数 entity 为要叠画的实体信息。
         auto drawEntity = [&](const EntityInfo &entity)
         {
             const auto &geometry = entity.geometry;
@@ -131,6 +149,7 @@ void Canvas::paintEvent(QPaintEvent *)
                     stroke(path->points, path->closed);
             }
         };
+        // 遍历当前选集，在画布上叠画各选中实体的轮廓。
         auto drawSelection = [&]
         {
             for (auto handle : session.selection())

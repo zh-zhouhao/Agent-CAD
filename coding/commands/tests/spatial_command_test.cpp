@@ -4,6 +4,7 @@
 namespace agentcad
 {
 
+/// 验证三维命令的坐标解析和选集约束。
 TEST(SpatialCommand, CoordinatesAndSelection)
 {
     EXPECT_THROW(input::point("1,2,3"), std::invalid_argument);
@@ -23,6 +24,7 @@ TEST(SpatialCommand, CoordinatesAndSelection)
     EXPECT_EQ(input::viewPreset("VFRONT")->eyeDirection().y, -1);
 }
 
+/// 验证空间编辑保留操作数顺序和完整的 64 位句柄。
 TEST(SpatialCommand, RequestsKeepOperandOrderAnd64BitHandles)
 {
     const Handle big = 0xFEDCBA9876543210ULL;

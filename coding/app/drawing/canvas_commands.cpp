@@ -4,6 +4,8 @@
 
 namespace agentcad
 {
+/// 切换画布工具，清理上一个工具的状态并显示下一步提示。
+/// @param tool 要激活的交互工具。
 void Canvas::activate(Tool tool)
 {
     cancelPreview();
@@ -29,6 +31,7 @@ void Canvas::activate(Tool tool)
     update();
 }
 
+/// 根据当前工具及已输入参数显示下一步操作提示。
 void Canvas::prompt()
 {
     if (!note)
@@ -99,12 +102,15 @@ void Canvas::prompt()
     }
 }
 
+/// 分派相机、对话框、交互工具或含完整参数的 CAD 命令。
+/// @param command 命令行原始输入。
 void Canvas::execute(const QString &command)
 {
     const auto text = command.trimmed();
     const auto token = text.toUpper();
     if (orbit_ || pan_ || box_ || move_)
         cancelGesture();
+    // 优先处理相机和交互命令。带完整参数的绘图命令在末尾交给 Session。
     if (viewCommand(token))
         return;
     if (token == "INTERFERE")
@@ -206,6 +212,7 @@ void Canvas::execute(const QString &command)
         refresh(true);
         return;
     }
+    // 在会话中完成写入后才通知属性和工具栏，回显读到的是同一份已更新快照。
     session.execute(command);
     if (changed)
         changed();
@@ -216,6 +223,8 @@ void Canvas::execute(const QString &command)
         refresh();
 }
 
+/// 将画布键盘事件分派到取消、完成绘图或命令输入。
+/// @param e Qt 按键事件。
 void Canvas::keyPressEvent(QKeyEvent *e)
 {
     if (e->key() == Qt::Key_Escape)

@@ -15,6 +15,11 @@ namespace agentcad
 {
 namespace
 {
+/// 向画布发送一个带给定状态的鼠标移动事件。
+/// @param page 接收事件的画布。
+/// @param pixel 逻辑像素位置。
+/// @param button 移动期间保持的鼠标按钮。
+/// @param modifiers 同时按住的键盘修饰键。
 void movePointer(Canvas *page, QPoint pixel, Qt::MouseButton button = Qt::LeftButton, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
 {
     // 无头回归不移动用户的系统光标，直接向 QWidget 发送与实际手势一致的移动事件。
@@ -22,6 +27,12 @@ void movePointer(Canvas *page, QPoint pixel, Qt::MouseButton button = Qt::LeftBu
     QApplication::sendEvent(page, &event);
 }
 
+/// 模拟从按下到释放的完整画布拖动。
+/// @param page 接收事件的画布。
+/// @param start 按下位置。
+/// @param end 释放位置。
+/// @param button 触发拖动的鼠标按钮。
+/// @param modifiers 拖动时的键盘修饰键。
 void drag(Canvas *page, QPoint start, QPoint end, Qt::MouseButton button = Qt::LeftButton, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
 {
     QTest::mousePress(page, button, modifiers, start);
@@ -30,6 +41,7 @@ void drag(Canvas *page, QPoint start, QPoint end, Qt::MouseButton button = Qt::L
 }
 } // namespace
 
+/// 验证二维与三维各保存独立取景，并可通过手势环绕。
 TEST(Workspace, DraftingIndependentCamerasAndOrbitGestures)
 {
     Workspace window;
@@ -88,6 +100,7 @@ TEST(Workspace, DraftingIndependentCamerasAndOrbitGestures)
     EXPECT_FALSE(page->spatialMode());
 }
 
+/// 验证实体拖动可预览、取消和一次提交。
 TEST(Workspace, DraftingSolidDragPreviewsCancelsAndCommitsOnce)
 {
     Workspace window;
@@ -102,7 +115,11 @@ TEST(Workspace, DraftingSolidDragPreviewsCancelsAndCommitsOnce)
     const auto box = *session.selection().begin();
     const auto revision = session.revision();
     const auto ratio = page->devicePixelRatioF();
+    // 读取指定实体的三维包围盒中心。
+    // 参数 id 为实体句柄。
     auto center = [&](Handle id) { return std::get<SolidInfo>(session.model().entities.at(id).geometry).extents->center(); };
+    // 把实体包围盒中心换算成 Qt 鼠标事件使用的逻辑像素位置。
+    // 参数 id 为实体句柄。
     auto pixel = [&](Handle id) { return (page->view.project(center(id)) / ratio).toPoint(); };
     session.startRecording();
     const auto start = pixel(box);
@@ -146,6 +163,7 @@ TEST(Workspace, DraftingSolidDragPreviewsCancelsAndCommitsOnce)
     EXPECT_EQ(pixel(box), pos);
 }
 
+/// 验证成组拖动遵守选集、文档修订和二维工具约束。
 TEST(Workspace, DraftingGroupDragHonorsSelectionRevisionAndPlanarTools)
 {
     Canvas page(std::make_unique<occt::Document>(), "组移动");
@@ -159,6 +177,8 @@ TEST(Workspace, DraftingGroupDragHonorsSelectionRevisionAndPlanarTools)
     page.execute("BOX 50,0,0 30 30 15");
     const auto b = *session.selection().begin();
     page.execute("VTOP");
+    // 把模型空间点投影成 Qt 鼠标事件坐标。
+    // 参数 p 为要投影的模型点。
     auto pixel = [&](Point3d p) { return (page.view.project(p) / page.devicePixelRatioF()).toPoint(); };
     const auto from = pixel({15, 15});
     QTest::mouseClick(&page, Qt::LeftButton, Qt::ShiftModifier, from);
@@ -198,6 +218,7 @@ TEST(Workspace, DraftingGroupDragHonorsSelectionRevisionAndPlanarTools)
     EXPECT_EQ(edge.start.z, 0);
 }
 
+/// 验证双击实体可以同时修改三维尺寸与中心位置。
 TEST(Workspace, DraftingDoubleClickEditsSolidDimensionsAndCenterTogether)
 {
     Workspace window;
@@ -214,6 +235,7 @@ TEST(Workspace, DraftingDoubleClickEditsSolidDimensionsAndCenterTogether)
     session.startRecording();
     bool edited = false;
     QTimer::singleShot(0, page,
+                       // 先提交无效尺寸验证拒绝路径，再输入正确的包围盒数据并提交。
                        [&]
                        {
                            auto *form = page->findChild<QDialog *>("solidEditor");
@@ -260,6 +282,7 @@ TEST(Workspace, DraftingDoubleClickEditsSolidDimensionsAndCenterTogether)
     EXPECT_NEAR(std::get<SolidInfo>(session.model().entities.at(id).geometry).extents->size().x, 120, 1e-5);
 }
 
+/// 验证控制台只在成功提交后且新实体可见时才切到三维模式。
 TEST(PythonHost, ConsoleOnlySwitchesModeAfterCommittingVisibleSolids)
 {
     Workspace window;
@@ -269,6 +292,8 @@ TEST(PythonHost, ConsoleOnlySwitchesModeAfterCommittingVisibleSolids)
     window.show();
     QApplication::processEvents();
     auto *page = window.current();
+    // 补齐 CAD 模块导入，并在当前图纸的控制台运行代码块。
+    // 参数 body 为导入后执行的 Python 源码。
     auto run = [&](QString body) { window.scripts.console(*page, "import cad\n" + body, true); };
     EXPECT_THROW(run("cad.draw.box((0,0,0), 30, 8, 5)\nraise ValueError('cancel')"), std::runtime_error);
     EXPECT_TRUE(page->session.model().entities.empty());
@@ -284,6 +309,7 @@ TEST(PythonHost, ConsoleOnlySwitchesModeAfterCommittingVisibleSolids)
     EXPECT_TRUE(page->topView());
 }
 
+/// 验证切换模式和失去焦点时会取消未完成的移动。
 TEST(Workspace, DraftingModeChangesAndFocusLossCancelPendingMoves)
 {
     Canvas page(std::make_unique<occt::Document>(), "交互边界");
@@ -304,11 +330,13 @@ TEST(Workspace, DraftingModeChangesAndFocusLossCancelPendingMoves)
     const auto selection = page.session.selection();
     const auto center = page.rect().center();
     const auto end = center + QPoint(30, 15);
+    // 模拟按住左键并移动指针，启动画布拖动手势。
     auto start = [&]
     {
         QTest::mousePress(&page, Qt::LeftButton, Qt::NoModifier, center);
         movePointer(&page, end);
     };
+    // 模拟释放左键，并核对图纸版本与选集符合拖动用例的预期。
     auto release = [&]
     {
         QTest::mouseRelease(&page, Qt::LeftButton, Qt::NoModifier, end);
@@ -336,6 +364,7 @@ TEST(Workspace, DraftingModeChangesAndFocusLossCancelPendingMoves)
     EXPECT_EQ(page.session.revision(), revision);
 }
 
+/// 验证标准视角和紧凑窗口下的三维轴柄。
 TEST(Workspace, DraftingAxisHandlesAtStandardViewsAndCompactWidth)
 {
     Canvas page(std::make_unique<occt::Document>(), "标准视图");
@@ -349,6 +378,7 @@ TEST(Workspace, DraftingAxisHandlesAtStandardViewsAndCompactWidth)
     EXPECT_TRUE(mode->isVisible() && mode->isChecked());
     EXPECT_LT(mode->parentWidget()->geometry().right(), page.width() - 136);
     const auto id = *page.session.selection().begin();
+    // 读取被拖动实体当前的包围盒中心。
     const auto center = [&] { return std::get<SolidInfo>(page.session.model().entities.at(id).geometry).extents->center(); };
     const auto ratio = page.devicePixelRatioF();
     for (auto direction : {"VTOP", "VFRONT", "VRIGHT"})

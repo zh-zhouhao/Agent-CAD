@@ -3,6 +3,8 @@
 
 namespace agentcad::ui
 {
+/// 计算视图立方体在画布角落的交互区域。
+/// @param canvas 画布逻辑尺寸。
 QRect ViewCube::area(QSize canvas)
 {
     if (canvas.width() < 350 || canvas.height() < 245)
@@ -10,6 +12,9 @@ QRect ViewCube::area(QSize canvas)
     return {canvas.width() - 136, 8, 128, 158};
 }
 
+/// 根据相机朝向生成视图立方体可见面及命令区域。
+/// @param canvas 画布逻辑尺寸。
+/// @param angles 当前相机朝向。
 ViewCube::ViewCube(QSize canvas, ViewAngles angles)
 {
     const auto rect = area(canvas);
@@ -41,18 +46,24 @@ ViewCube::ViewCube(QSize canvas, ViewAngles angles)
     top_ = QRectF(rect.x() + 69, rect.y() + 112, 52, 24);
 }
 
+/// 将立方体或快捷按钮命中的位置转换为标准视图命令。
+/// @param point 画布中的逻辑像素位置。
 QString ViewCube::commandAt(QPointF point) const
 {
     if (iso_.contains(point))
         return "VISO";
     if (top_.contains(point))
         return "VTOP";
+    // 命中测试复用绘制时的多边形，拖动时面朝向改变后，热区也跟着更新。
     for (const auto &face : faces_)
         if (face.polygon.containsPoint(point, Qt::OddEvenFill))
             return face.command;
     return {};
 }
 
+/// 绘制相机朝向对应的视图立方体及悬停样式。
+/// @param p 画布绘制器。
+/// @param cursor 鼠标逻辑像素位置。
 void ViewCube::paint(QPainter &p, QPointF cursor) const
 {
     if (faces_.empty())
@@ -78,6 +89,8 @@ void ViewCube::paint(QPainter &p, QPointF cursor) const
     font.setPixelSize(12);
     font.setBold(false);
     p.setFont(font);
+    // 绘制视图立方体旁的按钮和悬停反馈。
+    // 参数 rect 为按钮屏幕范围，name 为按钮显示名称。
     auto button = [&](QRectF rect, const QString &name)
     {
         p.setBrush(rect.contains(cursor) ? QColor("#087c9d") : QColor("#21394b"));

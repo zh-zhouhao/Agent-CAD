@@ -24,6 +24,10 @@ namespace
 class Form : public QDialog
 {
 public:
+    /// 创建带表单以及确认、取消按钮的制图对话框。
+    /// @param canvas 所属画布。
+    /// @param title 窗口标题。
+    /// @param action 确认按钮文字。
     Form(Canvas *canvas, QString title, QString action) : QDialog(canvas)
     {
         setWindowTitle(title);
@@ -39,6 +43,11 @@ public:
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     }
 
+    /// 添加一个带上下限的实数输入框。
+    /// @param title 字段标签。
+    /// @param value 默认数值。
+    /// @param min 最小值。
+    /// @param max 最大值。
     QDoubleSpinBox *number(QString title, double value, double min = -1e9, double max = 1e9)
     {
         auto *field = new QDoubleSpinBox;
@@ -49,6 +58,9 @@ public:
         return field;
     }
 
+    /// 添加一个用于阵列数量的整数输入框。
+    /// @param title 字段标签。
+    /// @param n 默认数量。
     QSpinBox *count(QString title, int n)
     {
         auto *field = new QSpinBox;
@@ -63,6 +75,8 @@ public:
 };
 } // namespace
 
+/// 处理需要表单输入的制图命令，必要时进入后续点选阶段。
+/// @param token 已标准化的命令词。
 bool Canvas::draftingDialog(const QString &token)
 {
     const auto &ids = session.selection();
@@ -82,6 +96,8 @@ bool Canvas::draftingDialog(const QString &token)
         form.form->addRow("图层", new QLabel(QString::fromStdWString(session.layer())));
         if (form.exec())
         {
+            // 把数字输入转换成命令文本，保留足够的往返精度。
+            // 参数 field 为数值输入框。
             auto value = [](QDoubleSpinBox *field) { return QString::number(field->value(), 'g', 17); };
             auto line = token + " " + value(x) + "," + value(y) + "," + value(z) + " " + value(size);
             if (width)
@@ -107,6 +123,8 @@ bool Canvas::draftingDialog(const QString &token)
         if (form.exec())
         {
             // 先按坐标解析两个输入框，防止空格改变命令的参数位置。
+            // 解析空间点输入并输出命令可读的 X、Y、Z 字符串。
+            // 参数 field 为空间点输入框。
             auto xyz = [](QLineEdit *field)
             {
                 auto p = input::spatialPoint(field->text());
@@ -161,6 +179,8 @@ bool Canvas::draftingDialog(const QString &token)
             new QLabel(token == "SUBTRACT" ? "从主体中扣除另一实体。成功后移除工具体。" : "结果沿用主体的图层和句柄。成功后移除另一实体。"));
         auto *ok = form.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
         ok->setEnabled(false);
+        // 只有下拉框选中了实际目标时才允许提交。
+        // 参数 index 为当前下拉项索引。
         connect(target, qOverload<int>(&QComboBox::currentIndexChanged), ok, [ok](int index) { ok->setEnabled(index > 0); });
         if (form.exec() && target->currentIndex() > 0)
             execute(token + " " + target->currentData().toString() + " " + target->itemData(3 - target->currentIndex()).toString());
@@ -238,6 +258,7 @@ bool Canvas::draftingDialog(const QString &token)
             auto *dx = form.number("列间距 X", 20), *dy = form.number("行间距 Y", 20);
             auto *hint = new QLabel;
             form.form->addRow(hint);
+            // 根据行列数与选中对象数刷新矩形阵列的新增数量提示。
             auto updateCount = [&] {
                 hint->setText(QString("计入原件，将新增 %1 个对象。可用负间距反向排列。")
                                   .arg((qint64(rows->value()) * cols->value() - 1) * qint64(ids.size())));
@@ -276,6 +297,7 @@ bool Canvas::draftingDialog(const QString &token)
     return true;
 }
 
+/// 展示当前图纸的块定义，并提供插入、改名和删除操作。
 void Canvas::blockManager()
 {
     QDialog dialog(this);
@@ -308,6 +330,8 @@ void Canvas::blockManager()
     layout->addWidget(stack, 1);
     auto *buttons = new QHBoxLayout;
     layout->addLayout(buttons);
+    // 创建按钮并放入块管理对话框的按钮区。
+    // 参数 label 为按钮显示文字。
     auto button = [&](const char *label)
     {
         auto *b = new QPushButton(label);
@@ -331,11 +355,13 @@ void Canvas::blockManager()
     insert->setObjectName("insertBlock");
     insert->setDefault(true);
     layout->addWidget(insert);
+    // 读取块定义表当前行的块名，无选中行时返回空字符串。
     auto selected = [&]
     {
         auto *item = list->item(list->currentRow(), 0);
         return item ? item->text() : QString();
     };
+    // 按选中块的引用数和属性状态刷新重命名、删除和插入按钮。
     auto sync = [&]
     {
         auto it = session.model().blocks.find(selected().toStdWString());
@@ -344,6 +370,8 @@ void Canvas::blockManager()
         erase->setEnabled(exists && !it->second.references);
         insert->setEnabled(exists && !it->second.attributes);
     };
+    // 按筛选文字重建块定义列表，并恢复首选项。
+    // 参数 preferred 为优先重新选中的块名。
     auto refreshList = [&](const QString &preferred)
     {
         list->setRowCount(0);
@@ -373,17 +401,22 @@ void Canvas::blockManager()
             empty->setText(session.model().blocks.empty() ? "暂无块定义，先选中图形再创建块。" : "没有符合条件的块");
         sync();
     };
+    // 筛选文字改变后重建块表，尽量保留当前选项。
     connect(filter, &QLineEdit::textChanged, &dialog, [&] { refreshList(selected()); });
     connect(list, &QTableWidget::currentCellChanged, &dialog, sync);
     connect(list, &QTableWidget::cellDoubleClicked, &dialog,
+            // 双击可插入的块定义时结束选择对话框。
             [&]
             {
                 if (insert->isEnabled())
                     dialog.accept();
             });
     refreshList({});
+    // 用专用返回值通知外层流程进入新建块操作。
     connect(create, &QPushButton::clicked, &dialog, [&] { dialog.done(2); });
     connect(insert, &QPushButton::clicked, &dialog, &QDialog::accept);
+    // 确认删除或收集新名称，提交修改后刷新块定义列表。
+    // 参数 remove 为是否删除当前定义，其他情况执行重命名。
     auto change = [&](bool remove)
     {
         auto old = selected();
@@ -416,7 +449,9 @@ void Canvas::blockManager()
             QMessageBox::warning(&dialog, "未修改块", QString::fromUtf8(error.what()));
         }
     };
+    // 删除按钮走统一的块定义编辑流程。
     connect(erase, &QPushButton::clicked, &dialog, [&] { change(true); });
+    // 重命名按钮走统一的块定义编辑流程。
     connect(rename, &QPushButton::clicked, &dialog, [&] { change(false); });
     int result = dialog.exec();
     if (result == 2)

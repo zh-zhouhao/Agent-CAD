@@ -23,6 +23,9 @@ namespace
 {
 using ui::Glyph;
 
+/// 创建录制窗口用的文本标签。
+/// @param text 要显示的文字。
+/// @param muted 是否使用辅助文字颜色。
 QLabel *label(const QString &text, bool muted = false)
 {
     auto *item = new QLabel(text);
@@ -32,6 +35,10 @@ QLabel *label(const QString &text, bool muted = false)
     return item;
 }
 
+/// 创建具有稳定对象名和图标的录制操作按钮。
+/// @param name 供自动查找的对象名。
+/// @param caption 按钮标题。
+/// @param glyph 按钮图标。
 QPushButton *button(const char *name, const QString &caption, Glyph glyph)
 {
     auto *item = new QPushButton(ui::icon(glyph), caption);
@@ -40,9 +47,14 @@ QPushButton *button(const char *name, const QString &caption, Glyph glyph)
 }
 
 // 显示目标图的几何位置，让用户可以区分同一图层、同一类型的两个对象。
+/// 生成目标实体的辨识文本，让用户对照句柄、图层和几何位置。
+/// @param id 目标实体句柄。
+/// @param entity 目标实体快照。
 QString identifyTarget(Handle id, const EntityInfo &entity)
 {
     QString text = QString::fromStdString(formatHandle(id)) + " · " + QString::fromStdWString(entity.layer);
+    // 把二维点的坐标追加到录制步骤的说明文字中。
+    // 参数 p 为用于说明的模型点。
     auto point = [&](Point3d p) { text += QString("   (%1, %2)").arg(p.x, 0, 'g', 9).arg(p.y, 0, 'g', 9); };
     if (const auto *circle = std::get_if<Circle>(&entity.geometry))
     {
@@ -61,6 +73,8 @@ QString identifyTarget(Handle id, const EntityInfo &entity)
     return text;
 }
 
+/// 删除表单中的现有行及对应控件。
+/// @param form 要清空的表单布局。
 void clearRows(QFormLayout *form)
 {
     while (form->rowCount())
@@ -68,6 +82,8 @@ void clearRows(QFormLayout *form)
 }
 } // namespace
 
+/// 搭建绘图录制、模板参数、回放验证和导出界面。
+/// @param host 提供图纸和脚本服务的工作区。
 RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), host_(host)
 {
     setObjectName("drawingRecorder");
@@ -111,6 +127,7 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     indicator_->setStyleSheet("QPushButton{color:#ffb6bb; background:#522c38; border-color:#a55563; padding:2px 8px;}");
     host.statusBar()->insertPermanentWidget(0, indicator_);
     connect(indicator_, &QPushButton::clicked, this,
+            // 通过工作区中的停止入口打开录制器，并结束当前录制。
             [this]
             {
                 present();
@@ -128,6 +145,8 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     auto *left = new QVBoxLayout(controls);
     left->setContentsMargins(14, 12, 14, 12);
     left->setSpacing(10);
+    // 创建带标题样式的标签。
+    // 参数 text 为标签显示文字。
     auto heading = [](const QString &text)
     {
         auto *title = label(text);
@@ -186,8 +205,10 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
                                  "、移动、改层、复制和旋转。\n未提交的预览、视图缩放和选择动作不会写入脚本。");
     right->addWidget(preview_);
     jump->setEnabled(false);
+    // 预览有内容后启用跳转到事务代码的按钮。
     connect(preview_, &QPlainTextEdit::textChanged, jump, [this, jump] { jump->setEnabled(!preview_->document()->isEmpty()); });
     connect(jump, &QPushButton::clicked, this,
+            // 定位并选中预览中事务入口的位置。
             [this]
             {
                 const auto cursor = preview_->document()->find("with doc.transaction(");
@@ -213,6 +234,7 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     auto *back = button("back", "返回图纸", Glyph::Document);
     back->setToolTip("收起窗口，保留当前模板。Ctrl+Shift+M 重新打开。");
     connect(back, &QPushButton::clicked, this,
+            // 隐藏录制器并还原工作区焦点，便于继续在画布取点。
             [this]
             {
                 hide();
@@ -230,14 +252,18 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     notice_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     notice_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     layout->addWidget(notice_);
+    // 经录制器的异常处理入口启动当前图纸的录制。
     connect(start_, &QPushButton::clicked, this, [this] { attempt([this] { start(); }); });
+    // 停止当前录制并生成模板预览。
     connect(stop_, &QPushButton::clicked, this, [this] { finish(); });
     connect(cancel_, &QPushButton::clicked, this,
+            // 用户确认放弃后，经异常处理入口清理本次录制。
             [this]
             {
                 if (source_ && QMessageBox::question(this, "放弃录制", "仅清除本次录制，图纸上的编辑将保留。继续吗？",
                                                      QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
                     attempt(
+                        // 停止会话录制并清空源图引用，然后同步状态和提示。
                         [this]
                         {
                             source_->session.stopRecording();
@@ -247,29 +273,38 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
                         });
             });
     connect(reset_, &QPushButton::clicked, this,
+            // 通过统一的异常处理入口恢复模板的默认参数。
             [this]
             {
                 attempt(
+                    // 重建使用默认参数的模板，再按模板重置输入框。
                     [this]
                     {
                         product_->configure({});
                         resetParameters();
                     });
             });
+    // 把模板回放到当前图纸。
     connect(play_, &QPushButton::clicked, this, [this] { play(false); });
+    // 创建新图纸后回放当前模板。
     connect(fresh_, &QPushButton::clicked, this, [this] { play(true); });
+    // 经异常处理入口保存当前生成的脚本。
     connect(save_, &QPushButton::clicked, this, [this] { attempt([this] { saveScript(); }); });
     connect(command_, &QLineEdit::textChanged, this,
+            // 修改发布用的命令名后清除现有清单路径并更新按钮。
             [this]
             {
                 manifest_.clear();
                 updateButtons();
             });
+    // 经异常处理入口发布当前模板。
     connect(publish_, &QPushButton::clicked, this, [this] { attempt([this] { publish(); }); });
     connect(load_, &QPushButton::clicked, this,
+            // 由录制器统一处理加载已发布插件时的异常。
             [this]
             {
                 attempt(
+                    // 加载插件清单，提示如何执行新命令，并清除待加载路径。
                     [this]
                     {
                         host_.scripts.manage("load", manifest_);
@@ -281,6 +316,7 @@ RecordingWindow::RecordingWindow(Workspace &host) : QWidget(&host, Qt::Window), 
     sync();
 }
 
+/// 显示录制窗口并同步当前图纸状态。
 void RecordingWindow::present()
 {
     sync();
@@ -289,6 +325,9 @@ void RecordingWindow::present()
     activateWindow();
 }
 
+/// 在录制窗口报告成功提示或错误。
+/// @param message 显示文本。
+/// @param error 是否以错误样式显示。
 void RecordingWindow::report(const QString &message, bool error)
 {
     notice_->setToolTip(message);
@@ -296,6 +335,8 @@ void RecordingWindow::report(const QString &message, bool error)
     notice_->setText(message.section('\n', 0, 0));
 }
 
+/// 执行录制窗口操作，统一展示异常并报告成功与否。
+/// @param task 要执行的录制相关回调。
 bool RecordingWindow::attempt(const std::function<void()> &task)
 {
     try
@@ -312,6 +353,7 @@ bool RecordingWindow::attempt(const std::function<void()> &task)
     }
 }
 
+/// 在当前图纸上启动录制，并显示状态栏指示。
 void RecordingWindow::start()
 {
     auto *page = host_.current();
@@ -340,11 +382,13 @@ void RecordingWindow::start()
     page->setFocus();
 }
 
+/// 尝试把有效录制转换为脚本模板，转换成功后停止录制。
 bool RecordingWindow::finish()
 {
     if (!source_)
         return true;
     return attempt(
+        // 先从已提交的步骤生成模板，再结束录制并刷新目标和参数。
         [this]
         {
             auto &session = source_->session;
@@ -366,6 +410,8 @@ bool RecordingWindow::finish()
         });
 }
 
+/// 图纸关闭前处理与该画布关联的活动录制。
+/// @param page 准备关闭的画布。
 bool RecordingWindow::releaseDrawing(Canvas *page)
 {
     if (page != source_)
@@ -374,6 +420,7 @@ bool RecordingWindow::releaseDrawing(Canvas *page)
     return finish();
 }
 
+/// 关闭工作区前确认如何处理活动录制。
 bool RecordingWindow::confirmExit()
 {
     if (source_ && !finish())
@@ -388,6 +435,7 @@ bool RecordingWindow::confirmExit()
                                  QMessageBox::No) == QMessageBox::Yes;
 }
 
+/// 从模板重新建立参数字段并刷新预览。
 void RecordingWindow::resetParameters()
 {
     fields_.clear();
@@ -402,16 +450,19 @@ void RecordingWindow::resetParameters()
         edit->setToolTip(key + "   ·   录制值 " + edit->text());
         parameters_->addRow(edit->accessibleName(), edit);
         fields_.insert(key, edit);
+        // 参数变化时重新生成脚本预览。
         connect(edit, &QLineEdit::textChanged, this, [this] { updatePreview(); });
     }
     updatePreview();
 }
 
+/// 读取模板参数，更新生成源码、反馈和验证状态。
 void RecordingWindow::updatePreview()
 {
     manifest_.clear();
     valid_ = false;
     if (!attempt(
+            // 解析参数输入并重新配置模板，生成成功后更新预览与有效状态。
             [this]
             {
                 QJsonObject values;
@@ -428,6 +479,7 @@ void RecordingWindow::updatePreview()
         preview_->clear();
 }
 
+/// 根据当前选集和模板要求重建回放对象绑定控件。
 void RecordingWindow::updateTargets()
 {
     choices_.clear();
@@ -464,10 +516,12 @@ void RecordingWindow::updateTargets()
         }
         choices_.append(box);
         targets_->addRow(QString("目标 %1").arg(i + 1), box);
+        // 回放目标选项变化后重新判断是否可以执行回放。
         connect(box, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { updateButtons(); });
     }
 }
 
+/// 同步录制源图、目标图、选集及其修订。
 void RecordingWindow::sync()
 {
     auto *page = host_.current();
@@ -500,6 +554,7 @@ void RecordingWindow::sync()
     updateButtons();
 }
 
+/// 按录制、目标匹配和回放验证状态更新操作按钮。
 void RecordingWindow::updateButtons()
 {
     const bool ready = product_ && valid_ && !source_;
@@ -539,9 +594,12 @@ void RecordingWindow::updateButtons()
     validation_->setStyleSheet(verified ? "color:#64dfbc;" : "color:#99adc3;");
 }
 
+/// 在当前图纸或新图中运行当前模板，成功后更新取景。
+/// @param fresh 是否为回放新建图纸。
 void RecordingWindow::play(bool fresh)
 {
     attempt(
+        // 确定回放目标图并校验选集和版本，将角色顺序交给模板执行。
         [this, fresh]
         {
             if (fresh)
@@ -557,12 +615,14 @@ void RecordingWindow::play(bool fresh)
             QJsonArray order;
             for (auto *box : choices_)
                 order.append(box->currentData().toInt());
+            // 将用户确认的角色顺序传入回放，模板按此在目标图中解析实体引用。
             product_->play(*page, order);
             page->refresh(true);
             report("已在 " + page->title + " 回放。返回图纸后按 Ctrl+Z 可撤销整段操作。");
         });
 }
 
+/// 让用户选择路径并导出当前模板的 Python 源码。
 void RecordingWindow::saveScript()
 {
     QFileDialog dialog(this, "导出绘图脚本", "drawing.py", "Python 脚本 (*.py)");
@@ -576,6 +636,7 @@ void RecordingWindow::saveScript()
     report("已导出   " + QDir::toNativeSeparators(path));
 }
 
+/// 让用户选择目录并发布已验证模板的插件文件。
 void RecordingWindow::publish()
 {
     const auto folder = QFileDialog::getExistingDirectory(this, "选择插件的上级目录");

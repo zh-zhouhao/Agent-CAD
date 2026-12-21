@@ -11,6 +11,8 @@ namespace agentcad
 {
 namespace
 {
+/// 清理 Windows 返回的凭据缓冲区并释放其内存。
+/// @param credential 系统分配的凭据结构。
 void releaseCredential(PCREDENTIALW credential)
 {
     if (credential->CredentialBlob)
@@ -18,18 +20,24 @@ void releaseCredential(PCREDENTIALW credential)
     CredFree(credential);
 }
 
+/// 校验密钥字节能否用作请求头。
+/// @param key 待校验的密钥。
 bool validKey(const QByteArray &key)
 {
     return !key.isEmpty() && !key.contains('\0') && !key.contains('\r') && !key.contains('\n');
 }
 } // namespace
 
+/// 绑定 Windows 凭据查找所使用的工作区配置。
+/// @param preferences 工作区配置文件路径。
 GatewayKey::GatewayKey(const QString &preferences)
 {
     if (!preferences.isEmpty())
         profile_ = QFileInfo(preferences).absoluteFilePath().toCaseFolded().toUtf8();
 }
 
+/// 为当前配置和规范化端点生成 Windows 凭据名称。
+/// @param endpoint 原始网关地址。
 QString GatewayKey::target(const QString &endpoint) const
 {
     const auto url = assistant::resolveEndpoint(endpoint);
@@ -51,6 +59,9 @@ QString GatewayKey::target(const QString &endpoint) const
     return QString::fromLatin1(prefix) + "/Assistant/v1/" + QString::fromLatin1(id);
 }
 
+/// 查询当前端点的凭据状态，按需读取密钥。
+/// @param endpoint 待查询的网关地址。
+/// @param key 可选的密钥输出缓冲。
 GatewayKey::State GatewayKey::read(const QString &endpoint, QByteArray *key) const
 {
     if (key)
@@ -74,6 +85,9 @@ GatewayKey::State GatewayKey::read(const QString &endpoint, QByteArray *key) con
     return State::Saved;
 }
 
+/// 校验并保存当前端点的密钥到系统凭据库。
+/// @param endpoint 密钥所属的网关地址。
+/// @param key 待写入的密钥字节。
 QString GatewayKey::save(const QString &endpoint, QByteArray key) const
 {
     auto name = target(endpoint).toStdWString();
@@ -95,6 +109,8 @@ QString GatewayKey::save(const QString &endpoint, QByteArray key) const
     return {};
 }
 
+/// 删除当前端点对应的系统凭据。
+/// @param endpoint 要忘记密钥的网关地址。
 bool GatewayKey::forget(const QString &endpoint) const
 {
     const auto name = target(endpoint).toStdWString();

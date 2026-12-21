@@ -19,6 +19,8 @@ namespace
 constexpr auto recentKey = "recentOcct";
 constexpr auto nativeFilter = "Agent-CAD 工程 (*.agcad)";
 constexpr auto openFilter = "工程和三维实体 (*.agcad *.step *.stp);;Agent-CAD 工程 (*.agcad);;STEP 实体 (*.step *.stp);;工程备份 (*.bak)";
+/// 根据扩展名判断路径是否对应支持打开的图纸格式。
+/// @param file 待检查的文件路径。
 bool supportedFile(const QString &file)
 {
     if (file.endsWith(".step", Qt::CaseInsensitive) || file.endsWith(".stp", Qt::CaseInsensitive))
@@ -27,6 +29,8 @@ bool supportedFile(const QString &file)
 }
 } // namespace
 
+/// 读取最近文件、窗口位置、绘图偏好和停靠布局。
+/// @param file 工作区配置文件路径。
 void Workspace::loadPreferences(const QString &file)
 {
     preferences_ = file;
@@ -53,6 +57,7 @@ void Workspace::loadPreferences(const QString &file)
     ortho_->setChecked(config.value("ortho", false).toBool());
 }
 
+/// 将工作区几何、最近文件和用户操作偏好写入配置。
 void Workspace::savePreferences()
 {
     if (preferences_.isEmpty())
@@ -70,6 +75,8 @@ void Workspace::savePreferences()
         log("工作区设置写入失败，图纸保存不受影响");
 }
 
+/// 更新最近文件列表中的路径和顺序。
+/// @param path 要记住的工作图路径。
 void Workspace::remember(const QString &path)
 {
     if (path.isEmpty())
@@ -82,6 +89,7 @@ void Workspace::remember(const QString &path)
         recent_.removeLast();
 }
 
+/// 在文件菜单打开时重建最近文件列表及其打开动作。
 void Workspace::populateRecent()
 {
     recentMenu_->clear();
@@ -94,6 +102,7 @@ void Workspace::populateRecent()
     {
         auto *action = recentMenu_->addAction(QDir::toNativeSeparators(path).replace("&", "&&"));
         connect(action, &QAction::triggered, this,
+                // 打开所选的最近图纸，失败时将原因写入命令日志。
                 [this, path]
                 {
                     try
@@ -108,6 +117,7 @@ void Workspace::populateRecent()
     }
     recentMenu_->addSeparator();
     connect(recentMenu_->addAction("清空最近记录"), &QAction::triggered, this,
+            // 清空最近图纸列表并持久化设置。
             [this]
             {
                 recent_.clear();
@@ -115,6 +125,8 @@ void Workspace::populateRecent()
             });
 }
 
+/// 清理指定画布的恢复副本并报告删除失败。
+/// @param canvas 要清理恢复数据的画布。
 void Workspace::discardRecovery(Canvas &canvas)
 {
     if (!canvas.recovery)
@@ -125,11 +137,13 @@ void Workspace::discardRecovery(Canvas &canvas)
         log("部分恢复文件未能清理    " + canvas.title);
 }
 
+/// 扫描打开的图纸，为需要恢复保护的修订创建检查点。
 void Workspace::checkpoint()
 {
     for (int i = 0; i < tabs_->count(); ++i)
     {
         auto &canvas = *static_cast<Canvas *>(tabs_->widget(i));
+        // 只为闲置的未保存图纸生成恢复副本，避免记录尚处于事务中的图纸。
         if (canvas.session.busy())
             continue;
         if (!canvas.session.modified())
@@ -154,12 +168,15 @@ void Workspace::checkpoint()
     }
 }
 
+/// 按从新到旧的顺序读取可用恢复版本，并以未保存图纸打开。
+/// @param key 待恢复条目的目录键。
 void Workspace::restore(const QString &key)
 {
     auto slot = RecoverySlot::acquire(recoveryRoot_, key);
     if (!slot)
         throw std::runtime_error("图纸正在另一工作区中恢复");
     const auto record = slot->entry();
+    // 从最近的快照开始尝试，个别版本损坏时继续读取更早的版本。
     for (const auto &path : record.generations)
     {
         std::unique_ptr<occt::Document> db;
@@ -181,6 +198,7 @@ void Workspace::restore(const QString &key)
     throw std::runtime_error("未找到可读的恢复版本，已保留原有恢复文件");
 }
 
+/// 提示用户恢复未正常关闭的图纸。
 void Workspace::offerRecovery()
 {
     for (const auto &record : RecoverySlot::pending(recoveryRoot_))
@@ -204,6 +222,7 @@ void Workspace::offerRecovery()
     }
 }
 
+/// 显示打开文件对话框，并将选定路径交给工作区。
 void Workspace::open()
 {
     const auto file = QFileDialog::getOpenFileName(this, "打开图纸", {}, openFilter);
@@ -211,9 +230,13 @@ void Workspace::open()
         addDrawing(file);
 }
 
+/// 按保存、另存、副本或 STEP 导出模式处理当前图纸。
+/// @param canvas 要保存或导出的画布。
+/// @param mode 本次文件操作模式。
 bool Workspace::save(Canvas &canvas, SaveMode mode)
 {
     auto &session = canvas.session;
+    // 保存当前工作图和另存会更新保存点；副本和 STEP 导出在分支内直接返回。
     if (session.busy())
         return false;
     try
@@ -251,6 +274,7 @@ bool Workspace::save(Canvas &canvas, SaveMode mode)
                 log(QString(step ? "已导出并校验三维实体   " : "副本已校验   ") + file + "    当前路径和修改标记保持不变");
                 return true;
             }
+            // 文件发布成功后路径才会切换，再用新路径更新标签和最近文件。
             session.saveAs(file.toStdWString());
             canvas.title = QFileInfo(canvas.path()).fileName();
             remember(canvas.path());
@@ -272,6 +296,8 @@ bool Workspace::save(Canvas &canvas, SaveMode mode)
     }
 }
 
+/// 在关闭前处理修改未保存的图纸，返回能否关图。
+/// @param canvas 待关闭的画布。
 bool Workspace::confirmClose(Canvas &canvas)
 {
     if (canvas.session.busy())
@@ -285,6 +311,8 @@ bool Workspace::confirmClose(Canvas &canvas)
     return result == QMessageBox::Discard || (result == QMessageBox::Save && save(canvas));
 }
 
+/// 询问是否关闭指定图纸标签，并释放关联界面与会话。
+/// @param index 标签页索引。
 void Workspace::closeTab(int index)
 {
     auto *canvas = static_cast<Canvas *>(tabs_->widget(index));
@@ -308,6 +336,8 @@ void Workspace::closeTab(int index)
     delete canvas;
 }
 
+/// 退出前逐图处理未保存改动，成功后清理并保存偏好。
+/// @param event 可接受或拒绝的 Qt 关闭事件。
 void Workspace::closeEvent(QCloseEvent *event)
 {
     for (int i = 0; i < tabs_->count(); ++i)

@@ -6,6 +6,7 @@
 
 namespace agentcad
 {
+/// 从应用目录载入配套 Python 模块和宿主 SDK。
 ScriptController::ScriptController() : library_(QCoreApplication::applicationDirPath() + "/cad_python.dll")
 {
     // 只从应用目录加载配套引擎和 SDK。启动自检与正常开图必须经过同一初始化过程。
@@ -22,6 +23,7 @@ ScriptController::ScriptController() : library_(QCoreApplication::applicationDir
 
     try
     {
+        // 先确认全部配套脚本存在，再让 DLL 启动解释器和执行模块导入。
         engine_ = create(root.toStdWString());
     }
     catch (const std::exception &error)
@@ -30,11 +32,14 @@ ScriptController::ScriptController() : library_(QCoreApplication::applicationDir
     }
 }
 
+/// 在模块仍已装载时释放 Python 引擎。
 ScriptController::~ScriptController()
 {
     engine_->release();
 }
 
+/// 判断命令名称是否由已启用的插件注册。
+/// @param command 用户输入的命令名。
 bool ScriptController::registered(const QString &command) const
 {
     const auto name = command.trimmed().toUpper().toStdString();
@@ -44,6 +49,10 @@ bool ScriptController::registered(const QString &command) const
     return false;
 }
 
+/// 在主线程调用引擎，更新插件状态并返回输出。
+/// @param action 宿主分派的动作名称。
+/// @param arg 传递给动作的文本参数。
+/// @param ctx 可选的当前图纸上下文。
 QString ScriptController::invoke(const std::string &action, const QString &arg, scripts::Context *ctx)
 {
     if (QThread::currentThread() != QCoreApplication::instance()->thread())
@@ -57,6 +66,10 @@ QString ScriptController::invoke(const std::string &action, const QString &arg, 
     return action.rfind("console:", 0) == 0 ? output : output.trimmed();
 }
 
+/// 将控制台的一次提交交给图纸事务执行。
+/// @param canvas 目标画布。
+/// @param source 本次提交的 Python 源码。
+/// @param multiline 是否按多行源码执行。
 QString ScriptController::console(Canvas &canvas, const QString &source, bool multiline)
 {
     if (source.trimmed().isEmpty())
@@ -69,16 +82,25 @@ QString ScriptController::console(Canvas &canvas, const QString &source, bool mu
     return execute(canvas, action + canvas.consoleId.toStdString(), source);
 }
 
+/// 通知 Python 引擎丢弃指定图纸的控制台会话。
+/// @param canvas 将关闭的画布。
 void ScriptController::forgetConsole(const Canvas &canvas)
 {
     manage("forget_console", canvas.consoleId);
 }
 
+/// 执行不需要图纸上下文的 SDK 管理动作。
+/// @param action 管理动作名称。
+/// @param argument 传递给动作的文本参数。
 QString ScriptController::manage(const std::string &action, const QString &argument)
 {
     return invoke(action, argument, nullptr);
 }
 
+/// 建立脚本的文档回调，在复合命令中运行并按结果更新画布。
+/// @param canvas 脚本目标画布。
+/// @param action 宿主分派的动作名称。
+/// @param argument 脚本源码、路径或动作参数。
 QString ScriptController::execute(Canvas &canvas, const std::string &action, const QString &argument)
 {
     auto &session = canvas.session;
@@ -91,7 +113,10 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
     scripts::Context context{canvas.title.toStdWString(),
                              canvas.path().toStdWString(),
                              {session.selection().begin(), session.selection().end()},
+                             // 从当前脚本事务读取模型，脚本内查询可看到本次已应用的编辑。
                              [&]() -> const ModelSnapshot & { return session.model(); },
+                             // 先使捕捉缓存失效，再提交一批编辑并跟踪新建的三维实体。
+                             // 参数 batch 为脚本请求执行的编辑批次。
                              [&](const auto &batch)
                              {
                                  snaps.reset();
@@ -101,29 +126,42 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                                          createdSolids.push_back(ids.at(i));
                                  return ids;
                              },
+                             // 登记全图缩放请求，实际相机调整留到脚本提交成功后。
                              [&] { fit = true; },
+                             // 先使捕捉缓存失效，再经会话校验和修改实体属性。
+                             // 参数 ids 为要编辑的实体句柄列表，field 为待修改的几何字段，
+                             // value 为该字段的新值。
                              [&](const auto &ids, auto field, const auto &value)
                              {
                                  snaps.reset();
                                  return session.setGeometry(ids, field, value);
                              },
                              session.document().hasWorkingFile(),
+                             // 验证脚本指定的标准视图并记录待提交的相机方向。
+                             // 参数 name 为脚本传入的视图名。
                              [&](const std::string &name)
                              {
                                  orientation = input::viewPreset(QString::fromStdString(name));
                                  if (!orientation)
                                      throw std::invalid_argument("未知标准视图");
                              },
+                             // 按需建立当前事务的捕捉索引，在公差内查找最近捕捉点。
+                             // 参数 point 为查询位置，tolerance 为模型空间公差，
+                             // base 为垂足或切点计算用的可选基点。
                              [&](Point3d point, double tolerance, std::optional<Point3d> base)
                              {
                                  if (!snaps)
                                      snaps.emplace(session.model());
                                  return snaps->nearest(point, tolerance, base);
                              },
+                             // 经文档服务查询两个三维实体是否干涉。
+                             // 参数 first 为第一个实体句柄，second 为第二个实体句柄。
                              [&](Handle first, Handle second) { return session.document().interferes(first, second); }};
     QString output;
     try
     {
+        // Python 可发出多笔写入。以单次宿主调用作为事务边界，整段共享一次提交或回滚。
+        // 在会话事务中调用 Python 引擎，并保存返回输出。
         session.runCommand([&] { output = invoke(action, argument, &context); });
     }
     catch (...)
@@ -137,6 +175,8 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
         canvas.changed();
     // 仅在整条脚本提交成功后切换相机。中途异常不能留下半完成的视图操作。
     // 工具体可能在后续布尔操作中被消耗，不能因为短暂创建过实体就打断二维绘图。
+    // 只在提交后的模型中仍有可见新实体时触发三维视图切换。
+    // 参数 id 为脚本新建的三维实体句柄。
     if (std::any_of(createdSolids.begin(), createdSolids.end(), [&](Handle id) { return session.model().visible(id); }))
         canvas.showSolids(orientation);
     else if (orientation)

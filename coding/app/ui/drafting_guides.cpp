@@ -7,12 +7,20 @@ namespace agentcad::ui
 namespace
 {
 // 优先选择 1、2、5 乘十的整数次幂，缩放时把最小栅格控制在约 18 到 45 个逻辑像素。
+/// 从当前比例计算适合屏幕显示的制图网格间距。
+/// @param scale 模型长度到逻辑像素的比例。
 double spacing(double scale)
 {
     const double base = std::pow(10.0, std::floor(std::log10(18.0 / scale))) * scale;
     return base >= 18 ? base : base * 2 >= 18 ? base * 2 : base * 5 >= 18 ? base * 5 : base * 10;
 }
 
+/// 从模型原点对齐，在画布范围内绘制一组栅格线。
+/// @param p 画布绘制器。
+/// @param size 画布尺寸。
+/// @param origin 投影后的模型原点。
+/// @param pitch 栅格间距，使用逻辑像素。
+/// @param alpha 线条不透明度。
 void drawGrid(QPainter &p, QSize size, QPointF origin, double pitch, int alpha)
 {
     if (!std::isfinite(pitch) || pitch < 10)
@@ -27,6 +35,12 @@ void drawGrid(QPainter &p, QSize size, QPointF origin, double pitch, int alpha)
 }
 } // namespace
 
+/// 根据轴向投影绘制二维网格、坐标轴和刻度。
+/// @param p 画布绘制器。
+/// @param size 画布逻辑尺寸。
+/// @param origin 模型原点的屏幕坐标。
+/// @param xAxis 投影后的 X 轴单位向量。
+/// @param yAxis 投影后的 Y 轴单位向量。
 void paintDraftingGuides(QPainter &p, QSize size, QPointF origin, QPointF xAxis, QPointF yAxis)
 {
     // 倾斜视角不能套用正交俯视图的坐标尺。只在投影与屏幕方向一致时显示。

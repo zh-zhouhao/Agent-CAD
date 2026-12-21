@@ -29,11 +29,15 @@ namespace agentcad::occt
 {
 namespace
 {
+/// 把通用模型点转换为 OCCT 空间点。
+/// @param p 通用模型坐标。
 gp_Pnt point(Point3d p)
 {
     return {p.x, p.y, p.z};
 }
 
+/// 用 OCCT 对实体形体进行体积积分。
+/// @param shape 待测实体拓扑。
 double volume(const TopoDS_Shape &shape)
 {
     if (shape.IsNull() || !TopExp_Explorer(shape, TopAbs_SOLID).More())
@@ -44,6 +48,10 @@ double volume(const TopoDS_Shape &shape)
     return props.Mass();
 }
 
+/// 运行由模板类型指定的布尔算法并校验产物。
+/// @tparam Algorithm 要使用的 OCCT 布尔算法类。
+/// @param a 第一操作数拓扑。
+/// @param b 第二操作数拓扑。
 template <class Algorithm> TopoDS_Shape booleanResult(const TopoDS_Shape &a, const TopoDS_Shape &b)
 {
     Algorithm op;
@@ -61,6 +69,8 @@ template <class Algorithm> TopoDS_Shape booleanResult(const TopoDS_Shape &a, con
 }
 } // namespace
 
+/// 测量原生形体的三维范围和体积，生成快照数据。
+/// @param shape 待测 OCCT 形体。
 SolidInfo measure(const TopoDS_Shape &shape)
 {
     if (shape.IsNull() || !BRepCheck_Analyzer(shape).IsValid())
@@ -80,6 +90,8 @@ SolidInfo measure(const TopoDS_Shape &shape)
     return {limits, mass};
 }
 
+/// 从基本实体描述创建原生 B-Rep。
+/// @param shape 长方体、圆柱体或球体的参数。
 TopoDS_Shape primitive(const Primitive &shape)
 {
     bounds(shape);
@@ -91,6 +103,9 @@ TopoDS_Shape primitive(const Primitive &shape)
     return BRepPrimAPI_MakeSphere(point(s.center), s.radius).Shape();
 }
 
+/// 由平面封闭轮廓生成沿 Z 方向的实体。
+/// @param profile 待拉伸的轮廓实体。
+/// @param height 有符号拉伸高度。
 TopoDS_Shape extrude(const EntityInfo &profile, double height)
 {
     validateExtrusion(height);
@@ -118,11 +133,18 @@ TopoDS_Shape extrude(const EntityInfo &profile, double height)
     return BRepPrimAPI_MakePrism(face.Face(), gp_Vec(0, 0, height)).Shape();
 }
 
+/// 用布尔公共部分判断两个形体是否存在体积干涉。
+/// @param a 第一形体。
+/// @param b 第二形体。
 bool overlap(const TopoDS_Shape &a, const TopoDS_Shape &b)
 {
     return volume(booleanResult<BRepAlgoAPI_Common>(a, b)) > 0;
 }
 
+/// 按指定模式计算两个实体的布尔结果。
+/// @param a 主实体。
+/// @param b 另一实体，差集时为切除工具。
+/// @param kind 并集、差集或交集模式。
 TopoDS_Shape combine(const TopoDS_Shape &a, const TopoDS_Shape &b, BooleanKind kind)
 {
     switch (kind)
@@ -140,6 +162,10 @@ TopoDS_Shape combine(const TopoDS_Shape &a, const TopoDS_Shape &b, BooleanKind k
     }
 }
 
+/// 以包围盒中心为基点沿世界轴缩放实体。
+/// @param s 原实体拓扑。
+/// @param box 原实体包围盒。
+/// @param k 三个世界轴的缩放倍率。
 TopoDS_Shape scaleSolid(const TopoDS_Shape &s, const Bounds3d &box, Vector3d k)
 {
     validateScale(k);
@@ -163,6 +189,11 @@ TopoDS_Shape scaleSolid(const TopoDS_Shape &s, const Bounds3d &box, Vector3d k)
     return result.Shape();
 }
 
+/// 绕两点定义的空间轴旋转实体。
+/// @param s 原实体拓扑。
+/// @param a 轴起点。
+/// @param b 轴终点。
+/// @param degrees 角度，单位为度。
 TopoDS_Shape rotate(const TopoDS_Shape &s, Point3d a, Point3d b, double degrees)
 {
     const auto u = rotationAxis(a, b, degrees);
@@ -171,6 +202,11 @@ TopoDS_Shape rotate(const TopoDS_Shape &s, Point3d a, Point3d b, double degrees)
     return BRepBuilderAPI_Transform(s, rotation, false).Shape();
 }
 
+/// 围绕过基点的 Z 轴旋转，再按空间向量平移实体。
+/// @param s 原实体拓扑。
+/// @param base 旋转基点。
+/// @param degrees 角度，单位为度。
+/// @param delta 随后应用的位移。
 TopoDS_Shape transform(const TopoDS_Shape &s, Point3d base, double degrees, Vector3d delta)
 {
     gp_Trsf tr;

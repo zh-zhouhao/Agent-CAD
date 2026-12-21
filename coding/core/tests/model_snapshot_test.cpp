@@ -3,6 +3,7 @@
 
 namespace agentcad
 {
+/// 验证属性和快照诊断使用同一完整宽度的句柄。
 TEST(ModelSnapshot, UsesTheSameFullWidthHandlesInPropertiesAndDiagnostics)
 {
     EXPECT_EQ(formatHandle(0), "0");
@@ -16,6 +17,7 @@ TEST(ModelSnapshot, UsesTheSameFullWidthHandlesInPropertiesAndDiagnostics)
     EXPECT_EQ(firstDifference(expected, actual), "Geometry changed for entity 0xFEDCBA9876543210");
 }
 
+/// 验证快照比较可发现空间几何和图层差异。
 TEST(ModelSnapshot, ReportsChangesToSpatialAndLayerData)
 {
     ModelSnapshot original;

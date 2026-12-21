@@ -10,26 +10,37 @@ namespace
 {
 constexpr double eps = 1e-9;
 
+/// 提取模型点的 XY 坐标供平面曲线运算。
+/// @param p 原模型点。
 QPointF xy(Point3d p)
 {
     return {p.x, p.y};
 }
 
+/// 将二维坐标转换为零高程的模型点。
+/// @param p 二维坐标。
 Point3d point(QPointF p)
 {
     return {p.x(), p.y()};
 }
 
+/// 计算二向量叉积的 Z 分量。
+/// @param a 第一向量。
+/// @param b 第二向量。
 double cross(QPointF a, QPointF b)
 {
     return a.x() * b.y() - a.y() * b.x();
 }
 
+/// 计算二维向量的长度。
+/// @param a 待测向量。
 double length(QPointF a)
 {
     return std::hypot(a.x(), a.y());
 }
 
+/// 求给定方向左侧的单位法向。
+/// @param d 线段方向。
 QPointF normal(QPointF d)
 {
     return QPointF(d.y(), -d.x()) / length(d);
@@ -41,16 +52,21 @@ struct Span
     QPointF start, end;
     Arc arc{};
 
+    /// 判断当前曲线段是否由圆或圆弧表示。
     bool round() const
     {
         return arc.radius > 0;
     }
 
+    /// 按曲线段的参数返回实际坐标。
+    /// @param t 段内参数，零和一对应两端。
     QPointF at(double t) const
     {
         return round() ? xy(arcPoint(arc, t)) : start + t * (end - start);
     }
 
+    /// 将平面点转换为曲线段上的相对参数。
+    /// @param p 候选曲线点。
     double param(QPointF p) const
     {
         if (round())
@@ -70,6 +86,8 @@ struct Curve
     std::vector<Span> spans;
     bool closed = false;
 
+    /// 把可编辑平面实体转换为用于求交和取点的分段曲线。
+    /// @param e 源实体和几何描述。
     explicit Curve(const EntityInfo &e)
     {
         if (auto line = std::get_if<Line>(&e.geometry))
@@ -97,6 +115,8 @@ struct Curve
         }
     }
 
+    /// 找出最近的曲线段索引和该段上的相对参数。
+    /// @param p 模型空间的拾取点。
     std::pair<size_t, double> nearest(Point3d p) const
     {
         checkPoint(p);
@@ -121,6 +141,8 @@ struct Curve
         return found;
     }
 
+    /// 在整条曲线的分段参数域内取点。
+    /// @param t 分段参数，整数部分表示段索引。
     QPointF at(double t) const
     {
         const auto i = static_cast<size_t>(std::floor(t));
@@ -131,6 +153,9 @@ struct Curve
 };
 
 // 先求支撑曲线交点，再用两端参数过滤，避免把边界延长线误作刀具。
+/// 计算两段支撑曲线的交点，供调用者筛选有限段。
+/// @param a 第一曲线段。
+/// @param b 第二曲线段。
 std::vector<QPointF> intersections(const Span &a, const Span &b)
 {
     if (!a.round() && !b.round())
@@ -167,6 +192,9 @@ std::vector<QPointF> intersections(const Span &a, const Span &b)
     return {foot + delta, foot - delta};
 }
 
+/// 按拾取侧和距离计算偏移后的实体几何。
+/// @param e 供计算的源实体副本。
+/// @param op 偏移距离及侧点。
 EntityInfo offset(EntityInfo e, const OffsetEntity &op)
 {
     Curve source(e);
@@ -226,6 +254,8 @@ EntityInfo offset(EntityInfo e, const OffsetEntity &op)
 }
 } // namespace
 
+/// 求偏移结果或修剪后的保留段，不分配句柄。
+/// @param change 偏移或修剪请求。
 std::vector<EntityInfo> Model::curves(const Edit &change) const
 {
     if (auto op = std::get_if<OffsetEntity>(&change))
@@ -265,10 +295,14 @@ std::vector<EntityInfo> Model::curves(const Edit &change) const
         }
     }
     std::sort(cuts.begin(), cuts.end());
+    // 合并因数值误差近似重合的裁剪参数。
+    // 参数 a 为第一个裁剪参数，b 为第二个裁剪参数。
     cuts.erase(std::unique(cuts.begin(), cuts.end(), [](double a, double b) { return std::abs(a - b) < eps; }), cuts.end());
     if (cuts.size() < (source.closed ? 2u : 1u))
         throw std::invalid_argument("没有足够的有效交点");
     std::vector<EntityInfo> result;
+    // 复制原实体属性，从指定参数区间生成一段保留几何。
+    // 参数 a 为保留区间的起点参数，b 为保留区间的终点参数。
     auto keep = [&](double a, double b)
     {
         EntityInfo piece = e;
@@ -293,6 +327,7 @@ std::vector<EntityInfo> Model::curves(const Edit &change) const
         validate(piece);
         result.push_back(std::move(piece));
     };
+    // 删除拾取点所在的参数区间。闭合曲线的保留段可以跨过参数起点。
     auto it = std::upper_bound(cuts.begin(), cuts.end(), pick);
     if (source.closed)
     {

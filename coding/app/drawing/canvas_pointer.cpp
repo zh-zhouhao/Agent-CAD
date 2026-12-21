@@ -8,12 +8,16 @@
 
 namespace agentcad
 {
+/// 失去焦点时取消未完成手势，并交回 Qt 的默认处理。
+/// @param event Qt 焦点事件。
 void Canvas::focusOutEvent(QFocusEvent *event)
 {
     cancelGesture();
     QWidget::focusOutEvent(event);
 }
 
+/// 按拾取结果处理实体属性编辑或二维图元的双击操作。
+/// @param e 包含点击位置和按键状态的鼠标事件。
 void Canvas::mouseDoubleClickEvent(QMouseEvent *e)
 {
     if (!orbit_ && !move_ && !pan_ && spatial_ && !drawingTool() && ready() && e->button() == Qt::LeftButton && !e->modifiers() &&
@@ -41,6 +45,8 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent *e)
     QWidget::mouseDoubleClickEvent(e);
 }
 
+/// 在按下时选择当前手势，或为绘图工具接收一个点。
+/// @param e 包含按键、位置与修饰键的鼠标事件。
 void Canvas::mousePressEvent(QMouseEvent *e)
 {
     cursor_ = e->pos();
@@ -78,6 +84,7 @@ void Canvas::mousePressEvent(QMouseEvent *e)
                 return;
             }
         }
+        // 先尝试开启移动手势。没有可拖动目标，或按住修饰键时，进入选择手势。
         try
         {
             if (!e->modifiers())
@@ -93,6 +100,7 @@ void Canvas::mousePressEvent(QMouseEvent *e)
     }
     try
     {
+        // 先把光标换算为应用了捕捉和正交的模型坐标，再交给工具推进绘图步骤。
         acceptPoint(pickPoint(e->localPos()));
     }
     catch (const std::exception &error)
@@ -101,6 +109,8 @@ void Canvas::mousePressEvent(QMouseEvent *e)
     }
 }
 
+/// 在移动时更新正在进行的手势、捕捉信息和临时画面。
+/// @param e 包含鼠标当前位置的事件。
 void Canvas::mouseMoveEvent(QMouseEvent *e)
 {
     const auto area = ui::ViewCube::area(size());
@@ -173,6 +183,8 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
     }
 }
 
+/// 在释放时完成环绕、对象移动或框选。
+/// @param e 包含释放按键、位置和修饰键的鼠标事件。
 void Canvas::mouseReleaseEvent(QMouseEvent *e)
 {
     if (orbit_ && orbit_->button == e->button())
@@ -210,6 +222,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
         try
         {
             const auto before = session.revision();
+            // 释放点用于最后一次位移计算。修订变化表示本次操作确实提交了几何。
             gesture.finish(session, view, e->pos());
             if (before != session.revision())
                 refresh();
@@ -229,6 +242,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
     auto b = e->pos();
     box_.reset();
     const auto click = (a - b).manhattanLength() <= 4;
+    // 从右向左框选可选中相交对象，从左向右要求对象完全落在框内。点击使用小范围相交拾取。
     const auto crossing = click || b.x() < a.x();
     if (click)
     {
@@ -251,6 +265,8 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
     update();
 }
 
+/// 用滚轮在光标位置缩放视图。
+/// @param e 提供滚动量和锚点位置的事件。
 void Canvas::wheelEvent(QWheelEvent *e)
 {
     if (!ready() || orbit_ || pan_ || box_ || move_)

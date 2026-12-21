@@ -6,12 +6,21 @@
 
 namespace agentcad::assistant
 {
+/// 根据已解析的请求地址选择聊天或 Responses 协议。
+/// @param url 网关的最终 URL。
 Api apiForEndpoint(const QUrl &url)
 {
     const auto path = url.adjusted(QUrl::StripTrailingSlash).path();
     return path.endsWith("/responses") ? Api::Responses : Api::ChatCompletions;
 }
 
+/// 按当前协议和工作阶段构造发送给模型的 JSON。
+/// @param model 模型名称。
+/// @param task 用户任务。
+/// @param stage 对话、图纸分析或复核阶段。
+/// @param summary 本地生成的摘要。
+/// @param api 网关 API 类型。
+/// @param recent 可发送的最近对话。
 QJsonObject request(const QString &model, const QString &task, Stage stage, const QJsonObject &summary, Api api, const QJsonArray &recent)
 {
     // 历史只含同一网关已经收到的任务与有限回复，不读取屏幕上的本地日志或几何明细。
@@ -58,6 +67,8 @@ QJsonObject request(const QString &model, const QString &task, Stage stage, cons
 
 namespace
 {
+/// 验证二维圆参数并归一化为圆心与半径。
+/// @param args 模型返回的圆参数。
 QJsonObject circleArguments(const QJsonObject &args)
 {
     // 只接收二维绝对坐标。直径在本地换算一次，画布与 Python 使用同一份半径。
@@ -75,6 +86,9 @@ QJsonObject circleArguments(const QJsonObject &args)
     return {{"x", x}, {"y", y}, {"radius", radius}, {"layer", layer}};
 }
 
+/// 按动作白名单验证并规范化操作参数。
+/// @param action 动作名称。
+/// @param args 需要校验的 JSON 参数。
 QJsonObject toolArguments(const QString &action, QJsonObject args)
 {
     if (action == "draw_circle")
@@ -119,6 +133,8 @@ QJsonObject toolArguments(const QString &action, QJsonObject args)
                 throw std::runtime_error("该查询范围不支持指定的测量项。");
         }
     }
+    // 取出并检查一个要求为有限数值的工具参数。
+    // 参数 key 为JSON 参数字段名。
     auto number = [&](const char *key)
     {
         const auto value = fields.take(key);
@@ -152,6 +168,8 @@ struct Reply
     bool complete;
 };
 
+/// 检测助手消息中是否含远程工具调用。
+/// @param message 候选助手消息。
 bool hasTools(const QJsonObject &message)
 {
     const auto calls = message.value("tool_calls");
@@ -160,6 +178,8 @@ bool hasTools(const QJsonObject &message)
            (!function.isUndefined() && !function.isNull());
 }
 
+/// 从文本或内容分段中提取可显示的文本。
+/// @param content 回复的 content 值。
 QString textParts(const QJsonValue &content)
 {
     if (content.isString())
@@ -176,6 +196,8 @@ QString textParts(const QJsonValue &content)
     return text;
 }
 
+/// 从支持的网关响应格式提取回复文本和完成状态。
+/// @param root 响应 JSON 根对象。
 Reply extract(const QJsonObject &root)
 {
     const auto error = root.value("error");
@@ -228,6 +250,9 @@ Reply extract(const QJsonObject &root)
 }
 } // namespace
 
+/// 解析网关响应，并按当前阶段验证结构化动作。
+/// @param stage 等待回复时的工作阶段。
+/// @param body HTTP 响应正文。
 Decision parse(Stage stage, const QByteArray &body)
 {
     const auto bytes = body.trimmed();
@@ -247,6 +272,7 @@ Decision parse(Stage stage, const QByteArray &body)
         throw std::runtime_error("网关回复缺少可显示的文本，请检查模型输出和非流式设置。");
     if (text.size() > 32000)
         throw std::runtime_error("回复过长，请缩小提问范围。");
+    // 只有当前阶段允许且已完整返回的结构化回复，才进入动作校验。
     if (stage == Stage::Chat || !reply.complete)
         return {"answer", text};
 

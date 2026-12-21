@@ -6,6 +6,9 @@
 
 namespace agentcad
 {
+/// 接管文档并初始化命令会话和模型快照。
+/// @param drawing 移交所有权的图纸文档。
+/// @param recovered 是否以未保存的恢复图身份打开。
 Session::Session(std::unique_ptr<occt::Document> drawing, bool recovered) : document_(std::move(drawing))
 {
     if (recovered)
@@ -15,8 +18,10 @@ Session::Session(std::unique_ptr<occt::Document> drawing, bool recovered) : docu
     refresh();
 }
 
+/// 同步模型快照、绘制图层和可见选集。
 void Session::refresh()
 {
+    // 从文档重读当前快照，同时清理失效或已隐藏的选择对象。
     model_ = document_->snapshot();
     if (!model_.layers.count(layer_))
         layer_ = model_.currentLayer;
@@ -27,6 +32,8 @@ void Session::refresh()
             ++it;
 }
 
+/// 为后续的绘制命令设置目标图层。
+/// @param name 文档中已有的图层名称。
 void Session::chooseLayer(const std::wstring &name)
 {
     if (!model_.layers.count(name))
@@ -34,6 +41,10 @@ void Session::chooseLayer(const std::wstring &name)
     layer_ = name;
 }
 
+/// 按指定方式替换、追加或移除选集中的实体。
+/// @param handles 待处理实体句柄。
+/// @param extend 是否追加到已有选集。
+/// @param remove 是否从选集中移除。
 void Session::select(const std::vector<Handle> &handles, bool extend, bool remove)
 {
     if (!extend && !remove)
@@ -47,6 +58,7 @@ void Session::select(const std::vector<Handle> &handles, bool extend, bool remov
     }
 }
 
+/// 为当前图纸开始一次新的录制。
 void Session::startRecording()
 {
     if (running_ || capture_)
@@ -54,6 +66,7 @@ void Session::startRecording()
     capture_.emplace();
 }
 
+/// 复制当前有效的录制步骤，供生成脚本前检查。
 Recording Session::recordedCommands() const
 {
     if (running_ || !capture_)
@@ -61,6 +74,7 @@ Recording Session::recordedCommands() const
     return {capture_->history.begin(), capture_->history.begin() + capture_->count};
 }
 
+/// 关闭录制并返回当前分支中已提交的步骤。
 Recording Session::stopRecording()
 {
     if (running_ || !capture_)
@@ -71,6 +85,9 @@ Recording Session::stopRecording()
     return std::move(state.history);
 }
 
+/// 把一批已执行编辑及其对象引用收集为待提交录制条目。
+/// @param batch 原始编辑批次。
+/// @param results 与编辑对应的结果句柄。
 void Session::captureBatch(const std::vector<Edit> &batch, const std::vector<Handle> &results)
 {
     // 在 refresh 前读取编辑前的类型与被修改字段，避免把另一图纸的圆心或端点覆盖成原图坐标。
@@ -78,6 +95,8 @@ void Session::captureBatch(const std::vector<Edit> &batch, const std::vector<Han
     {
         RecordedEdit entry{batch[index], results.at(index), {}, {}};
         std::visit(
+            // 按编辑项类型提取可重放的标识和字段信息。
+            // 参数 op 为当前录制事务中的编辑项。
             [&](const auto &op)
             {
                 using T = std::decay_t<decltype(op)>;
@@ -96,6 +115,8 @@ void Session::captureBatch(const std::vector<Edit> &batch, const std::vector<Han
                     entry.sourceType = entity.type();
                     if constexpr (std::is_same_v<T, SetGeometry>)
                     {
+                        // 逐坐标比较修改前后的点，用于判断录制步骤应记录哪个几何字段。
+                        // 参数 a 为第一个模型点，b 为第二个模型点。
                         auto same = [](Point3d a, Point3d b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
                         using Field = GeometryField;
                         if (const auto *shape = std::get_if<Circle>(&op.geometry))
@@ -123,11 +144,15 @@ void Session::captureBatch(const std::vector<Edit> &batch, const std::vector<Han
     }
 }
 
+/// 提交编辑批次，更新快照和录制，并返回受影响的句柄。
+/// @param batch 需要一起执行的编辑请求。
 std::vector<Handle> Session::apply(const std::vector<Edit> &batch)
 {
     if (batch.empty())
         return {};
+    // 单独编辑由此记录版本，复合命令把版本记录推迟到 runCommand() 提交时。
     auto handles = document_->apply(batch);
+    // 在刷新会话快照前采集录制信息，属性修改需要对比编辑前的字段。
     if (capture_)
         captureBatch(batch, handles);
     if (!running_)
@@ -136,15 +161,19 @@ std::vector<Handle> Session::apply(const std::vector<Edit> &batch)
     return handles;
 }
 
+/// 在文档事务内运行复合命令，并在失败时恢复会话上下文。
+/// @param body 复合命令的执行回调。
 void Session::runCommand(const std::function<void()> &body)
 {
     if (running_)
         throw std::logic_error("Nested command dispatch is not allowed");
+    // 文档事务负责回滚几何。会话还要保存选择集和当前绘制层，以便一起恢复。
     const auto savedSelection = selection_;
     const auto savedLayer = layer_;
     running_ = true;
     try
     {
+        // 只有文档确认存在已提交的写入，才推进会话修订及录制历史。
         if (document_->atomic(body))
             recordEdit();
         running_ = false;
@@ -161,6 +190,7 @@ void Session::runCommand(const std::function<void()> &body)
     }
 }
 
+/// 为成功的编辑分配新修订，并同步撤销分支与录制。
 void Session::recordEdit()
 {
     history_.resize(cursor_ + 1);
@@ -176,12 +206,15 @@ void Session::recordEdit()
     }
 }
 
+/// 另存工作图并将当前修订标记为保存点。
+/// @param path 新工作图路径。
 void Session::saveAs(const std::filesystem::path &path)
 {
     document_->saveAs(path);
     saved_ = revision();
 }
 
+/// 保存已建立的工作图并返回旧版备份路径。
 std::filesystem::path Session::save()
 {
     if (running_ || !document_->hasWorkingFile())
@@ -193,20 +226,30 @@ std::filesystem::path Session::save()
     return backup;
 }
 
+/// 输出独立原生副本，保留原会话的保存点。
+/// @param path 新副本路径。
 void Session::saveCopy(const std::filesystem::path &path) const
 {
     document_->saveCopy(path);
 }
 
+/// 把文档实体交给内核导出为 STEP。
+/// @param path 新 STEP 文件路径。
 void Session::exportStep(const std::filesystem::path &path) const
 {
     document_->exportStep(path);
 }
 
+/// 构造指定对象的属性修改，并在同一批次应用。
+/// @param ids 待改实体句柄。
+/// @param field 要替换的几何字段。
+/// @param value 经解析的坐标或数值。
 std::size_t Session::setGeometry(const std::vector<Handle> &ids, GeometryField field, const FieldValue &value)
 {
     using Field = GeometryField;
     std::vector<Edit> batch;
+    // 把编辑值写进几何点，返回坐标是否发生变化。
+    // 参数 old 为待替换的原坐标引用。
     auto replacePoint = [&](Point3d &old)
     {
         const auto p = std::get<Point3d>(value);
@@ -249,6 +292,10 @@ std::size_t Session::setGeometry(const std::vector<Handle> &ids, GeometryField f
     return apply(batch).size();
 }
 
+/// 按目标包围盒尺寸和中心调整一个实体。
+/// @param id 实体句柄。
+/// @param center 期望的空间中心。
+/// @param size 期望的 X、Y、Z 包围盒尺寸。
 void Session::editSolid(Handle id, Point3d center, Vector3d size)
 {
     const auto *body = std::get_if<SolidInfo>(&model_.entities.at(id).geometry);
@@ -271,6 +318,8 @@ void Session::editSolid(Handle id, Point3d center, Vector3d size)
     apply(edits);
 }
 
+/// 解析完整命令行并分派图层、几何或历史操作。
+/// @param command 含命令和实参的输入文本。
 void Session::execute(const QString &command)
 {
     const auto input = command.trimmed();

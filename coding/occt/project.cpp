@@ -14,6 +14,8 @@ namespace
 constexpr int maxPayload = 256 * 1024 * 1024;
 constexpr quint32 maxRecords = 1000000;
 
+/// 格式约束不满足时中止工程解析或写入。
+/// @param ok 应当成立的格式条件。
 void require(bool ok)
 {
     if (!ok)
@@ -36,27 +38,41 @@ struct Writer
 {
     QDataStream out;
 
+    /// 建立按工程版本约定编码的输出流。
+    /// @param data 接收输出的字节缓冲区。
     explicit Writer(QByteArray &data) : out(&data, QIODevice::WriteOnly)
     {
         out.setVersion(QDataStream::Qt_5_15);
     }
 
+    /// 按工程格式写入文本。
+    /// @param v 待序列化文本。
     void text(const std::wstring &v)
     {
         out << QString::fromStdWString(v);
     }
 
+    /// 按工程字段顺序写入模型点。
+    /// @param p 待序列化点坐标。
     void pt(Point3d p)
     {
         out << p.x << p.y;
     }
 
+    /// 写入一个实体及其几何字段，实体拓扑从模型取得。
+    /// @param e 待序列化实体。
+    /// @param id 模型空间句柄，块成员按约定传零。
+    /// @param model 提供实体原生拓扑的模型。
     void item(const EntityInfo &e, Handle id, const Model &model)
     {
         text(e.layer);
         out << e.visible;
+        // 把几何类型标记按单字节写入工程流。
+        // 参数 value 为几何记录的类型标记。
         auto tag = [&](Tag value) { out << quint8(value); };
         std::visit(
+            // 按几何变体写入类型标记及相应字段。
+            // 参数 v 为要序列化的几何值。
             [&](const auto &v)
             {
                 using T = std::decay_t<decltype(v)>;
@@ -133,6 +149,8 @@ struct Reader
     Handle next;
     quint32 remaining = maxRecords;
 
+    /// 从已校验的工程字节创建输入流。
+    /// @param data 工程负载。
     explicit Reader(const QByteArray &data) : in(data)
     {
         in.setVersion(QDataStream::Qt_5_15);
@@ -140,6 +158,8 @@ struct Reader
         require(next >= 2 && next < UINT64_MAX);
     }
 
+    /// 读取指定类型的数值字段，并检查流状态。
+    /// @tparam T 工程数据流中的数值字段类型。
     template <class T> T number()
     {
         T value{};
@@ -148,6 +168,7 @@ struct Reader
         return value;
     }
 
+    /// 读取工程中的布尔标志并校验编码。
     bool flag()
     {
         auto x = number<quint8>();
@@ -155,6 +176,7 @@ struct Reader
         return x != 0;
     }
 
+    /// 读取一个模型点的三个坐标分量。
     Point3d pt()
     {
         Point3d p{number<double>(), number<double>()};
@@ -162,6 +184,7 @@ struct Reader
         return p;
     }
 
+    /// 读取并校验唯一的持久句柄。
     Handle id()
     {
         auto value = number<quint64>();
@@ -169,6 +192,7 @@ struct Reader
         return value;
     }
 
+    /// 读取并校验集合元素数量。
     quint32 count()
     {
         auto size = number<quint32>();
@@ -177,6 +201,7 @@ struct Reader
         return size;
     }
 
+    /// 读取有长度上限的 UTF-16 文本。
     std::wstring text()
     {
         // 先按 UTF-16 字节数限长再分配，不能让文件内的长度直接驱动 Qt 扩容。
@@ -188,6 +213,9 @@ struct Reader
         return value;
     }
 
+    /// 解析单个几何实体，并给模型登记拓扑或块引用。
+    /// @param model 读入中的工程模型。
+    /// @param key 实体句柄，块成员按约定传零。
     EntityInfo item(Model &model, Handle key)
     {
         EntityInfo e;
@@ -242,6 +270,7 @@ struct Reader
             require(in.readRawData(bytes.data(), int(size)) == int(size));
             std::istringstream stream(bytes, std::ios::binary);
             auto &shape = model.shapes[key];
+            // 先还原 B-Rep，再从实际拓扑重算快照中的体积和包围盒。
             BinTools::Read(shape, stream);
             require(!stream.fail() && stream.peek() == std::char_traits<char>::eof());
             e.geometry = measure(shape);
@@ -256,6 +285,10 @@ struct Reader
 };
 } // namespace
 
+/// 把模型、下一句柄和数据校验信息写成工程文件。
+/// @param path 目标暂存路径。
+/// @param model 要序列化的模型。
+/// @param next 下一个可分配的持久句柄。
 void writeProject(const QString &path, const Model &model, Handle next)
 {
     QByteArray data;
@@ -293,6 +326,9 @@ void writeProject(const QString &path, const Model &model, Handle next)
         throw std::runtime_error("无法写入工程暂存文件");
 }
 
+/// 验证文件头和内容后重建模型以及句柄分配位置。
+/// @param path 工程输入文件路径。
+/// @param next 接收下一可用句柄的输出参数。
 Model readProject(const QString &path, Handle &next)
 {
     QFile file(path);
@@ -307,6 +343,7 @@ Model readProject(const QString &path, Handle &next)
     model.layerIds.clear();
     m.currentLayer = r.text();
     std::set<QString> unique;
+    // 读取并验证名称，在当前名称集合内检查不区分大小写的唯一性。
     auto name = [&]
     {
         auto value = r.text();
@@ -332,6 +369,7 @@ Model readProject(const QString &path, Handle &next)
             members.push_back(r.item(model, 0));
         require(!members.empty());
     }
+    // 块定义已载入，读取模型空间实体时可以解析块引用并重建引用计数。
     for (auto n = r.count(); n; --n)
     {
         auto id = r.id();

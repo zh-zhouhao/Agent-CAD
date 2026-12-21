@@ -17,11 +17,19 @@ namespace agentcad::occt
 {
 namespace
 {
+/// 提取模型点的二维坐标，供草图路径绘制。
+/// @param p 原模型点。
 QPointF xy(Point3d p)
 {
     return {p.x, p.y};
 }
 
+/// 把定高文字转换为路径并追加到绘制对象。
+/// @param path 接收文字轮廓的路径。
+/// @param at 文字插入点。
+/// @param text 要绘制的正文。
+/// @param height 模型文字高度。
+/// @param radians 旋转角，单位为弧度。
 void label(QPainterPath &path, QPointF at, const QString &text, double height, double radians = 0)
 {
     QFont font("Microsoft YaHei UI");
@@ -35,10 +43,15 @@ void label(QPainterPath &path, QPointF at, const QString &text, double height, d
     path.addPath(tr.map(glyphs));
 }
 
+/// 按实体类型生成二维绘制路径，必要时展开块定义。
+/// @param item 待绘制的实体快照。
+/// @param model 供查找块定义的模型。
 QPainterPath draft(const EntityInfo &item, const occt::Model &model)
 {
     QPainterPath path;
     std::visit(
+        // 把具体的平面几何转换为 Qt 绘制路径。
+        // 参数 v 为要转换的平面图元。
         [&](const auto &v)
         {
             using T = std::decay_t<decltype(v)>;
@@ -73,6 +86,8 @@ QPainterPath draft(const EntityInfo &item, const occt::Model &model)
                 {
                     if (v.kind == DimensionKind::Linear)
                         axis = {std::cos(v.rotation), std::sin(v.rotation)};
+                    // 绘制端点到尺寸线的延伸线，并返回投影端点。
+                    // 参数 p 为延伸线起点的屏幕位置。
                     auto extension = [&](QPointF p)
                     {
                         auto q = location + axis * QPointF::dotProduct(p - location, axis);
@@ -129,6 +144,10 @@ QPainterPath draft(const EntityInfo &item, const occt::Model &model)
 using Paths = std::map<Handle, QPainterPath>;
 
 // HLR 返回投影平面上的边。曲线按弦偏差离散显示，文件和建模操作始终使用原始 B-Rep。
+/// 将 OCCT 投影轮廓的边离散为绘制路径。
+/// @param path 接收曲线样本的路径。
+/// @param contours 包含轮廓边的投影拓扑。
+/// @param tolerance 离散时使用的弦偏差。
 void edges(QPainterPath &path, const TopoDS_Shape &contours, double tolerance)
 {
     if (contours.IsNull())
@@ -151,6 +170,11 @@ void edges(QPainterPath &path, const TopoDS_Shape &contours, double tolerance)
     }
 }
 
+/// 生成空间实体在当前观察方向下的轮廓。
+/// @param paths 接收各实体轮廓的路径表。
+/// @param model 已提交的模型。
+/// @param angles 相机朝向。
+/// @param hidden 是否仅取可见边。
 void projectBodies(Paths &paths, const occt::Model &model, ViewAngles angles, bool hidden)
 {
     if (model.shapes.empty())
@@ -200,12 +224,15 @@ struct Viewport::Impl
     Paths paths;
     std::weak_ptr<const occt::Model> cached;
 
+    /// 把世界坐标投影到相机的二维平面。
+    /// @param p 待投影模型点。
     QPointF camera(Point3d p) const
     {
         auto up = angles.upDirection();
         return {std::cos(angles.azimuth) * p.x + std::sin(angles.azimuth) * p.y, -(up.x * p.x + up.y * p.y + up.z * p.z)};
     }
 
+    /// 计算从相机平面坐标到物理屏幕像素的变换。
     QTransform screen() const
     {
         const auto center = QPointF(width / 2., height / 2.) - camera(target) * scale;
@@ -213,6 +240,8 @@ struct Viewport::Impl
     }
 
     // 相机右向与上向正交，直接在屏幕平面反投影。正视和侧视时也无需与 XY 平面求交。
+    /// 从相机平面向量恢复与视线垂直的世界位移。
+    /// @param offset 相机平面上的二维偏移。
     Vector3d displacement(QPointF offset) const
     {
         const auto up = angles.upDirection();
@@ -220,6 +249,8 @@ struct Viewport::Impl
                 -up.z * offset.y()};
     }
 
+    /// 按相机平面偏移移动观察目标。
+    /// @param offset 相机平面上的偏移量。
     void shift(QPointF offset)
     {
         const auto delta = displacement(offset);
@@ -228,6 +259,8 @@ struct Viewport::Impl
         target.z += delta.z;
     }
 
+    /// 按当前模型和相机重建绘制路径与必要的拾取缓存。
+    /// @param preview 是否只计算环绕预览。
     void refresh(bool preview = false)
     {
         scene->check();
@@ -245,18 +278,26 @@ struct Viewport::Impl
         // 预览帧不参与命中测试，也不能冒充当前相机的精确投影缓存。
         if (preview)
             return;
+        // 精确帧补齐空间实体轮廓，这些路径会在绘制、框选与拾取时复用。
+        // 经 OCCT 入口投影实体轮廓，按当前视图模式处理隐藏线。
         occt::invoke([&] { projectBodies(paths, model, angles, hidden || shaded); });
         cached = scene->model;
     }
 };
 
+/// 创建视口并订阅文档的已提交场景。
+/// @param document 视口订阅的文档。
 Viewport::Viewport(const Document &document) : impl_(std::make_unique<Impl>())
 {
     impl_->scene = document.scene();
 }
 
+/// 释放视口的相机、缓存和场景引用。
 Viewport::~Viewport() = default;
 
+/// 更新视口尺寸并使像素拾取缓存失效。
+/// @param w 物理像素宽度。
+/// @param h 物理像素高度。
 void Viewport::resize(int w, int h)
 {
     impl_->scene->check();
@@ -269,6 +310,9 @@ void Viewport::resize(int w, int h)
     impl_->height = h;
 }
 
+/// 设置正交相机朝向和消隐模式。
+/// @param angles 新相机朝向。
+/// @param hidden 是否隐藏被遮挡的轮廓线。
 void Viewport::orient(ViewAngles angles, bool hidden)
 {
     impl_->scene->check();
@@ -277,6 +321,8 @@ void Viewport::orient(ViewAngles angles, bool hidden)
     impl_->cached.reset();
 }
 
+/// 切换实体着色，并使依赖渲染模式的缓存失效。
+/// @param enabled 是否启用着色。
 void Viewport::setShaded(bool enabled)
 {
     impl_->scene->check();
@@ -286,6 +332,7 @@ void Viewport::setShaded(bool enabled)
     impl_->cached.reset();
 }
 
+/// 调整相机目标和比例，使可见几何落入视口。
 void Viewport::fit()
 {
     auto &v = *impl_;
@@ -318,6 +365,8 @@ void Viewport::fit()
     v.scale = std::clamp(.84 * std::min(v.width / box.width(), v.height / box.height()), 1e-12, 1e12);
 }
 
+/// 用屏幕拖动量平移相机。
+/// @param delta 物理像素偏移。
 void Viewport::pan(QPointF delta)
 {
     impl_->scene->check();
@@ -325,6 +374,9 @@ void Viewport::pan(QPointF delta)
     impl_->shift(-delta / impl_->scale);
 }
 
+/// 以指定屏幕点为锚点改变相机缩放。
+/// @param anchor 物理像素中的缩放锚点。
+/// @param factor 正缩放倍数。
 void Viewport::zoomAt(QPointF anchor, double factor)
 {
     auto &v = *impl_;
@@ -332,17 +384,21 @@ void Viewport::zoomAt(QPointF anchor, double factor)
     if (!std::isfinite(factor) || factor <= 0)
         throw std::invalid_argument("视口缩放比例无效");
     v.surface.invalidate();
+    // 用缩放前后的反投影差移动相机，让光标下的模型点留在同一屏幕位置。
     auto at = v.screen().inverted().map(anchor);
     v.scale = std::clamp(v.scale * factor, 1e-12, 1e12);
     v.shift(at - v.screen().inverted().map(anchor));
 }
 
+/// 返回当前相机目标和缩放比例。
 Framing Viewport::framing() const
 {
     impl_->scene->check();
     return {impl_->target, impl_->scale};
 }
 
+/// 用给定取景状态恢复相机目标和比例。
+/// @param frame 此前保存的取景。
 void Viewport::restore(Framing frame)
 {
     impl_->scene->check();
@@ -354,18 +410,24 @@ void Viewport::restore(Framing frame)
     impl_->surface.invalidate();
 }
 
+/// 将物理像素位移换算成相机平面中的世界位移。
+/// @param pixels 屏幕像素位移。
 Vector3d Viewport::screenDisplacement(QPointF pixels) const
 {
     impl_->scene->check();
     return impl_->displacement(pixels / impl_->scale);
 }
 
+/// 计算世界向量在屏幕上的位移分量。
+/// @param delta 待投影的空间位移。
 QPointF Viewport::projectVector(Vector3d delta) const
 {
     impl_->scene->check();
     return impl_->camera({delta.x, delta.y, delta.z}) * impl_->scale;
 }
 
+/// 取得实体在屏幕坐标下的轮廓路径。
+/// @param id 待查询实体句柄。
 QPainterPath Viewport::outline(Handle id) const
 {
     impl_->refresh();
@@ -373,6 +435,9 @@ QPainterPath Viewport::outline(Handle id) const
     return item == impl_->paths.end() ? QPainterPath{} : impl_->screen().map(item->second);
 }
 
+/// 在给定像素附近拾取明确的实体目标。
+/// @param pixel 设备像素坐标。
+/// @param radius 拾取范围，单位为物理像素。
 std::optional<Handle> Viewport::pick(QPoint pixel, int radius) const
 {
     // 着色视图优先拾取最前面的表面。线框附近仅有一个明确目标时才允许直接编辑。
@@ -383,6 +448,8 @@ std::optional<Handle> Viewport::pick(QPoint pixel, int radius) const
     return ids.size() == 1 ? std::optional<Handle>(ids.front()) : std::nullopt;
 }
 
+/// 查询指定像素处最靠近观察者的着色面所属实体。
+/// @param pixel 物理像素坐标。
 std::optional<Handle> Viewport::surfaceAt(QPoint pixel) const
 {
     impl_->refresh();
@@ -395,12 +462,16 @@ std::optional<Handle> Viewport::surfaceAt(QPoint pixel) const
     return {};
 }
 
+/// 将一个模型点投影到设备像素坐标。
+/// @param p 待投影模型点。
 QPointF Viewport::project(Point3d p) const
 {
     impl_->scene->check();
     return impl_->screen().map(impl_->camera(p));
 }
 
+/// 将像素位置反投影到世界 XY 平面。
+/// @param pixel 设备像素位置。
 Point3d Viewport::onPlane(QPointF pixel) const
 {
     auto &v = *impl_;
@@ -412,16 +483,20 @@ Point3d Viewport::onPlane(QPointF pixel) const
     return {c * p.x() + s * p.y() / pitch, s * p.x() - c * p.y() / pitch, 0};
 }
 
+/// 按当前相机生成完整视口帧及拾取信息。
 QImage Viewport::render()
 {
     return renderFrame(false);
 }
 
+/// 生成供环绕手势使用的轻量预览帧。
 QImage Viewport::renderOrbitPreview()
 {
     return renderFrame(true);
 }
 
+/// 同步模型投影并绘制当前视口图像。
+/// @param preview 是否使用只供环绕显示的预览路径。
 QImage Viewport::renderFrame(bool preview)
 {
     auto &v = *impl_;
@@ -435,6 +510,7 @@ QImage Viewport::renderFrame(bool preview)
         throw std::runtime_error("无法分配视口图像");
     image.fill(QColor(24, 33, 45));
     if ((v.shaded || preview) && !v.scene->model->shapes.empty())
+        // 用当前视角将实体面网格绘制到离屏图像。
         occt::invoke([&] { v.surface.draw(image, v.scene->model, v.angles, screen); });
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -451,6 +527,10 @@ QImage Viewport::renderFrame(bool preview)
     return image;
 }
 
+/// 按给定屏幕矩形和包含规则返回选择对象。
+/// @param from 矩形起始角的物理像素坐标。
+/// @param to 对角的物理像素坐标。
+/// @param crossing 是否接收与框相交的对象。
 std::vector<Handle> Viewport::select(QPoint from, QPoint to, bool crossing) const
 {
     auto &v = *impl_;

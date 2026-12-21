@@ -5,6 +5,7 @@
 
 namespace agentcad
 {
+/// 验证基本实体的世界坐标定位与包围盒。
 TEST(Spatial, WorldPlacement)
 {
     auto box = bounds(Box{{-5, 2, -3}, 10, 8, 6});
@@ -19,6 +20,7 @@ TEST(Spatial, WorldPlacement)
     EXPECT_NO_THROW(validateExtrusion(-5));
 }
 
+/// 验证无效实体尺寸和坐标输入被拒绝。
 TEST(Spatial, InvalidInputs)
 {
     const double inf = std::numeric_limits<double>::infinity();
@@ -31,6 +33,7 @@ TEST(Spatial, InvalidInputs)
     EXPECT_THROW(ViewAngles{}.orbit(inf, 0), std::invalid_argument);
 }
 
+/// 验证旋转单位轴遵循右手方向和有效性约束。
 TEST(Spatial, RightHandRotationAxis)
 {
     const auto axis = rotationAxis({3, 4, 7}, {3, 1, 11}, -45);
@@ -41,6 +44,7 @@ TEST(Spatial, RightHandRotationAxis)
     EXPECT_THROW(rotationAxis({}, {0, 0, 1}, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
 }
 
+/// 验证极点和等轴测视角的相机向量。
 TEST(Spatial, CameraAtPolesAndIsometric)
 {
     const auto iso = ViewAngles::isometric();
@@ -57,6 +61,7 @@ TEST(Spatial, CameraAtPolesAndIsometric)
     }
 }
 
+/// 验证实体快照往返比较能发现范围和体积差异。
 TEST(Spatial, SolidRoundtripChecksBoundsAndVolume)
 {
     ModelSnapshot model;

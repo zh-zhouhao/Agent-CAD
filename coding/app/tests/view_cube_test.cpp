@@ -10,6 +10,7 @@ const QSize canvas(640, 480);
 const QPointF center(canvas.width() - 72, 63);
 } // namespace
 
+/// 验证立方体可见面跟随相机，并以逻辑像素拾取。
 TEST(ViewCube, VisibleFacesFollowCameraAndUseLogicalCoordinates)
 {
     const ViewCube iso(canvas, ViewAngles::isometric());
@@ -29,6 +30,7 @@ TEST(ViewCube, VisibleFacesFollowCameraAndUseLogicalCoordinates)
     EXPECT_TRUE(ViewCube({250, 180}, {}).commandAt({178, 63}).isEmpty());
 }
 
+/// 验证高 DPI 下立方体绘图位置与命中区域一致。
 TEST(ViewCube, PaintAndHitTestAgreeAtHighDpi)
 {
     const ViewCube cube(canvas, ViewAngles::isometric());
@@ -51,6 +53,9 @@ TEST(ViewCube, PaintAndHitTestAgreeAtHighDpi)
 }
 } // namespace agentcad::ui
 
+/// 初始化 Qt 和 GoogleTest，并运行立方体测试。
+/// @param argc 命令行参数数量。
+/// @param argv 命令行参数数组。
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);

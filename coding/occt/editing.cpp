@@ -7,13 +7,23 @@ namespace agentcad::occt
 {
 namespace
 {
+/// 按不区分大小写的名称查找关联容器中的条目。
+/// @tparam M 从名称映射到项目数据的容器类型。
+/// @param items 待查询的容器。
+/// @param name 要匹配的名称。
 template <class M> auto named(M &items, const std::wstring &name)
 {
     auto key = QString::fromStdWString(name);
     return std::find_if(items.begin(), items.end(),
+                        // 按不区分大小写的方式比较条目名称。
+                        // 参数 entry 为待比较的名称映射条目。
                         [&](const auto &entry) { return key.compare(QString::fromStdWString(entry.first), Qt::CaseInsensitive) == 0; });
 }
 
+/// 用传入的几何和所属图层构造实体快照。
+/// @tparam T 可存入实体几何变体的值类型。
+/// @param value 实体几何值。
+/// @param layer 所属图层名称。
 template <class T> EntityInfo entity(T value, const std::wstring &layer)
 {
     EntityInfo e{layer, std::move(value)};
@@ -21,17 +31,29 @@ template <class T> EntityInfo entity(T value, const std::wstring &layer)
     return e;
 }
 
+/// 原位更新平面几何的坐标、角度及镜像方向。
+/// @param e 将被更新的实体。
+/// @param base 平面变换基点。
+/// @param theta 旋转角，单位为弧度。
+/// @param d 追加的平移向量。
+/// @param mirror 是否在旋转前反转局部 Y 分量。
 void planarTransform(EntityInfo &e, Point3d base, double theta, Vector3d d, bool mirror)
 {
     if (d.z != 0)
         throw std::invalid_argument("平面对象不能沿 Z 轴移动");
+    // 围绕基点应用可选镜像、旋转和平移，原地更新模型点。
+    // 参数 p 为待变换的坐标引用。
     auto point = [&](Point3d &p)
     {
         double x = p.x - base.x, y = (p.y - base.y) * (mirror ? -1 : 1);
         p = {base.x + d.x + x * std::cos(theta) - y * std::sin(theta), base.y + d.y + x * std::sin(theta) + y * std::cos(theta)};
     };
+    // 应用可选镜像及旋转，返回归一化后的角度。
+    // 参数 a 为待变换的弧度角。
     auto angle = [&](double a) { return positiveAngle(theta + (mirror ? -a : a)); };
     std::visit(
+        // 根据几何类型更新坐标和朝向，保持镜像后的圆弧参数有效。
+        // 参数 v 为就地变换的平面几何。
         [&](auto &v)
         {
             using T = std::decay_t<decltype(v)>;
@@ -45,6 +67,7 @@ void planarTransform(EntityInfo &e, Point3d base, double theta, Vector3d d, bool
             else if constexpr (std::is_same_v<T, Arc>)
             {
                 point(v.center);
+                // 镜像会反转圆弧方向。取原终点作新起点，保持扫角为正。
                 v.start = angle(v.start + (mirror ? v.sweep : 0));
             }
             else if constexpr (std::is_same_v<T, Polyline>)
@@ -84,24 +107,34 @@ void planarTransform(EntityInfo &e, Point3d base, double theta, Vector3d d, bool
 }
 } // namespace
 
+/// 拒绝非有限或带高程的平面实体坐标。
+/// @param p 待校验的坐标。
 void checkPoint(Point3d p)
 {
     if (!std::isfinite(p.x) || !std::isfinite(p.y) || p.z != 0)
         throw std::invalid_argument("请使用有效平面坐标");
 }
 
+/// 校验图层或块名称能否存入工程。
+/// @param name 待检查的名称。
 void validateName(const std::wstring &name)
 {
     if (name.size() > 255 || QString::fromStdWString(name).trimmed().isEmpty() || name.find_first_of(L"<>/\\\":;?*|=,") != std::wstring::npos ||
+        // 查找名称中的控制字符。
+        // 参数 c 为候选名称里的单个字符。
         std::any_of(name.begin(), name.end(), [](wchar_t c) { return c < 32; }))
         throw std::invalid_argument("图层或块名无效");
 }
 
+/// 按实体的几何类型校验可保存及可编辑数据。
+/// @param e 待校验的实体描述。
 void validate(const EntityInfo &e)
 {
     if (!e.planar() && !std::holds_alternative<SolidInfo>(e.geometry))
         throw std::invalid_argument("不支持该图元或法向");
     std::visit(
+        // 按照具体几何类型验证坐标、尺寸和文字等数据。
+        // 参数 v 为待验证的几何值。
         [](const auto &v)
         {
             using T = std::decay_t<decltype(v)>;
@@ -143,6 +176,8 @@ void validate(const EntityInfo &e)
         e.geometry);
 }
 
+/// 检查目标图层存在、可见且未锁定。
+/// @param layer 待写入图层名。
 void Model::writable(const std::wstring &layer) const
 {
     auto it = data.layers.find(layer);
@@ -150,6 +185,9 @@ void Model::writable(const std::wstring &layer) const
         throw std::invalid_argument("图层不存在、已锁定或已隐藏");
 }
 
+/// 取出可见实体，并按需检查其图层可写。
+/// @param id 实体句柄。
+/// @param write 是否要求可写。
 const EntityInfo &Model::get(Handle id, bool write) const
 {
     if (!data.visible(id))
@@ -160,6 +198,9 @@ const EntityInfo &Model::get(Handle id, bool write) const
     return e;
 }
 
+/// 校验对象类型后返回原生空间拓扑。
+/// @param id 三维实体句柄。
+/// @param write 是否要求可写。
 const TopoDS_Shape &Model::solid(Handle id, bool write) const
 {
     get(id, write);
@@ -168,15 +209,21 @@ const TopoDS_Shape &Model::solid(Handle id, bool write) const
     return shapes.at(id);
 }
 
+/// 在当前暂存模型上执行编辑，维护快照、拓扑、块引用和句柄分配。
+/// @param changes 按顺序执行的编辑请求。
+/// @param next 下一个可分配的持久句柄，执行中推进。
 std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
 {
     std::vector<Handle> ids;
+    // 在待提交模型中分配下一个对象句柄，编号耗尽时终止编辑。
     auto allocate = [&]()
     {
         if (next == UINT64_MAX)
             throw std::overflow_error("对象编号已耗尽");
         return next++;
     };
+    // 校验图层可写，更新块引用计数并登记新实体。
+    // 参数 e 为将移入模型的实体数据。
     auto append = [&](EntityInfo e)
     {
         writable(e.layer);
@@ -186,12 +233,17 @@ std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
         data.entities.emplace(id, std::move(e));
         return id;
     };
+    // 实体快照存测量值，OCCT 拓扑另存；新增和更新都用同一对象句柄关联两者。
+    // 测量新实体并用同一编号登记几何信息和 OCCT 形状。
+    // 参数 s 为新实体的 OCCT 形状，layer 为新实体所属图层。
     auto addSolid = [&](TopoDS_Shape s, const std::wstring &layer)
     {
         const auto id = append(entity(measure(s), layer));
         shapes.emplace(id, std::move(s));
         return id;
     };
+    // 更新指定实体的测量信息与内核形状，沿用原有编号。
+    // 参数 id 为待更新实体的句柄，s 为编辑后的 OCCT 形状。
     auto updateSolid = [&](Handle id, TopoDS_Shape s)
     {
         data.entities.at(id).geometry = measure(s);
@@ -208,6 +260,7 @@ std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
             auto it = pieces.begin();
             if (auto trim = std::get_if<TrimEntity>(&change))
             {
+                // 修剪后的第一段沿用原句柄，其余保留段作为新对象追加。
                 data.entities.at(trim->handle) = *it++;
                 ids.push_back(trim->handle);
             }
@@ -216,6 +269,8 @@ std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
             continue;
         }
         ids.push_back(std::visit(
+            // 将当前编辑分派到对应的图层、平面图元或实体操作。
+            // 参数 op 为编辑变体中实际生效的操作。
             [&](const auto &op) -> Handle
             {
                 using T = std::decay_t<decltype(op)>;
@@ -329,6 +384,8 @@ std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
                     else if constexpr (std::is_same_v<T, SetGeometry>)
                     {
                         std::visit(
+                            // 确认类型保持一致并验证新几何，再替换实体属性。
+                            // 参数 v 为拟写入的平面几何。
                             [&](auto v)
                             {
                                 if (!std::holds_alternative<decltype(v)>(e.geometry))

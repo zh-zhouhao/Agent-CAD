@@ -18,6 +18,7 @@ struct ValueField
     double original;
     QString display;
 
+    /// 读取数值字段，未修改时沿用完整精度的原值。
     double value() const
     {
         return editor->text().trimmed() == display ? original : input::number(editor->text());
@@ -25,6 +26,7 @@ struct ValueField
 };
 } // namespace
 
+/// 弹出实体编辑表单，并在确认后一次提交尺寸和位置修改。
 void Canvas::editSolidDialog()
 {
     const auto &ids = session.selection();
@@ -54,6 +56,8 @@ void Canvas::editSolidDialog()
     fields->addWidget(new QLabel("轴"), 0, 0);
     fields->addWidget(new QLabel("中心坐标"), 0, 1);
     fields->addWidget(new QLabel("包围盒尺寸"), 0, 2);
+    // 添加实体编辑输入框，保留原始数值以供提交时比较。
+    // 参数 row 为表单行索引，column 为表单列索引，name 为输入框对象名，value 为原始数值。
     auto field = [&](int row, int column, QString name, double value)
     {
         auto text = QString::number(value, 'g', 12);
@@ -87,6 +91,7 @@ void Canvas::editSolidDialog()
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &form, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &form,
+            // 提交前校验弹窗打开时的图纸版本和选集，失败时保留表单供查看或更正。
             [&]
             {
                 try

@@ -10,6 +10,8 @@ namespace agentcad::storage
 {
 namespace
 {
+/// 把打开文件时的 Windows 错误转换成来源失败信息。
+/// @param error 系统错误码。
 SourceFailure nativeFailure(DWORD error)
 {
     switch (error)
@@ -27,6 +29,9 @@ SourceFailure nativeFailure(DWORD error)
     }
 }
 
+/// 检查文件头是否符合声明的工程或 STEP 格式。
+/// @param tag 文件起始字节。
+/// @param format 预期文件格式。
 bool hasVersionTag(const QByteArray &tag, FileFormat format)
 {
     if (format == FileFormat::Project)
@@ -36,11 +41,18 @@ bool hasVersionTag(const QByteArray &tag, FileFormat format)
 }
 } // namespace
 
+/// 打开只读图纸并保留防写的文件句柄。
+/// @param path 来源路径。
+/// @param format 预期文件格式。
 DrawingSource::Result DrawingSource::open(const QString &path, FileFormat format)
 {
     return acquire(path, false, format);
 }
 
+/// 在同一系统句柄上读取文件并建立字节和身份指纹。
+/// @param path 待读取文件路径。
+/// @param allowRename 持有读取句柄期间是否允许改名。
+/// @param format 预期文件格式。
 DrawingSource::Result DrawingSource::acquire(const QString &path, bool allowRename, FileFormat format)
 {
     if (path.isEmpty() || path.contains(QChar::Null))
@@ -95,17 +107,20 @@ DrawingSource::Result DrawingSource::acquire(const QString &path, bool allowRena
     return source;
 }
 
+/// 释放文件句柄和随之持有的原件写入限制。
 DrawingSource::~DrawingSource()
 {
     if (handle_)
         CloseHandle(handle_);
 }
 
+/// 返回来源对象记录的图纸路径。
 const QString &DrawingSource::path() const noexcept
 {
     return path_;
 }
 
+/// 返回打开文件时取得的身份及字节指纹。
 const DrawingFingerprint &DrawingSource::fingerprint() const noexcept
 {
     return fingerprint_;

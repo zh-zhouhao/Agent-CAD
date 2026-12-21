@@ -10,6 +10,7 @@ namespace agentcad::occt
 {
 namespace
 {
+/// 验证 STEP 交换保留通孔与独立实体，并保留原工程内容。
 TEST(OcctProject, ExchangesThroughHolesAndDistinctBodiesWithoutChangingProject)
 {
     QTemporaryDir dir;
@@ -52,6 +53,7 @@ TEST(OcctProject, ExchangesThroughHolesAndDistinctBodiesWithoutChangingProject)
     EXPECT_EQ(firstDifference(saved, again->snapshot()), "");
 }
 
+/// 验证扩展名不符、损坏和截断的文件被拒绝。
 TEST(OcctProject, RefusesWrongExtensionDamagedAndTruncatedFiles)
 {
     QTemporaryDir dir;
@@ -81,6 +83,7 @@ TEST(OcctProject, RefusesWrongExtensionDamagedAndTruncatedFiles)
     EXPECT_THROW(Document::open(damaged.toStdWString()), std::runtime_error);
 }
 
+/// 验证重开工程保留块几何，并可生成消隐视图。
 TEST(OcctProject, HiddenLineAndBlockGeometrySurviveReload)
 {
     QTemporaryDir dir;
@@ -89,6 +92,8 @@ TEST(OcctProject, HiddenLineAndBlockGeometrySurviveReload)
     doc->apply({DefineBlock{L"基准", {1, 1}, {line}}, EraseEntity{line}, InsertBlock{L"基准", {80, 0}, 2, pi / 2, L"0"}});
     const auto parts = doc->apply({AddSolid{Box{{}, 40, 30, 10}, L"0"}, AddSolid{Cylinder{{10, 10, -1}, 3, 12}, L"0"}});
     doc->apply({CombineSolids{parts[0], parts[1], BooleanKind::Subtract}});
+    // 按指定显示方式生成等轴测视图，核对拾取后返回渲染图像。
+    // 参数 d 为用于渲染的文档，hide 为是否启用隐藏线处理。
     auto frame = [](Document &d, bool hide)
     {
         Viewport view(d);
@@ -107,6 +112,7 @@ TEST(OcctProject, HiddenLineAndBlockGeometrySurviveReload)
     EXPECT_TRUE(visible == frame(*copy, true));
 }
 
+/// 验证圆心可用作圆的向内偏移侧点。
 TEST(OcctProject, CircleCenterIsAValidOffsetSide)
 {
     auto doc = std::make_unique<Document>();
@@ -117,6 +123,7 @@ TEST(OcctProject, CircleCenterIsAValidOffsetSide)
     EXPECT_EQ(doc->snapshot().entities.size(), 1u);
 }
 
+/// 验证着色后的拾取可穿过孔洞并优先命中前层表面。
 TEST(OcctProject, ShadedSelectionLooksThroughHolesAndRespectsDepth)
 {
     auto doc = std::make_unique<Document>();
@@ -129,6 +136,8 @@ TEST(OcctProject, ShadedSelectionLooksThroughHolesAndRespectsDepth)
     view.setShaded(true);
     view.fit();
     ASSERT_FALSE(view.render().isNull());
+    // 投影模型点，并对其附近的像素范围执行框选。
+    // 参数 point 为框选中心对应的模型点。
     auto pick = [&](Point3d point)
     {
         auto p = view.project(point).toPoint();
@@ -144,6 +153,7 @@ TEST(OcctProject, ShadedSelectionLooksThroughHolesAndRespectsDepth)
     EXPECT_EQ(firstDifference(before, doc->snapshot()), "");
 }
 
+/// 验证仅接触无体积干涉，失败事务已分配的句柄不会复用。
 TEST(OcctProject, TouchingIsNotInterferenceAndRolledBackIdsAreNotReused)
 {
     auto doc = std::make_unique<Document>();

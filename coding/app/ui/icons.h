@@ -63,5 +63,7 @@ enum class Glyph
     Layout
 };
 
+/// 用对应的图标引擎构造 Qt 图标。
+/// @param glyph 图案标识。
 QIcon icon(Glyph glyph);
 } // namespace agentcad::ui

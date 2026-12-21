@@ -8,16 +8,30 @@ namespace agentcad::ui
 namespace
 {
 // 以 24 个逻辑单位描述轮廓，Qt 请求不同 DPI 或按钮尺寸时重新栅格化，避免使用系统图标字体。
+/// 在统一的逻辑坐标系中绘制指定图标。
+/// @param p 图标绘制器。
+/// @param glyph 要绘制的图案。
+/// @param active 是否以激活颜色绘制。
 void drawGlyph(QPainter &p, Glyph glyph, bool active)
 {
     const QColor ink(active ? "#ffffff" : "#d3dfed");
     const QColor blue(active ? "#8ee8ff" : "#67c4ff");
     const QColor green("#64dfbc");
     const QColor amber("#ffcb75");
+    // 设置图标描边的颜色、线宽及圆角样式。
+    // 参数 color 为描边颜色。
     auto pen = [&](QColor color) { p.setPen(QPen(color, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); };
+    // 用当前画笔绘制图标中的一条线。
+    // 参数 x 为起点横坐标，y 为起点纵坐标，endX 为终点横坐标，endY 为终点纵坐标。
     auto line = [&](int x, int y, int endX, int endY) { p.drawLine(x, y, endX, endY); };
+    // 按顶点顺序绘制图标折线。
+    // 参数 points 为折线顶点列表。
     auto path = [&](std::initializer_list<QPoint> points) { p.drawPolyline(points.begin(), static_cast<int>(points.size())); };
+    // 绘制带固定圆角的图标矩形。
+    // 参数 x 为左上角横坐标，y 为左上角纵坐标，w 为矩形宽度，h 为矩形高度。
     auto box = [&](int x, int y, int w, int h) { p.drawRoundedRect(QRectF(x, y, w, h), 1, 1); };
+    // 以纯色填充图标多边形，绘制后恢复画笔状态。
+    // 参数 color 为填充颜色，points 为多边形顶点列表。
     auto fill = [&](QColor color, std::initializer_list<QPoint> points)
     {
         p.save();
@@ -404,15 +418,23 @@ void drawGlyph(QPainter &p, Glyph glyph, bool active)
 class GlyphEngine final : public QIconEngine
 {
 public:
+    /// 创建绘制指定图案的 Qt 图标引擎。
+    /// @param value 图案标识。
     explicit GlyphEngine(Glyph value) : glyph_(value)
     {
     }
 
+    /// 复制当前图标引擎，以便 Qt 共享和复制图标。
     QIconEngine *clone() const override
     {
         return new GlyphEngine(glyph_);
     }
 
+    /// 把选定图案缩放并绘制到 Qt 要求的矩形中。
+    /// @param p 图标绘制器。
+    /// @param rect 目标矩形。
+    /// @param mode Qt 指定的图标显示模式。
+    /// @param state Qt 指定的开关状态。
     void paint(QPainter *p, const QRect &rect, QIcon::Mode mode, QIcon::State state) override
     {
         p->save();
@@ -426,6 +448,10 @@ public:
         p->restore();
     }
 
+    /// 把当前图案渲染为指定尺寸的像素图。
+    /// @param size 目标像素图尺寸。
+    /// @param mode Qt 指定的图标显示模式。
+    /// @param state Qt 指定的开关状态。
     QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override
     {
         QPixmap image(size);
@@ -440,6 +466,8 @@ private:
 };
 } // namespace
 
+/// 用对应的图标引擎构造 Qt 图标。
+/// @param glyph 图案标识。
 QIcon icon(Glyph glyph)
 {
     return QIcon(new GlyphEngine(glyph));

@@ -5,6 +5,8 @@
 
 namespace agentcad
 {
+/// 把逻辑像素转换为绘图点，并按工具应用捕捉和正交。
+/// @param pixel 光标在画布中的逻辑像素位置。
 Point3d Canvas::pickPoint(QPointF pixel)
 {
     hit_.reset();
@@ -30,6 +32,8 @@ Point3d Canvas::pickPoint(QPointF pixel)
         if (tool_ == Tool::Polyline && points_.size() >= 3)
         {
             // 未提交的首点还不在数据库内，允许鼠标捕捉首点直接闭合。
+            // 计算模型点到当前指针位置的二维距离。
+            // 参数 p 为候选模型点。
             auto distance = [&](Point3d p) { return std::hypot(p.x - pos.x, p.y - pos.y); };
             const auto first = distance(points_.front());
             if (first <= tolerance && (!hit_ || first <= distance(hit_->point)))
@@ -44,6 +48,7 @@ Point3d Canvas::pickPoint(QPointF pixel)
     return pos;
 }
 
+/// 完成一次交互编辑，并清理预览、更新视图及面板。
 void Canvas::finishEdit()
 {
     activate(Tool::Select);
@@ -52,12 +57,15 @@ void Canvas::finishEdit()
     refresh();
 }
 
+/// 用已积累的点提交多段线并结束当前绘制。
+/// @param closed 是否闭合首尾顶点。
 void Canvas::finishPolyline(bool closed)
 {
     session.apply({AddPolyline{Polyline{points_, closed}, session.layer()}});
     finishEdit();
 }
 
+/// 停止曲线预览计时，并清除已有的临时曲线结果。
 void Canvas::clearCurvePreview()
 {
     previewTimer_.stop();
@@ -65,6 +73,7 @@ void Canvas::clearCurvePreview()
     resultPreview_.clear();
 }
 
+/// 为偏移、修剪、延伸或圆角重新计算悬停预览。
 void Canvas::updateCurvePreview()
 {
     clearCurvePreview();
@@ -106,6 +115,8 @@ void Canvas::updateCurvePreview()
     update();
 }
 
+/// 根据当前工具与拾取点构造偏移或修剪编辑。
+/// @param point 表示一侧或待移除区段的模型坐标。
 Edit Canvas::curveAt(Point3d point)
 {
     const auto &boundaries = session.selection();
@@ -131,6 +142,9 @@ Edit Canvas::curveAt(Point3d point)
     return TrimEntity{*target, {boundaries.begin(), boundaries.end()}, point};
 }
 
+/// 拾取满足当前操作约束的二维直线。
+/// @param point 拾取位置的模型坐标。
+/// @param skipBoundaries 是否跳过已作为延伸边界的选中对象。
 Handle Canvas::pickLine(Point3d point, bool skipBoundaries)
 {
     const auto p = view.project(point);
@@ -150,6 +164,8 @@ Handle Canvas::pickLine(Point3d point, bool skipBoundaries)
     return *target;
 }
 
+/// 计算延伸或圆角需要提交的编辑批次。
+/// @param point 延伸端拾取位置或第二条直线保留侧上的点。
 std::vector<Edit> Canvas::lineEdits(Point3d point)
 {
     auto &ids = session.selection();
@@ -158,6 +174,8 @@ std::vector<Edit> Canvas::lineEdits(Point3d point)
     return drafting::fillet(session.model(), filletFirst_.value(), points_.at(0), pickLine(point, false), point, filletRadius_.value());
 }
 
+/// 按当前标注工具和已选几何构造尺寸数据。
+/// @param point 标注线或引线放置点。
 Dimension Canvas::dimensionAt(Point3d point) const
 {
     if (tool_ == Tool::DimRadius || tool_ == Tool::DimDiameter)
@@ -180,6 +198,9 @@ Dimension Canvas::dimensionAt(Point3d point) const
             tool_ == Tool::DimVertical ? pi / 2 : 0};
 }
 
+/// 接收交互绘制输入，按工具阶段继续收集参数或提交编辑。
+/// @param point 鼠标或命令行提供的模型坐标。
+/// @param value 可选的精确半径或角度。
 void Canvas::acceptPoint(Point3d point, std::optional<double> value)
 {
     const auto &ids = session.selection();
@@ -223,11 +244,13 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
     {
         clearCurvePreview();
         update();
+        // 点击时重新按当前位置求操作，悬停预览只供显示。
         session.apply({curveAt(point)});
     }
     else if (points_.empty() || tool_ == Tool::Polyline ||
              ((tool_ == Tool::Arc || tool_ == Tool::DimHorizontal || tool_ == Tool::DimVertical || tool_ == Tool::DimAligned) && points_.size() == 1))
     {
+        // 支持分步拾取的工具在参数齐备前只积累点列，留给提示和预览使用。
         if (!points_.empty())
             validatePlanar(Line{points_.back(), point});
         points_.push_back(point);

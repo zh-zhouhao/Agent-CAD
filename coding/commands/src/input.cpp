@@ -4,6 +4,8 @@
 
 namespace agentcad::input
 {
+/// 将文本解析成有限实数，格式错误时抛出异常。
+/// @param text 数字文本。
 double number(const QString &text)
 {
     bool ok = false;
@@ -13,6 +15,8 @@ double number(const QString &text)
     return value;
 }
 
+/// 解析逗号分隔的二维坐标。
+/// @param text x,y 格式的文本。
 Point3d point(const QString &text)
 {
     const auto values = text.split(',');
@@ -21,6 +25,8 @@ Point3d point(const QString &text)
     return {number(values[0]), number(values[1])};
 }
 
+/// 解析空间坐标，并允许省略为零的 Z 分量。
+/// @param text x,y 或 x,y,z 格式的文本。
 Point3d spatialPoint(const QString &text)
 {
     const auto values = text.split(',');
@@ -31,6 +37,8 @@ Point3d spatialPoint(const QString &text)
     return {number(values[0]), number(values[1]), number(values[2])};
 }
 
+/// 将标准视图命令转换为相机角度。
+/// @param name 视图命令名。
 std::optional<ViewAngles> viewPreset(const QString &name)
 {
     if (name == "VTOP")
@@ -50,9 +58,15 @@ std::optional<ViewAngles> viewPreset(const QString &name)
     return {};
 }
 
+/// 把三维建模命令转换为编辑请求，未匹配时返回空值。
+/// @param parts 已拆分的命令词和参数。
+/// @param selection 供选集型命令使用的当前选集。
+/// @param layer 新建对象的目标图层。
 std::optional<Edit> modeling(const QStringList &parts, const std::set<Handle> &selection, const std::wstring &layer)
 {
     const auto op = parts.value(0).toUpper();
+    // 通过包围盒计算校验实体参数，再构造当前图层上的添加操作。
+    // 参数 shape 为待创建的三维几何类型及尺寸。
     auto create = [&](Primitive shape)
     {
         bounds(shape);
@@ -102,6 +116,8 @@ std::optional<Edit> modeling(const QStringList &parts, const std::set<Handle> &s
     if (op == "UNION" || op == "SUBTRACT" || op == "INTERSECT")
     {
         // 选集按句柄排序，不含拾取顺序。差集必须由调用者明确指定主体。
+        // 从命令参数中读取非零十六进制实体句柄。
+        // 参数 index 为句柄在命令分词结果中的索引。
         auto handle = [&](int index)
         {
             bool ok = false;

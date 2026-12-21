@@ -10,8 +10,16 @@ namespace agentcad::occt
 class SurfaceRenderer
 {
 public:
+    /// 将三角网格按当前相机光栅化，并生成深度和拾取信息。
+    /// @param image 承接着色结果的图像。
+    /// @param model 待渲染模型版本。
+    /// @param angles 相机朝向。
+    /// @param screen 从相机平面到屏幕的变换。
     void draw(QImage &image, const std::shared_ptr<const Model> &model, ViewAngles angles, const QTransform &screen);
+    /// 丢弃当前着色帧的像素拾取数据。
     void invalidate();
+    /// 汇总屏幕矩形内最前层表面对应的实体句柄。
+    /// @param pixels 设备像素坐标下的矩形。
     std::set<Handle> hits(QRect pixels) const;
 
 private:
@@ -31,6 +39,8 @@ private:
     std::weak_ptr<const Model> cached_;
     QSize size_;
     std::vector<Handle> owners_;
+    /// 在模型版本变化时重新生成实体三角网格缓存。
+    /// @param model 需着色的不可变模型版本。
     void updateMesh(const std::shared_ptr<const Model> &model);
 };
 } // namespace agentcad::occt

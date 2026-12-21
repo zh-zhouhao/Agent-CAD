@@ -29,6 +29,9 @@ class DesktopDocks final : public ads::CDockManager
 public:
     using CDockManager::CDockManager;
 
+    /// 根据窗口尺寸为默认停靠分栏分配空间。
+    /// @param layers 提供右侧图层区域的停靠面板。
+    /// @param console 提供底部命令行区域的停靠面板。
     void sizeDefaultAreas(ads::CDockWidget *layers, ads::CDockWidget *console)
     {
         const int side = qBound(252, width() / 4, 316);
@@ -39,8 +42,10 @@ public:
     }
 };
 
+/// 创建图纸、图层、属性和命令面板，并建立默认停靠布局。
 void Workspace::buildPanels()
 {
+    // ADS 的全局配置在创建管理器前设置。布局恢复需要读取未压缩的 XML。
     using Manager = ads::CDockManager;
     Manager::setConfigFlag(Manager::ActiveTabHasCloseButton, false);
     Manager::setConfigFlag(Manager::DockAreaCloseButtonClosesTab);
@@ -52,6 +57,8 @@ void Workspace::buildPanels()
     docks_->setObjectName("desktopDocks");
     docks_->setStyleSheet({});
     docks_->resize(width(), height() - 130);
+    // 创建可停靠面板，设置用于恢复布局的稳定标识。
+    // 参数 id 为面板持久化标识，title 为面板标题，content 为面板内容控件。
     auto dock = [&](const QString &id, const QString &title, QWidget *content)
     {
         auto *panel = new ads::CDockWidget(docks_, title);
@@ -81,10 +88,12 @@ void Workspace::buildPanels()
     layersDock_->setIcon(ui::icon(ui::Glyph::Layers));
     propertiesDock_->setIcon(ui::icon(ui::Glyph::Properties));
     consoleDock_->setIcon(ui::icon(ui::Glyph::Console));
+    // 属性放在右侧图层下方，命令行放在中央图纸下方。
     auto *right = docks_->addDockWidget(ads::RightDockWidgetArea, layersDock_);
     docks_->addDockWidget(ads::BottomDockWidgetArea, propertiesDock_, right);
     docks_->addDockWidget(ads::BottomDockWidgetArea, consoleDock_, center);
     docks_->sizeDefaultAreas(layersDock_, consoleDock_);
+    // 保存初始布局，供“重置工作区布局”恢复。
     defaultLayout_ = saveDockLayout();
 
     coords_ = new QLabel("X  —     Y  —");
@@ -95,6 +104,7 @@ void Workspace::buildPanels()
     statusBar()->addWidget(coords_, 1);
     statusBar()->addPermanentWidget(summary_);
     connect(tabs_, &QTabWidget::currentChanged, this,
+            // 切换图纸时清除上一页的命令和图层筛选输入，再同步新页界面。
             [this]
             {
                 // 不能把上一张图尚未确认的属性修改提交给下一张图的选集。
@@ -107,6 +117,8 @@ void Workspace::buildPanels()
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &Workspace::closeTab);
 }
 
+/// 窗口首次显示时，按最终尺寸调整默认分栏。
+/// @param event Qt 窗口显示事件。
 void Workspace::showEvent(QShowEvent *event)
 {
     QMainWindow::showEvent(event);
@@ -117,6 +129,7 @@ void Workspace::showEvent(QShowEvent *event)
     }
 }
 
+/// 显示并激活命令面板，然后聚焦命令输入框。
 void Workspace::focusCommand()
 {
     // 键盘输入、属性双击和 MOVE 共用入口。命令面板关闭、浮动或位于其他标签后面时也能输入。
@@ -126,6 +139,7 @@ void Workspace::focusCommand()
     input_->setFocus(Qt::ShortcutFocusReason);
 }
 
+/// 首次需要时创建 AI 助手浮动面板。
 void Workspace::createAssistantDock()
 {
     if (assistantDock_)
@@ -142,6 +156,8 @@ void Workspace::createAssistantDock()
     floating->resize(size);
     floating->move(area.right() - size.width(), area.center().y() - size.height() / 2);
     connect(assistantDock_, &ads::CDockWidget::viewToggled, this,
+            // 助手面板隐藏时取消当前任务，避免留下不可见的确认状态。
+            // 参数 visible 为停靠面板是否可见。
             [this](bool visible)
             {
                 if (!visible)
@@ -149,6 +165,7 @@ void Workspace::createAssistantDock()
             });
 }
 
+/// 显示并激活助手面板，焦点移到任务输入。
 void Workspace::focusAssistant()
 {
     createAssistantDock();
@@ -165,6 +182,7 @@ void Workspace::focusAssistant()
     assistantPanel_->focusTask();
 }
 
+/// 首次需要时创建独立的 Python 控制台停靠面板。
 void Workspace::createPythonDock()
 {
     if (pythonDock_)
@@ -186,6 +204,7 @@ void Workspace::createPythonDock()
                    qBound(area.top(), origin.y(), area.bottom() + 1 - size.height()));
 }
 
+/// 显示并激活 Python 控制台，焦点移到其输入区域。
 void Workspace::focusPythonConsole()
 {
     createPythonDock();
@@ -202,6 +221,8 @@ void Workspace::focusPythonConsole()
     pythonConsole_->focusInput();
 }
 
+/// 在视图菜单加入停靠面板开关、聚焦命令及重置布局。
+/// @param view 承载这些动作的视图菜单。
 void Workspace::addPanelMenu(QMenu *view)
 {
     view->addSeparator();
@@ -217,11 +238,14 @@ void Workspace::addPanelMenu(QMenu *view)
     connect(reset, &QAction::triggered, this, &Workspace::resetDockLayout);
 }
 
+/// 按当前布局版本序列化停靠管理器的状态。
 QByteArray Workspace::saveDockLayout() const
 {
     return docks_->saveState(layoutVersion);
 }
 
+/// 恢复有效的停靠布局，必要时先注册惰性面板。
+/// @param state 持久化的布局字节。
 bool Workspace::restoreDockLayout(const QByteArray &state)
 {
     // 损坏或不兼容的布局不应影响工程文件、最近文件和捕捉偏好。
@@ -241,6 +265,7 @@ bool Workspace::restoreDockLayout(const QByteArray &state)
     return false;
 }
 
+/// 恢复预存的默认布局并重新分配分栏尺寸。
 void Workspace::resetDockLayout()
 {
     if (docks_->restoreState(defaultLayout_, layoutVersion))

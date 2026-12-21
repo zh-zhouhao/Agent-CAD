@@ -15,11 +15,14 @@ protected:
     QTemporaryDir directory;
     const QString path = directory.filePath(QStringLiteral("样图 A.agcad"));
 
+    /// 为每个文件来源用例准备独立的临时图纸路径。
     void SetUp() override
     {
         ASSERT_TRUE(directory.isValid());
     }
 
+    /// 向用例的图纸路径写入指定的测试字节。
+    /// @param bytes 要写入的测试文件内容。
     void writeBytes(const QByteArray &bytes)
     {
         QFile file(path);
@@ -29,6 +32,7 @@ protected:
 };
 
 // 测试数据只覆盖文件层。无效的模型内容绝不能充当 工程读写通过的证据。
+/// 验证大文件以 Unicode 路径打开时会读取末尾字节。
 TEST_F(DrawingSourceTest, StreamsLargeUnicodePathWithoutLosingTheTail)
 {
     QByteArray data("AGCAD1");
@@ -42,6 +46,7 @@ TEST_F(DrawingSourceTest, StreamsLargeUnicodePathWithoutLosingTheTail)
     EXPECT_EQ(info.sha256, QCryptographicHash::hash(data, QCryptographicHash::Sha256));
 }
 
+/// 验证缺失和空路径在打开时被拒绝，且不会创建文件。
 TEST_F(DrawingSourceTest, RejectsMissingAndEmptyPathsWithoutCreatingFiles)
 {
     EXPECT_EQ(std::get<SourceFailure>(DrawingSource::open(path)).code, SourceError::NotFound);
@@ -49,6 +54,7 @@ TEST_F(DrawingSourceTest, RejectsMissingAndEmptyPathsWithoutCreatingFiles)
     EXPECT_EQ(std::get<SourceFailure>(DrawingSource::open(QString())).code, SourceError::InvalidPath);
 }
 
+/// 验证截断与无关内容被拒绝，失败后释放句柄。
 TEST_F(DrawingSourceTest, RejectsTruncatedOrUnrelatedContentAndReleasesHandle)
 {
     writeBytes("AGCAD1");
@@ -58,6 +64,7 @@ TEST_F(DrawingSourceTest, RejectsTruncatedOrUnrelatedContentAndReleasesHandle)
     EXPECT_TRUE(QFile::remove(path));
 }
 
+/// 验证文件可供其他读者共享，写入保护持续到最后一个读者离开。
 TEST_F(DrawingSourceTest, AllowsReadersAndBlocksWritesUntilTheLastReaderLeaves)
 {
     writeBytes("AGCAD1input");
@@ -74,6 +81,7 @@ TEST_F(DrawingSourceTest, AllowsReadersAndBlocksWritesUntilTheLastReaderLeaves)
     EXPECT_TRUE(writer.open(QIODevice::ReadWrite));
 }
 
+/// 验证已有写入者时返回文件共享冲突。
 TEST_F(DrawingSourceTest, ReportsSharingViolationWhenAnotherWriterIsActive)
 {
     writeBytes("AGCAD1input");

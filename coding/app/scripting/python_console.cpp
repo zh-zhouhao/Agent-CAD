@@ -19,6 +19,9 @@ using ui::configureCode;
 class ConsolePage final : public QWidget
 {
 public:
+    /// 创建与一张图纸绑定的 Python 控制台页面。
+    /// @param canvas 页面对应的画布。
+    /// @param scripts 执行脚本和命令的控制器。
     ConsolePage(Canvas &canvas, ScriptController &scripts) : canvas_(canvas), scripts_(scripts)
     {
         auto *layout = new QVBoxLayout(this);
@@ -117,14 +120,23 @@ QPlainTextEdit#pythonPrompt, QPlainTextEdit#pythonEditor { background:#151e29; c
 QPlainTextEdit#pythonPrompt:focus, QPlainTextEdit#pythonEditor:focus { border-color:#61bdf5; }
 QPlainTextEdit#pythonOutput { background:#192431; padding:3px 8px; }
 )qss");
+        // 把命令输入框的提交事件接到控制台单行执行入口。
         input_->submit = [this] { submitLine(); };
+        // 按方向切换控制台输入历史。
+        // 参数 delta 为在历史中的移动方向。
         input_->recall = [this](int delta) { recall(delta); };
+        // 把输入框内容送到多行编辑器。
+        // 参数 source 为要移动的源码文字。
         input_->transfer = [this](const QString &source) { transfer(source); };
+        // 把编辑器的提交事件接到多行执行入口。
         editor_->submit = [this] { submitBlock(); };
+        // 点击提交按钮时执行控制台单行输入。
         connect(send, &QPushButton::clicked, this, [this] { submitLine(); });
+        // 点击运行按钮时执行编辑器代码。
         connect(run_, &QPushButton::clicked, this, [this] { submitBlock(); });
         connect(clear, &QPushButton::clicked, output_, &QPlainTextEdit::clear);
         connect(reset, &QPushButton::clicked, this,
+                // 清除当前图纸的 Python 控制台会话变量，并显示执行结果。
                 [this]
                 {
                     try
@@ -138,32 +150,40 @@ QPlainTextEdit#pythonOutput { background:#192431; padding:3px 8px; }
                         append(QString::fromUtf8(e.what()), "#ff998a");
                     }
                 });
+        // 光标移动时刷新控制台编辑器状态。
         connect(editor_, &QPlainTextEdit::cursorPositionChanged, this, [this] { syncEditor(); });
+        // 选区变化时刷新控制台编辑器状态。
         connect(editor_, &QPlainTextEdit::selectionChanged, this, [this] { syncEditor(); });
         syncEditor();
         append("已导入 cad    ·    单行和多行共用当前图纸的变量", "#9eb3c9");
         statusText("就绪");
     }
 
+    /// 用绑定图纸的最新标题更新控制台页。
     void syncTitle()
     {
         title_->setText("图纸   " + canvas_.title);
         title_->setToolTip(canvas_.path().isEmpty() ? canvas_.title : canvas_.path());
     }
 
+    /// 在本控制台对应的图纸上运行选定的 Python 文件。
+    /// @param path Python 文件路径。
     void runFile(const QString &path)
     {
         canvas_.cancelPreview();
         append("运行脚本   " + path, "#80ccff");
+        // 把脚本文件路径交给控制器运行，由外层统一显示输出和错误。
         report([&] { return scripts_.execute(canvas_, "script", path); });
     }
 
+    /// 将焦点移到控制台单行提示区。
     void focusInput()
     {
         input_->setFocus(Qt::ShortcutFocusReason);
     }
 
 private:
+    /// 更新多行编辑器的光标位置和选区运行提示。
     void syncEditor()
     {
         auto cursor = editor_->textCursor();
@@ -171,12 +191,18 @@ private:
         run_->setText(cursor.hasSelection() ? "运行选区" : "运行全部");
     }
 
+    /// 刷新控制台的执行状态标签。
+    /// @param text 状态文字。
+    /// @param error 是否用错误颜色显示。
     void statusText(const QString &text, bool error = false)
     {
         result_->setText(text);
         result_->setStyleSheet(error ? "color:#ff998a;" : "color:#82dabd;");
     }
 
+    /// 将一段纯文本追加到控制台输出并滚动到底部。
+    /// @param text 待追加文字。
+    /// @param color 输出颜色。
     void append(QString text, const QColor &color)
     {
         if (text.endsWith('\n'))
@@ -192,6 +218,8 @@ private:
         bar->setValue(bar->maximum());
     }
 
+    /// 前后浏览命令历史，回到末尾时恢复未发送草稿。
+    /// @param delta 历史索引的相对步数。
     void recall(int delta)
     {
         if (history_.isEmpty())
@@ -203,6 +231,8 @@ private:
         input_->moveCursor(QTextCursor::End);
     }
 
+    /// 把多行内容追加到编辑器，并选中新粘贴的部分。
+    /// @param source 待转移的源文本。
     void transfer(QString source)
     {
         // 不覆盖现有的多行草稿。追加时选中新内容，Ctrl+Enter 只运行新粘贴的部分。
@@ -223,6 +253,7 @@ private:
         editor_->setFocus();
     }
 
+    /// 处理单行输入，记录历史并提交，遇到多行内容则转入编辑器。
     void submitLine()
     {
         auto source = input_->toPlainText().trimmed();
@@ -245,6 +276,7 @@ private:
         focusInput();
     }
 
+    /// 提交多行编辑器的选区或全部内容执行。
     void submitBlock()
     {
         const auto cursor = editor_->textCursor();
@@ -257,6 +289,10 @@ private:
         editor_->setFocus();
     }
 
+    /// 回显本次输入，并通过控制器执行单行或多行 Python。
+    /// @param source 待运行的源码。
+    /// @param block 是否使用多行执行模式。
+    /// @param skipped 选区前补齐的行数。
     void execute(const QString &source, bool block, int skipped = 0)
     {
         QString command = source.left(4096);
@@ -264,9 +300,12 @@ private:
             command += "\n…";
         append(">>> " + command.replace("\n", "\n... "), "#80ccff");
         // 只补齐选区前的换行，错误回溯和函数定义保留编辑器的行号，不执行未选中的内容。
+        // 用前导换行保留源码的原始行号，再按当前模式执行。
         report([&] { return scripts_.console(canvas_, QString(skipped, '\n') + source, block); });
     }
 
+    /// 执行操作并显示输出、图纸变更状态或异常。
+    /// @param operation 返回本次输出的操作回调。
     void report(const std::function<QString()> &operation)
     {
         try
@@ -296,6 +335,8 @@ private:
     QString draft_;
 };
 
+/// 创建 Python 控制台页面容器及空图纸提示。
+/// @param scripts 用于执行脚本的控制器。
 PythonConsole::PythonConsole(ScriptController &scripts) : scripts_(scripts)
 {
     setObjectName("pythonConsole");
@@ -306,6 +347,8 @@ PythonConsole::PythonConsole(ScriptController &scripts) : scripts_(scripts)
     addWidget(hint);
 }
 
+/// 切换到指定图纸的控制台页，首次访问时创建该页。
+/// @param canvas 当前画布，为空时显示提示。
 void PythonConsole::bind(Canvas *canvas)
 {
     if (!canvas)
@@ -313,6 +356,7 @@ void PythonConsole::bind(Canvas *canvas)
         setCurrentWidget(empty_);
         return;
     }
+    // 每个画布有独立的控制台页面，切换标签后可恢复该图的输入草稿和输出历史。
     auto &page = pages_[canvas];
     if (!page)
     {
@@ -323,6 +367,8 @@ void PythonConsole::bind(Canvas *canvas)
     setCurrentWidget(page);
 }
 
+/// 删除指定画布拥有的控制台页面。
+/// @param canvas 将关闭的画布。
 void PythonConsole::forget(Canvas *canvas)
 {
     auto it = pages_.find(canvas);
@@ -333,12 +379,15 @@ void PythonConsole::forget(Canvas *canvas)
     pages_.erase(it);
 }
 
+/// 让当前控制台页面执行选定的 Python 文件。
+/// @param file Python 文件路径。
 void PythonConsole::runFile(const QString &file)
 {
     if (currentWidget() != empty_)
         static_cast<ConsolePage *>(currentWidget())->runFile(file);
 }
 
+/// 将当前控制台页面的命令输入框置于焦点。
 void PythonConsole::focusInput()
 {
     if (currentWidget() != empty_)
