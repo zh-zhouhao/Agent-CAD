@@ -110,6 +110,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 
 | 场景 | 脚本或清单 | 值得看的接口 |
 | --- | --- | --- |
+| 三维实体检查 | [inspect_solids_3d.py](../python/examples/inspect_solids_3d.py) | 选一个或两个三维实体，核对拓扑、表面积、体积和质心。选两个时另输出间距 |
 | 三维四孔板 | [mounting_plate_3d.py](../python/examples/mounting_plate_3d.py) | `cad.draw.extrude`、`cad.draw.cylinder`、`SUBTRACT` 和 `VISO`，见[建模与验收](10_三维实体建模与Python接口.md) |
 | 孔位检查与修正 | [assistant_holes.py](../python/examples/assistant_holes.py) | 空白图运行，按 Ctrl+Shift+I 打开[助手](../docs/09_CAD内置AI助手与知识库.md)，选择 EX-FLANGE-08，预览或确认修正两孔并更新旧表 |
 | 打印图纸信息 | [inspect_current.py](../python/examples/inspect_current.py) | `doc.layers`、`doc.model_space`、`cad.context.selection` |

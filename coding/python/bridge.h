@@ -22,6 +22,8 @@ struct Context
     std::function<void(const std::string &)> view;
     std::function<std::optional<SnapHit>(Point3d, double, std::optional<Point3d>)> nearest;
     std::function<bool(Handle, Handle)> interferes;
+    std::function<SolidInspection(Handle)> inspectSolid;
+    std::function<Clearance(Handle, Handle)> clearance;
 };
 
 struct Plugin
@@ -53,6 +55,6 @@ protected:
     ~Engine() = default;
 };
 
-// V9 的 Edit 变体包含三维缩放操作。跨 DLL 的数据布局变动必须同步更新工厂符号。
+// V10 增加实体检查与间距回调。跨 DLL 的数据布局变动必须同步更新工厂符号。
 using CreateEngine = Engine *(*)(const std::wstring &packageRoot);
 } // namespace agentcad::scripts

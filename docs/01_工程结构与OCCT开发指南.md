@@ -65,7 +65,7 @@ flowchart LR
 1. 用户运行脚本或粘贴多行代码。[ScriptController](../coding/app/scripting/script_controller.cpp) 绑定当前画布，把一次执行交给 `Session::runCommand`。模型写入在文档所属线程完成。
 2. `cad` 调用宿主提供的编辑回调。提交后录制器保留语义操作，[模板生成器](../python/cad/_recording.py)用局部变量替换本图句柄。失败时清理待录制操作，恢复选集与当前层。
 3. 助手读取图纸并提出方案，待确认期间不占用文档事务。确认后由[工作流](../coding/app/assistant/workflow.cpp)复核目标并调用[受支持的 Python 工具](../python/cad/_assistant.py)。见[助手使用指南](09_CAD内置AI助手与知识库.md)。
-4. 更新原生模块时同步构建 `Agent-CAD.exe`、`cad_python.dll` 和 `python/cad`。当前工厂符号为 `createCadPythonV9`，插件清单仍用 `api_version = 1`。
+4. 更新原生模块时同步构建 `Agent-CAD.exe`、`cad_python.dll` 和 `python/cad`。当前工厂符号为 `createCadPythonV10`，插件清单仍用 `api_version = 1`。
 
 ### 3.4　工程保存、备份与实体交换
 

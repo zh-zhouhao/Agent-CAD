@@ -42,6 +42,12 @@ void Canvas::switchMode(bool spatial, bool fit, std::optional<ViewAngles> preset
     auto &current = spatial_ ? spaceCamera_ : planCamera_;
     current = Camera{view.framing(), angles_, hidden_, shaded_};
     spatial_ = spatial;
+    if (measurement_)
+    {
+        measurement_.reset();
+        if (changed)
+            changed();
+    }
     // 切回二维时同步恢复屏幕可见性，确保绘图捕捉和实体显示一致。
     if (!spatial_)
         view.setHiddenObjects({});

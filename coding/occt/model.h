@@ -47,6 +47,10 @@ void checkPoint(Point3d p);
 /// 测量原生形体的三维范围和体积，生成快照数据。
 /// @param shape 待测 OCCT 形体。
 SolidInfo measure(const TopoDS_Shape &shape);
+/// 按原生拓扑积分并统计子形状，不使用显示网格或包围盒估计。
+SolidInspection inspect(const TopoDS_Shape &shape);
+/// 分别计算各封闭体之间的最小距离，包括布尔运算返回的复合形体。
+Clearance minimumClearance(const TopoDS_Shape &a, const TopoDS_Shape &b);
 /// 从基本实体描述创建原生 B-Rep。
 /// @param shape 长方体、圆柱体或球体的参数。
 TopoDS_Shape primitive(const Primitive &shape);

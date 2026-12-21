@@ -8,6 +8,7 @@ add_library(cad_occt STATIC
     model.h
     document.cpp
     editing.cpp
+    inspection.cpp
     solids.cpp
     curves.cpp
 

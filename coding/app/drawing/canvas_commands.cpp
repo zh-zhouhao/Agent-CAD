@@ -113,6 +113,11 @@ void Canvas::execute(const QString &command)
     // 优先处理相机和交互命令。带完整参数的绘图命令在末尾交给 Session。
     if (viewCommand(token))
         return;
+    if (token == "CHECK3D" || token == "DIST3D")
+    {
+        measureSelection(token == "DIST3D");
+        return;
+    }
     if (token == "INTERFERE")
     {
         cancelPreview();
@@ -230,7 +235,11 @@ void Canvas::keyPressEvent(QKeyEvent *e)
     if (e->key() == Qt::Key_Escape)
     {
         if (tool_ == Tool::Select && !box_ && !orbit_ && !pan_ && !move_)
-            session.select({}, false, false);
+        {
+            if (!measurement())
+                session.select({}, false, false);
+            measurement_.reset();
+        }
         activate(Tool::Select);
         if (changed)
             changed();

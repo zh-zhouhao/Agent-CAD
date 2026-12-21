@@ -86,6 +86,18 @@ class Entity(_Reference):
             raise ValueError("干涉检查需要两个不同的实体")
         return _native.interferes(self.id, other.id)
 
+    def inspect_solid(self):
+        """读取实体有效性、去重拓扑计数、表面积、体积和均质体质心。"""
+        if self.type != "3DSOLID":
+            raise ValueError("请选择一个三维实体")
+        return _native.inspect_solid(self.id)
+
+    def clearance_to(self, other):
+        """返回间距 distance 和一对最近点 first、second。相切和干涉都可能为零。"""
+        if not isinstance(other, Entity) or self.type != "3DSOLID" or other.type != "3DSOLID" or self.id == other.id:
+            raise ValueError("间距测量需要两个不同的三维实体")
+        return _native.clearance(self.id, other.id)
+
     def _field(self, name):
         info = self._data()
         if name not in info:

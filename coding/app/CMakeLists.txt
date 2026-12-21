@@ -36,6 +36,7 @@ add_library(cad_workspace STATIC
     drawing/canvas.h
     drawing/canvas_commands.cpp
     drawing/canvas_drafting.cpp
+    drawing/canvas_measurement.cpp
     drawing/canvas_navigation.cpp
     drawing/canvas_paint.cpp
     drawing/canvas_pointer.cpp

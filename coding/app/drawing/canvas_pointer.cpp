@@ -78,8 +78,10 @@ void Canvas::mousePressEvent(QMouseEvent *e)
         // 先尝试开启移动手势。没有可拖动目标，或按住修饰键时，进入选择手势。
         try
         {
-            if (!e->modifiers())
+            // 测量时收起移动轴柄。下一次普通左键选择退出测量，避免读数时误拖零件。
+            if (!e->modifiers() && !measurement())
                 move_ = MoveGesture::begin(session, view, spatial_, cursor_, devicePixelRatioF());
+            measurement_.reset();
             if (!move_)
                 box_ = cursor_;
         }

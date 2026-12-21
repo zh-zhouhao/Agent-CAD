@@ -222,6 +222,8 @@ void Workspace::buildActions()
     dialogAction(spatial, "edit3d", Glyph::Edit, "编辑位置与尺寸…", "EDIT3D");
     dialogAction(spatial, "rotate3d", Glyph::Rotate, "绕空间轴旋转…", "ROTATE3D");
     spatial->addSeparator();
+    dialogAction(spatial, "check3d", Glyph::Properties, "实体检查与物性", "CHECK3D");
+    dialogAction(spatial, "dist3d", Glyph::Dimension, "最小间距", "DIST3D");
     dialogAction(spatial, "interfere", Glyph::Hidden, "干涉检查", "INTERFERE");
     dialogAction(spatial, "unite", Glyph::Add, "并集…", "UNION");
     dialogAction(spatial, "subtract", Glyph::Trim, "差集 / 切孔…", "SUBTRACT");
@@ -349,7 +351,7 @@ void Workspace::buildActions()
                    "EXTEND 先选边界再点直线端。FILLET 输入半径再点两条直线的保留侧。\n"
                    "三维    BOX 0,0,0 100 60 10    CYLINDER 10,10,-1 3 12    SPHERE 0,0,15 5\n"
                    "选轮廓后 EXTRUDE 10。双击实体编辑位置与尺寸，SCALE3D 2 或 ROTATE3D 0,0,0 1,0,0 90。\n"
-                   "选两个实体后 INTERFERE 检查干涉，三维菜单可执行并集、差集或交集。\n"
+                   "选一个实体后 CHECK3D 检查拓扑与物性。选两个实体后 DIST3D 测间距，INTERFERE 检查干涉。\n"
                    "VISO 等轴测，VTOP 俯视，VFRONT 正视，VRIGHT 右视。三维中右键拖动旋转，也可用 Alt + 左键或 Shift + 中键。\n"
                    "Shift+F3 聚焦选集。三维中 ISOLATEOBJECTS 隔离，HIDEOBJECTS 临时隐藏，SHOWALL 恢复显示。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
@@ -500,6 +502,7 @@ void Workspace::syncActions()
     for (auto id : {"box", "cylinder", "sphere", "iso", "top", "front", "right", "left", "back", "bottom", "wireframe", "hideLines"})
         actions_->get(id)->setEnabled(page != nullptr);
     const bool writableSolid = item && std::holds_alternative<SolidInfo>(item->geometry) && !page->session.model().layers.at(item->layer).locked;
+    actions_->get("check3d")->setEnabled(item && std::holds_alternative<SolidInfo>(item->geometry));
     for (auto id : {"edit3d", "rotate3d"})
         actions_->get(id)->setEnabled(writableSolid);
     const auto *profile = item ? std::get_if<Polyline>(&item->geometry) : nullptr;
@@ -509,7 +512,7 @@ void Workspace::syncActions()
                                   // 检查选中的对象是否为三维实体。
                                   // 参数 id 为选集中的实体句柄。
                                   [&](Handle id) { return std::holds_alternative<SolidInfo>(page->session.model().entities.at(id).geometry); });
-    for (auto id : {"unite", "subtract", "intersect", "interfere"})
+    for (auto id : {"unite", "subtract", "intersect", "interfere", "dist3d"})
         actions_->get(id)->setEnabled(pair);
     actions_->get("offset")->setEnabled(selected && page->session.selection().size() == 1);
     actions_->get("erase")->setEnabled(selected);

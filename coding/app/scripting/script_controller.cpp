@@ -11,7 +11,7 @@ ScriptController::ScriptController() : library_(QCoreApplication::applicationDir
 {
     // 只从应用目录加载配套引擎和 SDK。启动自检与正常开图必须经过同一初始化过程。
     library_.setLoadHints(QLibrary::PreventUnloadHint);
-    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV9"));
+    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV10"));
     if (!create)
         throw std::runtime_error(("无法加载 cad_python.dll，请检查宿主版本及 CPython 3.13 运行库。\n" + library_.errorString()).toStdString());
 
@@ -166,7 +166,9 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                              },
                              // 经文档服务查询两个三维实体是否干涉。
                              // 参数 first 为第一个实体句柄，second 为第二个实体句柄。
-                             [&](Handle first, Handle second) { return session.document().interferes(first, second); }};
+                             [&](Handle first, Handle second) { return session.document().interferes(first, second); },
+                             [&](Handle id) { return session.document().inspectSolid(id); },
+                             [&](Handle first, Handle second) { return session.document().clearance(first, second); }};
     QString output;
     try
     {

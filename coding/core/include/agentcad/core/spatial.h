@@ -25,6 +25,22 @@ struct Sphere
 
 using Primitive = std::variant<Box, Cylinder, Sphere>;
 
+// 只读检查按需计算，不随每一帧复制模型快照。计数按拓扑对象去重。
+struct SolidInspection
+{
+    bool valid;
+    int solids, faces, edges, vertices;
+    double area, volume;
+    Point3d centroid;
+};
+
+// 一对最近点对应传入的两个零件。零间距包括相切、相交和包含。
+struct Clearance
+{
+    double distance;
+    Point3d first, second;
+};
+
 struct Bounds3d
 {
     Point3d minimum, maximum;

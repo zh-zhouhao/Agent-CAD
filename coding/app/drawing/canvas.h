@@ -140,6 +140,10 @@ public:
     /// 在图纸提交成功后应用临时显示变化，更新拾取、选集和菜单。
     void applyObjectView(ObjectView plan);
 
+    using Measurement = std::variant<SolidInspection, Clearance>;
+    /// 返回与当前选集和模型版本一致的只读测量结果。
+    const Measurement *measurement();
+
     /// 返回画布当前采用二维还是三维工作模式。
     bool spatialMode() const
     {
@@ -204,6 +208,15 @@ protected:
     void keyPressEvent(QKeyEvent *) override;
 
 private:
+    struct MeasurementRecord
+    {
+        std::size_t revision;
+        std::set<Handle> selection;
+        Measurement result;
+    };
+    std::optional<MeasurementRecord> measurement_;
+    /// 执行一次实体检查或两实体间距测量，并通知属性面板与画布。
+    void measureSelection(bool distance);
     /// 弹出实体编辑表单，并在确认后一次提交尺寸和位置修改。
     void editSolidDialog();
     /// 处理需要表单输入的制图命令，必要时进入后续点选阶段。

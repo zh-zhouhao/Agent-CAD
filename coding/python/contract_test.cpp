@@ -11,7 +11,7 @@ TEST(PythonContract, SpatialScriptAndConsole)
 {
     QLibrary library(CAD_BINDING_PATH);
     library.setLoadHints(QLibrary::PreventUnloadHint);
-    const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV9"));
+    const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV10"));
     ASSERT_TRUE(create) << library.errorString().toStdString();
     // 通过引擎接口释放测试创建的 Python 引擎。
     // 参数 engine 为待释放的脚本引擎。

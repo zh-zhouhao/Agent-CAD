@@ -156,10 +156,29 @@ void Canvas::paintEvent(QPaintEvent *)
         };
         p.setPen(QPen(QColor("#48d8f2"), 2));
         drawSelection();
-        if (spatial_ && !drawingTool() && !orbit_ && !pan_ && !box_)
+        if (spatial_ && !drawingTool() && !orbit_ && !pan_ && !box_ && !measurement())
             MoveGesture::paintHandles(p, session, view, ratio, cursor_);
         if (move_)
             move_->paint(p, view, cursor_);
+        if (spatial_ && !move_)
+        {
+            if (const auto *gap = std::get_if<Clearance>(measurement()))
+            {
+                // 最近点保存在模型空间，环绕和缩放时只重新投影，不重复运行几何算法。
+                const auto a = project(gap->first), b = project(gap->second);
+                p.save();
+                p.setPen(QPen(QColor("#ffcf70"), 2));
+                p.drawLine(a, b);
+                p.drawEllipse(a, 4, 4);
+                p.drawEllipse(b, 4, 4);
+                const auto label = QString("%1 mm").arg(gap->distance, 0, 'g', 8);
+                auto box = p.fontMetrics().boundingRect(label).adjusted(-8, -4, 8, 4);
+                box.moveCenter(((a + b) / 2).toPoint() + QPoint(0, -20));
+                p.fillRect(box, QColor("#30281c"));
+                p.drawText(box, Qt::AlignCenter, label);
+                p.restore();
+            }
+        }
         if (filletFirst_ && session.model().visible(*filletFirst_))
             drawEntity(session.model().entities.at(*filletFirst_));
         if (preview_ && (tool_ == Tool::Text || tool_ == Tool::Insert || tool_ == Tool::Block || tool_ == Tool::Polar))

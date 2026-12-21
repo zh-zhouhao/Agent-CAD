@@ -137,6 +137,23 @@ void Workspace::sync()
             cell->setToolTip(value + "\n双击编辑，按 Esc 取消");
         }
     };
+    if (const auto *measurement = page->measurement())
+    {
+        if (const auto *gap = std::get_if<Clearance>(measurement))
+        {
+            entry("最小间距", QString::number(gap->distance, 'g', 12) + " mm");
+            entry("最近点 A", formatPoint(gap->first));
+            entry("最近点 B", formatPoint(gap->second));
+        }
+        else
+        {
+            const auto &info = std::get<SolidInspection>(*measurement);
+            entry("拓扑检查", info.valid ? "有效" : "异常");
+            entry("体 / 面 / 边 / 点", QString("%1 / %2 / %3 / %4").arg(info.solids).arg(info.faces).arg(info.edges).arg(info.vertices));
+            entry("表面积", QString::number(info.area, 'g', 12) + " mm²");
+            entry("均质体质心", formatPoint(info.centroid));
+        }
+    }
     if (session.selection().size() != 1)
     {
         entry("文档", page->title);
@@ -165,7 +182,7 @@ void Workspace::sync()
             entry("最大点 XYZ", formatPoint(high));
             entry("包围盒尺寸", formatPoint({high.x - low.x, high.y - low.y, high.z - low.z}), edit);
         }
-        entry("体积（单位³）", solid->volume ? QString::number(*solid->volume, 'g', 12) : QString("不可用"));
+        entry("体积（mm³）", solid->volume ? QString::number(*solid->volume, 'g', 12) : QString("不可用"));
     }
     if (const auto *t = std::get_if<TextLabel>(&item.geometry))
     {

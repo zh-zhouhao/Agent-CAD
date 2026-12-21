@@ -196,6 +196,64 @@ TEST(Workspace, DraftingSelectionViewsAreTemporaryAndTransactional)
     EXPECT_TRUE(s.stopRecording().empty());
 }
 
+/// 实体检查、尺寸报告和 Python 查询共用内核几何，不创建绘图操作。
+TEST(Workspace, DraftingMeasuresSolidsAndClearsStaleResults)
+{
+    Workspace window;
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1240, 820);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    auto *check = window.findChild<QAction *>("action.check3d");
+    auto *distance = window.findChild<QAction *>("action.dist3d");
+    ASSERT_TRUE(check && distance);
+    page->execute("BOX 0,0,0 20 10 5");
+    ASSERT_TRUE(check->isEnabled());
+    EXPECT_FALSE(distance->isEnabled());
+    check->trigger();
+    const auto *info = std::get_if<SolidInspection>(page->measurement());
+    ASSERT_TRUE(info && info->valid);
+    EXPECT_NEAR(info->area, 700, 1e-6);
+    const auto first = *s.selection().begin();
+    page->execute("BOX 25,0,0 10 10 5");
+    EXPECT_FALSE(page->measurement());
+    s.select({first}, true, false);
+    page->changed();
+    const auto revision = s.revision();
+    ASSERT_TRUE(distance->isEnabled());
+    s.startRecording();
+    distance->trigger();
+    const auto *gap = std::get_if<Clearance>(page->measurement());
+    ASSERT_TRUE(gap);
+    EXPECT_NEAR(gap->distance, 5, 1e-7);
+    drag(page, page->rect().center(), page->rect().center() + QPoint(40, 10), Qt::RightButton);
+    ASSERT_TRUE(page->measurement());
+    ASSERT_TRUE(page->grab().save("clearance.png"));
+    window.scripts.console(*page, R"PY(
+import cad
+a, b = cad.context.selection
+report = a.inspect_solid()
+assert report["valid"] and report["edges"] == 12
+assert abs(report["area"] - 700) < 1e-6
+assert abs(a.clearance_to(b)["distance"] - 5) < 1e-6
+)PY", true);
+    EXPECT_EQ(s.revision(), revision);
+    EXPECT_TRUE(s.stopRecording().empty());
+    QTest::keyClick(page, Qt::Key_Escape);
+    EXPECT_FALSE(page->measurement());
+    EXPECT_EQ(s.selection().size(), 2u);
+    page->execute("DIST3D");
+    page->execute("MODE2D");
+    EXPECT_FALSE(page->measurement());
+    page->execute("MODE3D");
+    page->execute("DIST3D");
+    page->execute("MOVE 10,0,0");
+    EXPECT_FALSE(page->measurement());
+}
+
 /// 验证实体拖动可预览、取消和一次提交。
 TEST(Workspace, DraftingSolidDragPreviewsCancelsAndCommitsOnce)
 {

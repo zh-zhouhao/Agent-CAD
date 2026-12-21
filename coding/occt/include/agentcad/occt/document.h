@@ -38,6 +38,10 @@ public:
     /// @param first 第一实体句柄。
     /// @param second 第二实体句柄。
     [[nodiscard]] bool interferes(Handle first, Handle second) const;
+    /// 按需检查拓扑并计算真实表面积、体积和均质体质心。允许查询锁定图层。
+    [[nodiscard]] SolidInspection inspectSolid(Handle id) const;
+    /// 返回两个不同三维实体之间的最小空间间距与一组最近点。
+    [[nodiscard]] Clearance clearance(Handle first, Handle second) const;
     // 每个批次最多形成一条撤销记录。任何一个操作失败都要回滚前面已完成的写入。
     /// 按顺序应用编辑批次，并返回内核给出的结果句柄。
     /// @param changes 待执行的编辑请求。

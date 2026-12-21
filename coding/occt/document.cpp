@@ -145,6 +145,20 @@ bool Document::interferes(Handle a, Handle b) const
     return invoke([&] { return overlap(model.solid(a, false), model.solid(b, false)); });
 }
 
+SolidInspection Document::inspectSolid(Handle id) const
+{
+    const auto &model = state_->current();
+    return invoke([&] { return inspect(model.solid(id, false)); });
+}
+
+Clearance Document::clearance(Handle first, Handle second) const
+{
+    const auto &model = state_->current();
+    if (first == second)
+        throw std::invalid_argument("测量间距需要两个不同的实体");
+    return invoke([&] { return minimumClearance(model.solid(first, false), model.solid(second, false)); });
+}
+
 /// 计算偏移或修剪的预览几何。
 /// @param change 待预览的曲线操作。
 std::vector<EntityInfo> Document::previewCurve(const Edit &change) const

@@ -108,6 +108,20 @@ protected:
     }
 };
 
+/// 使用交付的脚本查询真实宿主中的实体，运行前后选集与历史保持不变。
+TEST_F(PythonExamples, ChecksSelectedPartsWithoutEditing)
+{
+    page->execute("BOX 0,0,0 20 10 5");
+    page->execute("BOX 25,0,0 10 10 5");
+    selectAll();
+    const auto revision = page->session.revision();
+    const auto result = script("inspect_solids_3d");
+    EXPECT_TRUE(result.contains("最小间距 5 mm"));
+    EXPECT_TRUE(result.contains("表面积 700 mm²"));
+    EXPECT_EQ(page->session.revision(), revision);
+    EXPECT_EQ(page->session.selection().size(), 2u);
+}
+
 /// 验证三维安装板示例在一条命令中提交全部编辑。
 TEST_F(PythonExamples, SolidMountingPlateRunsAsOneCommand)
 {

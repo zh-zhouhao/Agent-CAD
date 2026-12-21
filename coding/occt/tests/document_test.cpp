@@ -11,6 +11,42 @@ namespace
 {
 const std::vector<Edit> drawingBatch{CreateLayer{L"轮廓"}, AddLine{{{0, 0}, {120, 0}}, L"轮廓"}, AddCircle{{{60, 30}, 12.5}, L"轮廓"}};
 
+/// 原生几何测量应区分实际间距、接触和包含，且不写入历史。
+TEST(OcctDocument, MeasuresSolidTopologyAndClearanceWithoutEdits)
+{
+    Document doc;
+    const auto ids = doc.apply({AddSolid{Box{{1, 2, 3}, 10, 20, 30}, L"0"},
+                                AddSolid{Sphere{{17, 12, 18}, 2}, L"0"},
+                                AddSolid{Sphere{{13, 12, 18}, 2}, L"0"},
+                                AddSolid{Sphere{{6, 12, 18}, 2}, L"0"},
+                                AddCircle{{{0, 0}, 2}, L"0"},
+                                SetLayerFlag{L"0", LayerFlag::Locked, true}});
+    const auto info = doc.inspectSolid(ids[0]);
+    EXPECT_TRUE(info.valid);
+    EXPECT_EQ(info.solids, 1);
+    EXPECT_EQ(info.faces, 6);
+    EXPECT_EQ(info.edges, 12);
+    EXPECT_EQ(info.vertices, 8);
+    EXPECT_NEAR(info.area, 2200, 1e-6);
+    EXPECT_NEAR(info.volume, 6000, 1e-6);
+    EXPECT_NEAR(info.centroid.x, 6, 1e-7);
+    EXPECT_NEAR(info.centroid.y, 12, 1e-7);
+    EXPECT_NEAR(info.centroid.z, 18, 1e-7);
+    const auto gap = doc.clearance(ids[0], ids[1]);
+    EXPECT_NEAR(gap.distance, 4, 1e-6);
+    EXPECT_NEAR(gap.first.x, 11, 1e-6);
+    EXPECT_NEAR(gap.second.x, 15, 1e-6);
+    EXPECT_NEAR(doc.clearance(ids[0], ids[2]).distance, 0, 1e-6);
+    EXPECT_FALSE(doc.interferes(ids[0], ids[2]));
+    EXPECT_NEAR(doc.clearance(ids[0], ids[3]).distance, 0, 1e-6);
+    EXPECT_TRUE(doc.interferes(ids[0], ids[3]));
+    EXPECT_THROW((void)doc.clearance(ids[0], ids[0]), std::invalid_argument);
+    EXPECT_THROW((void)doc.inspectSolid(ids[4]), std::invalid_argument);
+    EXPECT_THROW((void)doc.clearance(ids[4], ids[1]), std::invalid_argument);
+    ASSERT_TRUE(doc.undo());
+    EXPECT_TRUE(doc.snapshot().entities.empty());
+}
+
 /// 验证多种实体的接续建模、工程往返与失败回滚。
 TEST(OcctDocument, SolidModelingRoundtripAndRollback)
 {
@@ -36,6 +72,10 @@ TEST(OcctDocument, SolidModelingRoundtripAndRollback)
     EXPECT_THROW(doc->apply({CombineSolids{ids[1], ids[3], BooleanKind::Subtract}}), std::invalid_argument);
     EXPECT_TRUE(firstDifference(initial, doc->snapshot()).empty());
     EXPECT_EQ(doc->apply({CombineSolids{ids[1], ids[2], BooleanKind::Subtract}}).front(), ids[1]);
+    // 偏心通孔会改变质心，孔壁面积必须计入表面积。
+    const auto drilled = doc->inspectSolid(ids[1]);
+    EXPECT_NEAR(drilled.area, 3800 + 42 * pi, 1e-5);
+    EXPECT_GT(drilled.centroid.x, 21);
     EXPECT_EQ(doc->snapshot().entities.count(ids[2]), 0u);
     if (auto volume = solid(ids[1]).volume)
         EXPECT_NEAR(*volume, 12000 - 90 * pi, 1e-5);

@@ -224,6 +224,32 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
     // 检查两个三维实体是否干涉。
     // 参数 first 为第一个实体句柄，second 为第二个实体句柄。
     m.def("interferes", [](Handle first, Handle second) { return context().interferes(first, second); });
+    // 只把值快照交给脚本。脚本可以保留报告，不能跨命令持有内核拓扑。
+    m.def("inspect_solid",
+          [](Handle id)
+          {
+              const auto info = context().inspectSolid(id);
+              py::dict data;
+              data["valid"] = info.valid;
+              data["solids"] = info.solids;
+              data["faces"] = info.faces;
+              data["edges"] = info.edges;
+              data["vertices"] = info.vertices;
+              data["area"] = info.area;
+              data["volume"] = info.volume;
+              data["centroid"] = coordinates(info.centroid);
+              return data;
+          });
+    m.def("clearance",
+          [](Handle first, Handle second)
+          {
+              const auto result = context().clearance(first, second);
+              py::dict data;
+              data["distance"] = result.distance;
+              data["first"] = coordinates(result.first);
+              data["second"] = coordinates(result.second);
+              return data;
+          });
     m.def("combine",
           // 解析 Python 的布尔运算名，提交两个实体间的运算。
           // 参数 name 为布尔运算名称，target 为主体句柄，tool 为工具体句柄。
@@ -565,9 +591,9 @@ private:
 };
 } // namespace
 
-/// 创建与 V9 宿主接口匹配的 Python 引擎。
+/// 创建与 V10 宿主接口匹配的 Python 引擎。
 /// @param packageRoot SDK Python 包所在目录。
-extern "C" __declspec(dllexport) Engine *createCadPythonV9(const std::wstring &packageRoot)
+extern "C" __declspec(dllexport) Engine *createCadPythonV10(const std::wstring &packageRoot)
 {
     return new Interpreter(packageRoot);
 }
