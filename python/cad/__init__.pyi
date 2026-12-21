@@ -1,12 +1,29 @@
 """Agent-CAD 编辑器提示。实现只在宿主进程内可用。"""
 from contextlib import AbstractContextManager
-from typing import Callable, Iterator, Protocol, Sequence, NamedTuple, Iterable
+from typing import Callable, Iterator, Protocol, Sequence, NamedTuple, Iterable, TypedDict
 
 _Point = Sequence[float]
 _Command = Callable[[], None]
 
+class _SolidInspection(TypedDict):
+    valid: bool
+    solids: int
+    faces: int
+    edges: int
+    vertices: int
+    area: float
+    volume: float
+    centroid: tuple[float, float, float]
+
+class _Clearance(TypedDict):
+    distance: float
+    first: tuple[float, float, float]
+    second: tuple[float, float, float]
+
 class Entity:
     def interferes(self, other: Entity) -> bool: ...
+    def inspect_solid(self) -> _SolidInspection: ...
+    def clearance_to(self, other: Entity) -> _Clearance: ...
     @property
     def bounds3d(self) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None: ...
     @property
