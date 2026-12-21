@@ -239,7 +239,8 @@ report = a.inspect_solid()
 assert report["valid"] and report["edges"] == 12
 assert abs(report["area"] - 700) < 1e-6
 assert abs(a.clearance_to(b)["distance"] - 5) < 1e-6
-)PY", true);
+)PY",
+                           true);
     EXPECT_EQ(s.revision(), revision);
     EXPECT_TRUE(s.stopRecording().empty());
     QTest::keyClick(page, Qt::Key_Escape);
@@ -252,6 +253,67 @@ assert abs(a.clearance_to(b)["distance"] - 5) < 1e-6
     page->execute("DIST3D");
     page->execute("MOVE 10,0,0");
     EXPECT_FALSE(page->measurement());
+}
+
+/// 查询模式可连续读数。鼠标手势不应把查询误转成实体拖动或绘图录制步骤。
+TEST(Workspace, DraftingInspectsFacesEdgesAndVerticesInCanvas)
+{
+    Workspace window;
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1240, 820);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    auto *face = window.findChild<QAction *>("action.faceinfo");
+    ASSERT_TRUE(face);
+    EXPECT_FALSE(face->isEnabled());
+    page->execute("BOX 0,0,0 20 10 5");
+    page->execute("VTOP");
+    page->execute("WIREFRAME");
+    const auto revision = s.revision();
+    const auto original = s.selection();
+    s.startRecording();
+    auto pixel = [&](Point3d p) { return (page->view.project(p) / page->devicePixelRatioF()).toPoint(); };
+    auto hit = [&] { return std::get_if<occt::TopologyHit>(page->measurement()); };
+    ASSERT_TRUE(face->isEnabled());
+    face->trigger();
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, QPoint(7, 90));
+    EXPECT_FALSE(hit());
+    QTest::keyClick(page, Qt::Key_Escape);
+    EXPECT_EQ(s.selection(), original);
+    face->trigger();
+    drag(page, pixel({5, 5, 5}), pixel({8, 8, 5}));
+    ASSERT_TRUE(hit() && hit()->area && hit()->normal);
+    EXPECT_NEAR(*hit()->area, 200, 1e-7);
+    EXPECT_NEAR(hit()->normal->z, 1, 1e-7);
+    page->execute("EDGEINFO");
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, pixel({10, 0, 5}));
+    ASSERT_TRUE(hit() && hit()->length);
+    EXPECT_NEAR(*hit()->length, 20, 1e-7);
+    ASSERT_TRUE(page->grab().save("edge-query.png"));
+    QTest::keyClick(page, Qt::Key_Delete);
+    EXPECT_EQ(s.revision(), revision);
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, pixel({10, 5, 5}));
+    EXPECT_FALSE(hit());
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, pixel({20, 5, 5}));
+    ASSERT_TRUE(hit() && hit()->length);
+    EXPECT_NEAR(*hit()->length, 10, 1e-7);
+    page->execute("VERTEXINFO");
+    QTest::mouseClick(page, Qt::LeftButton, Qt::NoModifier, pixel({20, 10, 5}));
+    ASSERT_TRUE(hit());
+    EXPECT_EQ(hit()->kind, occt::PickKind::Vertex);
+    EXPECT_NEAR(hit()->point.z, 5, 1e-7);
+    const auto anchor = page->view.project(hit()->point);
+    drag(page, page->rect().center(), page->rect().center() + QPoint(50, 30), Qt::RightButton);
+    ASSERT_TRUE(hit());
+    EXPECT_LT(QLineF(anchor, page->view.project(hit()->point)).length(), 1e-6);
+    QTest::keyClick(page, Qt::Key_Escape);
+    EXPECT_FALSE(page->measurement());
+    EXPECT_EQ(s.selection(), original);
+    EXPECT_EQ(s.revision(), revision);
+    EXPECT_TRUE(s.stopRecording().empty());
 }
 
 /// 验证实体拖动可预览、取消和一次提交。

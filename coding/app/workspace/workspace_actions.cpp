@@ -225,6 +225,11 @@ void Workspace::buildActions()
     dialogAction(spatial, "check3d", Glyph::Properties, "实体检查与物性", "CHECK3D");
     dialogAction(spatial, "dist3d", Glyph::Dimension, "最小间距", "DIST3D");
     dialogAction(spatial, "interfere", Glyph::Hidden, "干涉检查", "INTERFERE");
+    auto *inspect = spatial->addMenu("点选查询");
+    dialogAction(inspect, "faceinfo", Glyph::Properties, "面面积与法向", "FACEINFO");
+    dialogAction(inspect, "edgeinfo", Glyph::Dimension, "边长与半径", "EDGEINFO");
+    dialogAction(inspect, "vertexinfo", Glyph::Properties, "顶点坐标", "VERTEXINFO");
+    spatial->addSeparator();
     dialogAction(spatial, "unite", Glyph::Add, "并集…", "UNION");
     dialogAction(spatial, "subtract", Glyph::Trim, "差集 / 切孔…", "SUBTRACT");
     dialogAction(spatial, "intersect", Glyph::Mirror, "交集…", "INTERSECT");
@@ -352,6 +357,7 @@ void Workspace::buildActions()
                    "三维    BOX 0,0,0 100 60 10    CYLINDER 10,10,-1 3 12    SPHERE 0,0,15 5\n"
                    "选轮廓后 EXTRUDE 10。双击实体编辑位置与尺寸，SCALE3D 2 或 ROTATE3D 0,0,0 1,0,0 90。\n"
                    "选一个实体后 CHECK3D 检查拓扑与物性。选两个实体后 DIST3D 测间距，INTERFERE 检查干涉。\n"
+                   "在三维 → 点选查询中连续查询面、边、顶点，Esc 退出。\n"
                    "VISO 等轴测，VTOP 俯视，VFRONT 正视，VRIGHT 右视。三维中右键拖动旋转，也可用 Alt + 左键或 Shift + 中键。\n"
                    "Shift+F3 聚焦选集。三维中 ISOLATEOBJECTS 隔离，HIDEOBJECTS 临时隐藏，SHOWALL 恢复显示。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
@@ -483,11 +489,13 @@ void Workspace::syncActions()
     for (const auto id : {"isolateObjects", "hideObjects"})
         actions_->get(id)->setEnabled(selected && page->spatialMode());
     actions_->get("showAll")->setEnabled(page && !page->view.hiddenObjects().empty());
-    actions_->get("step")->setEnabled(page && !page->session.busy() &&
-                                      std::any_of(page->session.model().entities.begin(), page->session.model().entities.end(),
-                                                  // 检查模型条目是否表示三维实体，供工作区判断动作可用性。
-                                                  // 参数 item 为模型中的句柄与实体信息。
-                                                  [](const auto &item) { return std::holds_alternative<SolidInfo>(item.second.geometry); }));
+    const bool hasSolids = page && !page->session.busy() &&
+                           std::any_of(page->session.model().entities.begin(), page->session.model().entities.end(),
+                                       // 检查模型条目是否表示三维实体，供工作区判断动作可用性。
+                                       // 参数 item 为模型中的句柄与实体信息。
+                                       [](const auto &item) { return std::holds_alternative<SolidInfo>(item.second.geometry); });
+    for (auto id : {"step", "faceinfo", "edgeinfo", "vertexinfo"})
+        actions_->get(id)->setEnabled(hasSolids);
     for (const auto *id : {"save", "saveAs", "copy", "close", "select", "line", "circle", "pline", "rect", "arc", "extents", "run"})
         actions_->get(id)->setEnabled(page != nullptr);
     for (auto id : {"dimlinear", "dimvertical", "dimaligned", "text", "blocks", "fillet"})

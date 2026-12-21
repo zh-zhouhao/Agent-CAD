@@ -113,6 +113,12 @@ void Canvas::execute(const QString &command)
     // 优先处理相机和交互命令。带完整参数的绘图命令在末尾交给 Session。
     if (viewCommand(token))
         return;
+    if (token == "FACEINFO" || token == "EDGEINFO" || token == "VERTEXINFO")
+    {
+        beginInspection(token == "FACEINFO" ? occt::PickKind::Face : token == "EDGEINFO" ? occt::PickKind::Edge : occt::PickKind::Vertex);
+        return;
+    }
+    inspectionKind_.reset();
     if (token == "CHECK3D" || token == "DIST3D")
     {
         measureSelection(token == "DIST3D");
@@ -236,7 +242,7 @@ void Canvas::keyPressEvent(QKeyEvent *e)
     {
         if (tool_ == Tool::Select && !box_ && !orbit_ && !pan_ && !move_)
         {
-            if (!measurement())
+            if (!inspectionKind_ && !measurement())
                 session.select({}, false, false);
             measurement_.reset();
         }
@@ -264,6 +270,12 @@ void Canvas::keyPressEvent(QKeyEvent *e)
     }
     if (e->key() == Qt::Key_Delete && !drawingTool())
     {
+        if (inspectionKind_)
+        {
+            if (note)
+                note("当前正在查询，请先按 Esc 退出，再删除实体");
+            return;
+        }
         try
         {
             execute("ERASE");

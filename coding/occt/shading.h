@@ -23,6 +23,8 @@ public:
     /// 汇总屏幕矩形内最前层表面对应的实体句柄。
     /// @param pixels 设备像素坐标下的矩形。
     std::set<Handle> hits(QRect pixels) const;
+    /// 轮廓边和顶点可能恰好投影在着色像素外，允许在限定的圆内寻找最近的可见像素。
+    std::optional<QPoint> nearestPixel(QPoint center, int radius) const;
 
 private:
     struct Vertex

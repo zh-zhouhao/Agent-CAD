@@ -14,6 +14,8 @@ add_library(cad_occt STATIC
 
     # 视口与着色
     viewport.cpp
+    topology.cpp
+    topology.h
     shading.cpp
     shading.h
 

@@ -40,7 +40,8 @@ template <class V> double dot(const V &p, Vector3d v)
 /// 丢弃当前着色帧的像素拾取数据。
 void SurfaceRenderer::invalidate()
 {
-    size_ = {};
+    // QSize 默认值为 (-1, -1)，QRect 求交时可能将负尺寸规范化为覆盖原点的矩形。
+    size_ = QSize(0, 0);
     owners_.clear();
 }
 
@@ -49,6 +50,8 @@ void SurfaceRenderer::invalidate()
 std::set<Handle> SurfaceRenderer::hits(QRect pixels) const
 {
     std::set<Handle> ids;
+    if (owners_.empty())
+        return ids;
     const auto rect = pixels.intersected(QRect(QPoint(), size_));
     if (rect.isEmpty())
         return ids;
@@ -57,6 +60,28 @@ std::set<Handle> SurfaceRenderer::hits(QRect pixels) const
             if (auto id = owners_[y * size_.width() + x])
                 ids.insert(id);
     return ids;
+}
+
+std::optional<QPoint> SurfaceRenderer::nearestPixel(QPoint center, int radius) const
+{
+    if (owners_.empty())
+        return {};
+    std::optional<QPoint> result;
+    int best = radius * radius + 1;
+    const QPoint pad(radius, radius);
+    const auto rect = QRect(center - pad, center + pad).intersected(QRect(QPoint(), size_));
+    for (int y = rect.top(); y <= rect.bottom(); ++y)
+        for (int x = rect.left(); x <= rect.right(); ++x)
+        {
+            const QPoint delta = QPoint(x, y) - center;
+            const int distance = QPoint::dotProduct(delta, delta);
+            if (distance < best && owners_[y * size_.width() + x])
+            {
+                best = distance;
+                result = QPoint(x, y);
+            }
+        }
+    return result;
 }
 
 /// 在模型版本变化时重新生成实体三角网格缓存。

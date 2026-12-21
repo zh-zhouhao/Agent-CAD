@@ -81,6 +81,7 @@ void Canvas::setSnapping(bool enabled)
 /// 清空未完成的交互工具输入、拾取点和临时预览。
 void Canvas::cancelPreview()
 {
+    inspectionKind_.reset();
     clearCurvePreview();
     points_.clear();
     offset_.reset();

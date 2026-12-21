@@ -6,6 +6,57 @@
 
 namespace agentcad::occt
 {
+/// 子形状查询必须区分可见表面、通孔、背面和临时隐藏的遮挡物。
+TEST(OcctViewport, InspectsVisibleTopologyWithPixelTolerance)
+{
+    Document doc;
+    const auto ids = doc.apply({AddSolid{Box{{0, 0, 0}, 20, 10, 5}, L"0"}, AddSolid{Cylinder{{10, 5, -1}, 2, 7}, L"0"}});
+    doc.apply({CombineSolids{ids[0], ids[1], BooleanKind::Subtract}});
+    Viewport view(doc);
+    view.resize(800, 500);
+    view.fit();
+    view.setShaded(true);
+    ASSERT_FALSE(view.render().isNull());
+    auto pixel = [&](Point3d p) { return view.project(p).toPoint(); };
+    EXPECT_FALSE(view.inspectAt(pixel({10, 5, 5}), PickKind::Face, 7));
+    EXPECT_FALSE(view.inspectAt({3, 3}, PickKind::Vertex, 7));
+    EXPECT_FALSE(view.inspectAt(pixel({5, 5, 5}), PickKind::Edge, 7));
+    auto face = view.inspectAt(pixel({5, 5, 5}), PickKind::Face, 7);
+    ASSERT_TRUE(face && face->area && face->normal);
+    EXPECT_EQ(face->owner, ids[0]);
+    EXPECT_GT(face->index, 0);
+    EXPECT_NEAR(*face->area, 200 - 4 * pi, 1e-6);
+    EXPECT_NEAR(face->normal->z, 1, 1e-7);
+    EXPECT_NEAR(face->point.z, 5, 1e-7);
+    auto edge = view.inspectAt(pixel({10, 7, 5}) + QPoint(0, 2), PickKind::Edge, 7);
+    ASSERT_TRUE(edge && edge->length && edge->radius);
+    EXPECT_NEAR(*edge->length, 4 * pi, 1e-6);
+    EXPECT_NEAR(*edge->radius, 2, 1e-6);
+    EXPECT_NEAR(edge->point.z, 5, 1e-7);
+    EXPECT_GT(edge->edgePreview.size(), 8u);
+    auto vertex = view.inspectAt(pixel({20, 10, 5}) + QPoint(2, -2), PickKind::Vertex, 7);
+    ASSERT_TRUE(vertex);
+    EXPECT_NEAR(vertex->point.x, 20, 1e-7);
+    EXPECT_NEAR(vertex->point.y, 10, 1e-7);
+    EXPECT_NEAR(vertex->point.z, 5, 1e-7);
+    const auto cover = doc.apply({AddSolid{Box{{0, 0, 8}, 20, 10, 2}, L"0"}}).front();
+    ASSERT_FALSE(view.render().isNull());
+    face = view.inspectAt(pixel({5, 5, 5}), PickKind::Face, 7);
+    ASSERT_TRUE(face);
+    EXPECT_EQ(face->owner, cover);
+    EXPECT_FALSE(view.inspectAt(pixel({10, 7, 5}), PickKind::Edge, 7));
+    view.setHiddenObjects({cover});
+    ASSERT_FALSE(view.render().isNull());
+    EXPECT_FALSE(view.inspectAt(pixel({10, 5, 5}), PickKind::Face, 7));
+    view.orient({0, 0});
+    view.fit();
+    ASSERT_FALSE(view.render().isNull());
+    face = view.inspectAt(pixel({8, 0, 3}), PickKind::Face, 7);
+    ASSERT_TRUE(face && face->area && face->normal);
+    EXPECT_NEAR(*face->area, 100, 1e-6);
+    EXPECT_NEAR(face->normal->y, -1, 1e-7);
+}
+
 /// 验证编辑提交前，所有视口继续绘制和拾取旧场景。
 TEST(OcctViewport, PublishesEditsToAllViewsOnlyAfterCommit)
 {
@@ -50,9 +101,8 @@ TEST(OcctViewport, PublishesEditsToAllViewsOnlyAfterCommit)
 TEST(OcctViewport, FiltersOcclusionAndPickingPerViewport)
 {
     Document doc;
-    const auto ids = doc.apply({AddSolid{Box{{0, 0, 0}, 20, 20, 5}, L"0"},
-                                AddSolid{Box{{-5, -5, 10}, 30, 30, 5}, L"0"},
-                                AddCircle{{{100, 100}, 4}, L"0"}});
+    const auto ids =
+        doc.apply({AddSolid{Box{{0, 0, 0}, 20, 20, 5}, L"0"}, AddSolid{Box{{-5, -5, 10}, 30, 30, 5}, L"0"}, AddCircle{{{100, 100}, 4}, L"0"}});
     Viewport view(doc), other(doc);
     for (auto *v : {&view, &other})
     {
@@ -64,6 +114,9 @@ TEST(OcctViewport, FiltersOcclusionAndPickingPerViewport)
     }
     const auto before = view.framing().scale;
     view.setHiddenObjects({ids[1], ids[2]});
+    // 上一帧失效后，包含左上角原点的矩形也必须返回空命中。
+    EXPECT_FALSE(view.surfaceAt({0, 0}));
+    EXPECT_FALSE(view.inspectAt({0, 0}, PickKind::Vertex, 7));
     EXPECT_FALSE(view.surfaceAt({300, 200}));
     EXPECT_FALSE(view.render().isNull());
     EXPECT_EQ(view.surfaceAt({300, 200}), ids[0]);

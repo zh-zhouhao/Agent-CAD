@@ -135,12 +135,13 @@ public:
         std::set<Handle> excluded;
         Zoom zoom = Zoom::Keep;
     };
+
     /// 按请求顺序校验当前选集和工作模式，返回待应用的临时显示范围。
     ObjectView planObjectView(const QStringList &commands, bool spatial) const;
     /// 在图纸提交成功后应用临时显示变化，更新拾取、选集和菜单。
     void applyObjectView(ObjectView plan);
 
-    using Measurement = std::variant<SolidInspection, Clearance>;
+    using Measurement = std::variant<SolidInspection, Clearance, occt::TopologyHit>;
     /// 返回与当前选集和模型版本一致的只读测量结果。
     const Measurement *measurement();
 
@@ -214,7 +215,14 @@ private:
         std::set<Handle> selection;
         Measurement result;
     };
+
     std::optional<MeasurementRecord> measurement_;
+    std::optional<occt::PickKind> inspectionKind_;
+    /// 面、边和顶点共用只读拾取模式，交互期间允许继续环绕和平移。
+    void beginInspection(occt::PickKind kind);
+    void inspectPoint(QPoint cursor);
+    QString inspectionPrompt() const;
+    static QString inspectionLabel(const occt::TopologyHit &hit);
     /// 执行一次实体检查或两实体间距测量，并通知属性面板与画布。
     void measureSelection(bool distance);
     /// 弹出实体编辑表单，并在确认后一次提交尺寸和位置修改。

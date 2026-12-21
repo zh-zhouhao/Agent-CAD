@@ -3,6 +3,78 @@
 
 namespace agentcad
 {
+namespace
+{
+QString partName(occt::PickKind kind)
+{
+    return kind == occt::PickKind::Face ? "面" : kind == occt::PickKind::Edge ? "边" : "顶点";
+}
+} // namespace
+
+QString Canvas::inspectionPrompt() const
+{
+    return QString("左键查询%1    右键绕命中点旋转    Esc 退出").arg(partName(*inspectionKind_));
+}
+
+QString Canvas::inspectionLabel(const occt::TopologyHit &hit)
+{
+    auto text = QString("%1 #%2").arg(partName(hit.kind)).arg(hit.index);
+    if (hit.area)
+        text += QString("    %1 mm²").arg(*hit.area, 0, 'g', 8);
+    if (hit.length)
+        text += QString("    %1 mm").arg(*hit.length, 0, 'g', 8);
+    if (hit.radius)
+        text += QString("    R %1 mm").arg(*hit.radius, 0, 'g', 8);
+    if (hit.kind == occt::PickKind::Vertex)
+        text += QString("    (%1, %2, %3)").arg(hit.point.x, 0, 'g', 8).arg(hit.point.y, 0, 'g', 8).arg(hit.point.z, 0, 'g', 8);
+    return text;
+}
+
+void Canvas::beginInspection(occt::PickKind kind)
+{
+    cancelPreview();
+    measurement_.reset();
+    if (!spatial_)
+        switchMode(true);
+    if (!shaded_)
+    {
+        hidden_ = shaded_ = true;
+        applyCamera(false);
+    }
+    inspectionKind_ = kind;
+    setFocus();
+    if (note)
+        note(inspectionPrompt());
+    if (changed)
+        changed();
+    update();
+}
+
+void Canvas::inspectPoint(QPoint cursor)
+{
+    const auto ratio = devicePixelRatioF();
+    auto hit = view.inspectAt(cursor * ratio, *inspectionKind_, qRound(7 * ratio));
+    if (!hit)
+    {
+        // 未命中时撤去上次高亮，避免把旧读数当成刚点选的结果。
+        measurement_.reset();
+        if (changed)
+            changed();
+        update();
+        if (note)
+            note(QString("未命中可见%1，请放大或旋转后重试").arg(partName(*inspectionKind_)));
+        return;
+    }
+    // 选集仍只保存所属实体，子形状是当前模型的只读快照，不能传入编辑命令。
+    session.select({hit->owner}, false, false);
+    if (note)
+        note(QString("实体 %1    %2").arg(QString::fromStdString(formatHandle(hit->owner)), inspectionLabel(*hit)));
+    measurement_ = MeasurementRecord{session.revision(), session.selection(), std::move(*hit)};
+    if (changed)
+        changed();
+    update();
+}
+
 const Canvas::Measurement *Canvas::measurement()
 {
     // 选集或模型一旦变更就丢弃旧报告，重新选中相同句柄也不能复活上次的读数。
@@ -25,9 +97,7 @@ void Canvas::measureSelection(bool distance)
         const auto second = *ids.rbegin();
         const auto gap = session.document().clearance(first, second);
         result = gap;
-        message = QString("实体 %1 与 %2  最小间距 %3 mm")
-                      .arg(handle, QString::fromStdString(formatHandle(second)))
-                      .arg(gap.distance, 0, 'g', 10);
+        message = QString("实体 %1 与 %2  最小间距 %3 mm").arg(handle, QString::fromStdString(formatHandle(second))).arg(gap.distance, 0, 'g', 10);
         if (gap.distance == 0)
             message += "。输入 INTERFERE 区分接触与体积干涉";
     }

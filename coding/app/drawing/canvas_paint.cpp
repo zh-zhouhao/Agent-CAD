@@ -156,28 +156,49 @@ void Canvas::paintEvent(QPaintEvent *)
         };
         p.setPen(QPen(QColor("#48d8f2"), 2));
         drawSelection();
-        if (spatial_ && !drawingTool() && !orbit_ && !pan_ && !box_ && !measurement())
+        const auto *report = measurement();
+        if (spatial_ && !drawingTool() && !orbit_ && !pan_ && !box_ && !report && !inspectionKind_)
             MoveGesture::paintHandles(p, session, view, ratio, cursor_);
         if (move_)
             move_->paint(p, view, cursor_);
         if (spatial_ && !move_)
         {
-            if (const auto *gap = std::get_if<Clearance>(measurement()))
+            p.save();
+            auto caption = [&](QPointF anchor, const QString &text, QColor background)
+            {
+                auto box = p.fontMetrics().boundingRect(text).adjusted(-8, -4, 8, 4);
+                box.moveCenter(anchor.toPoint());
+                box.moveLeft(std::clamp(box.left(), 4, std::max(4, width() - box.width() - 4)));
+                box.moveTop(std::clamp(box.top(), 4, std::max(4, height() - box.height() - 4)));
+                p.fillRect(box, background);
+                p.drawText(box, Qt::AlignCenter, text);
+            };
+            if (inspectionKind_)
+            {
+                p.setPen(QColor("#b4edf6"));
+                caption(QPointF(width() / 2., height() - 25), inspectionPrompt(), QColor("#223748"));
+            }
+            p.setPen(QPen(QColor("#ffcf70"), 2));
+            if (const auto *gap = std::get_if<Clearance>(report))
             {
                 // 最近点保存在模型空间，环绕和缩放时只重新投影，不重复运行几何算法。
                 const auto a = project(gap->first), b = project(gap->second);
-                p.save();
-                p.setPen(QPen(QColor("#ffcf70"), 2));
                 p.drawLine(a, b);
                 p.drawEllipse(a, 4, 4);
                 p.drawEllipse(b, 4, 4);
                 const auto label = QString("%1 mm").arg(gap->distance, 0, 'g', 8);
-                auto box = p.fontMetrics().boundingRect(label).adjusted(-8, -4, 8, 4);
-                box.moveCenter(((a + b) / 2).toPoint() + QPoint(0, -20));
-                p.fillRect(box, QColor("#30281c"));
-                p.drawText(box, Qt::AlignCenter, label);
-                p.restore();
+                caption((a + b) / 2 + QPointF(0, -20), label, QColor("#30281c"));
             }
+            else if (const auto *hit = std::get_if<occt::TopologyHit>(report))
+            {
+                const auto at = project(hit->point);
+                if (!hit->edgePreview.empty())
+                    stroke(hit->edgePreview, false);
+                p.drawEllipse(at, 5, 5);
+                if (rect().contains(at.toPoint()))
+                    caption(at + QPointF(0, at.y() < 75 ? 23 : -23), inspectionLabel(*hit), QColor("#30281c"));
+            }
+            p.restore();
         }
         if (filletFirst_ && session.model().visible(*filletFirst_))
             drawEntity(session.model().entities.at(*filletFirst_));

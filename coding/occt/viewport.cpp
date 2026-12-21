@@ -1,5 +1,6 @@
 #include "model.h"
 #include "shading.h"
+#include "topology.h"
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepLib.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
@@ -503,6 +504,29 @@ std::optional<Handle> Viewport::surfaceAt(QPoint pixel) const
             return *owners.begin();
     }
     return {};
+}
+
+std::optional<TopologyHit> Viewport::inspectAt(QPoint pixel, PickKind kind, int radius) const
+{
+    auto &v = *impl_;
+    v.refresh();
+    if (!v.shaded || radius < 0 || radius > 64 || !QRect(0, 0, v.width, v.height).contains(pixel))
+        return {};
+    const auto sample = v.surface.nearestPixel(pixel, kind == PickKind::Face ? 0 : radius);
+    if (!sample)
+        return {};
+    const auto id = surfaceAt(*sample);
+    if (!id)
+        return {};
+    // 对齐着色器采样的像素中心。沿相机平面反投影，侧视时同样可用。
+    const auto unproject = [&](QPoint p)
+    {
+        const auto offset = QPointF(p) + QPointF(.5, .5) - QPointF(v.width / 2., v.height / 2.);
+        const auto d = v.displacement(offset / v.scale);
+        return Point3d{v.target.x + d.x, v.target.y + d.y, v.target.z + d.z};
+    };
+    const PickRay ray{unproject(*sample), unproject(pixel), v.angles.eyeDirection(), radius / v.scale};
+    return invoke([&] { return queryTopology(v.scene->model->shapes.at(*id), *id, kind, ray); });
 }
 
 /// 将一个模型点投影到设备像素坐标。

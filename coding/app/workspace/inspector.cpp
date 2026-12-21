@@ -145,6 +145,20 @@ void Workspace::sync()
             entry("最近点 A", formatPoint(gap->first));
             entry("最近点 B", formatPoint(gap->second));
         }
+        else if (const auto *hit = std::get_if<occt::TopologyHit>(measurement))
+        {
+            const auto label = hit->kind == occt::PickKind::Face ? "面" : hit->kind == occt::PickKind::Edge ? "边" : "顶点";
+            entry("当前拓扑", QString("%1 #%2").arg(label).arg(hit->index));
+            entry("命中点 XYZ", formatPoint(hit->point));
+            if (hit->area)
+                entry("面面积", QString::number(*hit->area, 'g', 12) + " mm²");
+            if (hit->normal)
+                entry("外法向", formatPoint({hit->normal->x, hit->normal->y, hit->normal->z}));
+            if (hit->length)
+                entry("边长", QString::number(*hit->length, 'g', 12) + " mm");
+            if (hit->radius)
+                entry("半径", QString::number(*hit->radius, 'g', 12) + " mm");
+        }
         else
         {
             const auto &info = std::get<SolidInspection>(*measurement);

@@ -57,6 +57,8 @@ flowchart LR
 | --- | --- | --- |
 | 切换工作模式 | [ViewBar](../coding/app/ui/view_bar.cpp) → [Canvas 导航](../coding/app/drawing/canvas_navigation.cpp) | 每张图独立保存二维和三维取景，不修改图纸 |
 | 环绕与点选 | [指针事件](../coding/app/drawing/canvas_pointer.cpp) → [Viewport](../coding/occt/viewport.cpp) | 拖动时使用网格预览，结束后重算精确轮廓与拾取缓冲 |
+| 查询面、边和顶点 | [点选入口](../coding/app/drawing/canvas_measurement.cpp) → [拓扑拾取](../coding/occt/topology.cpp) | 先由着色帧确定前方实体，再与原始拓扑求交。只把所属实体放入选集，编号随模型快照失效 |
+| 实体物性与间距 | [测量](../coding/occt/inspection.cpp) → [属性面板](../coding/app/workspace/inspector.cpp) | 按需读取原始实体，报告随选集和版本更新，不写撤销历史 |
 | 拖动实体 | [MoveGesture](../coding/app/drawing/move_gesture.cpp) → `Session::apply` | 按下时固定目标，移动时投影预览，松开后一次提交全部 `MoveEntity` |
 | 双击编辑 | [属性窗口](../coding/app/drawing/solid_editor.cpp) → `Session::editSolid` | 依据原包围盒生成 `ScaleSolid` 和 `MoveEntity`，共同撤销或回滚 |
 

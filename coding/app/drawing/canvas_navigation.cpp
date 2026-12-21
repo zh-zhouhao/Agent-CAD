@@ -209,11 +209,14 @@ void Canvas::updateOrbit(QPoint position)
             else
                 bounds = solid->extents;
         }
-        if (bounds)
-        {
+        // 连续查询局部几何时，固定实际命中点。退出查询后恢复围绕选集中心旋转。
+        const auto *hit = std::get_if<occt::TopologyHit>(measurement());
+        if (inspectionKind_ && hit)
+            gesture.pivot = hit->point;
+        else if (bounds)
             gesture.pivot = bounds->center();
+        if (gesture.pivot)
             gesture.anchor = view.project(*gesture.pivot);
-        }
         gesture.moved = true;
         setCursor(Qt::ClosedHandCursor);
     }

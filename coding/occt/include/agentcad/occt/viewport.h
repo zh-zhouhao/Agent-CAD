@@ -14,6 +14,25 @@ struct Framing
     double scale = 1;
 };
 
+enum class PickKind
+{
+    Face,
+    Edge,
+    Vertex
+};
+
+// 子形状编号仅在本次模型快照内有效，不能作为编辑句柄保存到工程或脚本。
+struct TopologyHit
+{
+    Handle owner;
+    PickKind kind;
+    int index;
+    Point3d point;
+    std::optional<Vector3d> normal;
+    std::optional<double> area, length, radius;
+    std::vector<Point3d> edgePreview;
+};
+
 // 坐标均为物理像素，原点在左上角。DPI 转换由窗口边界完成。
 class Viewport final
 {
@@ -80,6 +99,8 @@ public:
     /// 查询指定像素处最靠近观察者的着色面所属实体。
     /// @param pixel 物理像素坐标。
     [[nodiscard]] std::optional<Handle> surfaceAt(QPoint pixel) const;
+    /// 在当前着色帧最前面的实体上查询子形状。半径为边、顶点的物理像素容差。
+    [[nodiscard]] std::optional<TopologyHit> inspectAt(QPoint pixel, PickKind kind, int radius) const;
     /// 将一个模型点投影到设备像素坐标。
     /// @param point 待投影模型点。
     [[nodiscard]] QPointF project(Point3d point) const;

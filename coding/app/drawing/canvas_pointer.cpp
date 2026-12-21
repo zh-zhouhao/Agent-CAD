@@ -19,6 +19,8 @@ void Canvas::focusOutEvent(QFocusEvent *event)
 /// @param e 包含点击位置和按键状态的鼠标事件。
 void Canvas::mouseDoubleClickEvent(QMouseEvent *e)
 {
+    if (inspectionKind_ || measurement())
+        return;
     if (!orbit_ && !move_ && !pan_ && spatial_ && !drawingTool() && ready() && e->button() == Qt::LeftButton && !e->modifiers())
     {
         try
@@ -78,6 +80,11 @@ void Canvas::mousePressEvent(QMouseEvent *e)
         // 先尝试开启移动手势。没有可拖动目标，或按住修饰键时，进入选择手势。
         try
         {
+            if (inspectionKind_)
+            {
+                inspectPoint(cursor_);
+                return;
+            }
             // 测量时收起移动轴柄。下一次普通左键选择退出测量，避免读数时误拖零件。
             if (!e->modifiers() && !measurement())
                 move_ = MoveGesture::begin(session, view, spatial_, cursor_, devicePixelRatioF());
@@ -136,7 +143,7 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
         if (spatial_)
         {
             if (coordinates)
-                coordinates("右键旋转视角    中键平移    滚轮缩放");
+                coordinates(inspectionKind_ ? inspectionPrompt() : QStringLiteral("右键旋转视角    中键平移    滚轮缩放"));
             if (box_ || !session.selection().empty())
                 update();
             return;
