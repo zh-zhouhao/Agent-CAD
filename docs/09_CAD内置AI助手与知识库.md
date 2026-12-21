@@ -1,6 +1,6 @@
 # 09　CAD 内置 AI 助手与知识库
 
-[启动 Agent-ODA](../build_tools/start_cad.bat)，按 **Ctrl+Shift+I** 或选择 **Python → AI 助手**。可以把对话窗口停靠在工作区边缘，也可以拖到第二块屏幕上。**Enter** 发送，**Shift+Enter** 换行。点首页示例可填入输入框，点 **上句** 可找回上一条输入。
+[启动 Agent-CAD](../build_tools/start_cad.bat)，按 **Ctrl+Shift+I** 或选择 **Python → AI 助手**。可以把对话窗口停靠在工作区边缘，也可以拖到第二块屏幕上。**Enter** 发送，**Shift+Enter** 换行。点首页示例可填入输入框，点 **上句** 可找回上一条输入。
 
 ![助手首页，常用问题和输入框](assets/assistant-home.png)
 

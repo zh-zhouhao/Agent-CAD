@@ -1,6 +1,6 @@
 # 04　二维绘图、编辑与 Python 接口
 
-Agent-ODA · Windows x64 · Qt 5 · 默认使用 Open CASCADE
+Agent-CAD · Windows x64 · Qt 5 · 默认使用 Open CASCADE
 
 ## 1　先画一块带长圆孔的安装板
 

@@ -1,4 +1,4 @@
-# ![Agent-ODA · 可编程的二维制图与三维实体建模平台](docs/assets/readme/agent-oda.png)
+# ![Agent-CAD · 可编程的二维制图与三维实体建模平台](docs/assets/readme/agent-cad.png)
 
 <p align="center">
   <a href="#quickstart"><strong>快速上手</strong></a> ·
@@ -11,11 +11,11 @@
   <a href="#guides">文档</a>
 </p>
 
-**Agent-ODA** 是基于 **Open CASCADE Technology (OCCT)、C++17、Qt 和 Python** 的 Windows 桌面 CAD。你可以在一个工程中绘制二维轮廓、拉伸实体、执行布尔运算、运行脚本、检查孔位，还能把绘图过程录成 Python 模板，调好参数后发布为一条 CAD 命令。
+**Agent-CAD** 是基于 **Open CASCADE Technology (OCCT)、C++17、Qt 和 Python** 的 Windows 桌面 CAD。你可以在一个工程中绘制二维轮廓、拉伸实体、执行布尔运算、运行脚本、检查孔位，还能把绘图过程录成 Python 模板，调好参数后发布为一条 CAD 命令。
 
 下图用两个 Python 插件绘制八孔法兰、标记孔中心并生成孔位表。每个圆、每条中心线和表格文字都可继续编辑。
 
-![在 Agent-ODA 中输入 FLANGE 绘制法兰，框选后用 CENTERMARKS 标记八个孔，再运行 HOLETABLE 生成孔位表](docs/assets/readme/flange-workflow.gif)
+![在 Agent-CAD 中输入 FLANGE 绘制法兰，框选后用 CENTERMARKS 标记八个孔，再运行 HOLETABLE 生成孔位表](docs/assets/readme/flange-workflow.gif)
 
 > [!IMPORTANT]
 > **默认版无需安装或激活 ODA。** 工程保存为 `.agcad`，可通过 STEP 交换三维实体。原有 DWG 文件由[可选的 ODA 兼容版](#dwg)打开，需要自行获得开发包和有效授权。两个版本分别构建，目前没有 DWG 与工程文件之间的转换器。
@@ -208,7 +208,7 @@ CMake 默认使用 `AGENT_OCCT_PROVIDER=AUTO`，优先选择以上已安装的�
 
 构建输出在 `build/x64-windows-md-zh/out/vs2022-x64-release/`。启动脚本按构建记录设置当前进程的 OCCT、Qt 和 Python 搜索路径。启动自检返回 0 表示成功，1 表示初始化失败，2 表示文件无法打开，3 表示视口未就绪。测试日志位于预设目录的 `Testing/Temporary/LastTest.log`。
 
-在 VS Code 打开仓库根目录，安装 Microsoft C/C++ 扩展，并确认 `python313.dll` 所在目录已加入 VS Code 进程的 `PATH`。按 **F5** 启动 **Agent-ODA · 调试 CAD (OCCT)**，默认使用 `vs2022-x64-debug`。用 [ScriptController::execute](coding/app/scripting/script_controller.cpp) 跟踪脚本入口，用 [solids.cpp](coding/occt/solids.cpp) 跟踪实际建模。其他预设见 [CMakePresets.json](coding/CMakePresets.json)。
+在 VS Code 打开仓库根目录，安装 Microsoft C/C++ 扩展，并确认 `python313.dll` 所在目录已加入 VS Code 进程的 `PATH`。按 **F5** 启动 **Agent-CAD · 调试 CAD (OCCT)**，默认使用 `vs2022-x64-debug`。用 [ScriptController::execute](coding/app/scripting/script_controller.cpp) 跟踪脚本入口，用 [solids.cpp](coding/occt/solids.cpp) 跟踪实际建模。其他预设见 [CMakePresets.json](coding/CMakePresets.json)。
 
 <a name="dwg"></a>
 
