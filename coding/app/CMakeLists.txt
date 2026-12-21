@@ -83,12 +83,11 @@ target_compile_definitions(cad_workspace PUBLIC CAD_PRODUCT_NAME="${PROJECT_NAME
 configure_file(product.rc.in "${CMAKE_CURRENT_BINARY_DIR}/product.rc" @ONLY)
 add_executable(Agent-CAD WIN32 main.cpp "${CMAKE_CURRENT_BINARY_DIR}/product.rc")
 target_link_libraries(Agent-CAD PRIVATE cad_workspace Qt5::WinMain)
-# Qt 和 OCCT 的主 DLL 共用 triplet 的 bin，配套第三方 DLL 仅在其后查找。
-set(runtime_dirs "${OCCT_PREBUILT_RUNTIME_DIR}" "${python_home}")
+# Qt 与 OCCT 由同一 triplet 安装，Qt 导入目标自动选择 bin 或 debug/bin。
 set(plugins "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<$<CONFIG:Debug>:debug/>plugins")
 set_target_properties(cad_workspace Agent-CAD PROPERTIES FOLDER "Agent-CAD/Desktop")
 set_target_properties(Agent-CAD PROPERTIES
-    VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:Qt5::Core>;${runtime_dirs};%PATH%\nQT_PLUGIN_PATH=${plugins}")
+    VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:Qt5::Core>;${python_home};%PATH%\nQT_PLUGIN_PATH=${plugins}")
 if(BUILD_TESTING)
     # 独立绘制导航立方体，测试六个方向的点击区域，无需创建建模文档。
     add_executable(view_cube_tests tests/view_cube_test.cpp ui/view_cube.cpp)
@@ -113,11 +112,9 @@ if(BUILD_TESTING)
         --gtest_filter=Workspace.KeepsToolbarInSyncWithCommandsAndDocumentSwitches:Workspace.ExercisesCommandInputSelectionCopyAndDocumentSwitch:Workspace.Drafting*:PythonHost.*:PythonExamples.*:CadAssistant.*:DrawingRecorder.*
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
     add_test(NAME Desktop.Startup COMMAND Agent-CAD --check-startup)
-    list(REVERSE runtime_dirs)
-    list(TRANSFORM runtime_dirs PREPEND "PATH=path_list_prepend:")
     set_tests_properties(Desktop.Workspace Desktop.Startup Desktop.HighDpi PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_PLUGIN_PATH=${plugins}"
-        ENVIRONMENT_MODIFICATION "${runtime_dirs};PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${python_home};PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>"
         TIMEOUT 90 LABELS "occt;desktop")
     if(CMAKE_CONFIGURATION_TYPES STREQUAL "Debug")
         set_tests_properties(Desktop.Workspace Desktop.HighDpi PROPERTIES TIMEOUT 240)

@@ -9,6 +9,6 @@
     "abseil",
     "gtest",
     "pybind11-headers",
-    "occt-prebuilt"
+    "opencascade"
   ]
 }

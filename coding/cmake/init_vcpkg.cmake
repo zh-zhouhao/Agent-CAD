@@ -3,12 +3,27 @@ set(overlay "${PKG_TOOL_PATH}/vcpkg-overlay")
 if(NOT EXISTS "${vcpkg_dir}/.vcpkg-root" OR
    NOT EXISTS "${overlay}/triplets/${VCPKG_TRIPLET_NAME}.cmake" OR
    NOT EXISTS "${overlay}/ports/pybind11-headers/portfile.cmake" OR
-   NOT EXISTS "${overlay}/ports/occt-prebuilt/portfile.cmake")
+   NOT EXISTS "${overlay}/ports/qt-advanced-docking-system/portfile.cmake")
     message(FATAL_ERROR "请先在仓库根目录执行 git submodule update --init --recursive")
 endif()
 if(NOT EXISTS "${vcpkg_dir}/vcpkg.exe")
     execute_process(COMMAND cmd /c bootstrap-vcpkg.bat -disableMetrics
         WORKING_DIRECTORY "${vcpkg_dir}" COMMAND_ERROR_IS_FATAL ANY)
+endif()
+
+# 首次构建 OCCT 会编译数千个源文件。限制低内存开发机上的并发，尊重用户和 CI 的显式设置。
+if(NOT DEFINED ENV{VCPKG_MAX_CONCURRENCY})
+    cmake_host_system_information(RESULT memory_mb QUERY TOTAL_PHYSICAL_MEMORY)
+    if(memory_mb LESS_EQUAL 16384)
+        cmake_host_system_information(RESULT cores QUERY NUMBER_OF_LOGICAL_CORES)
+        math(EXPR jobs "${memory_mb} / 2400")
+        if(jobs LESS 1)
+            set(jobs 1)
+        elseif(jobs GREATER cores)
+            set(jobs "${cores}")
+        endif()
+        set(ENV{VCPKG_MAX_CONCURRENCY} "${jobs}")
+    endif()
 endif()
 
 # 让工具链处理清单版本、overlay 变化和并发锁，不再用单个文件的时间戳跳过安装。

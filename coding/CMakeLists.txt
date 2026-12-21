@@ -6,10 +6,10 @@ project(Agent-CAD VERSION 0.1.0 LANGUAGES CXX)
 include(cmake/init_config.cmake)
 include(CTest)
 
-# 建模模块、桌面程序和测试共用同一套导入目标与运行库路径。
-set(occt-prebuilt_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/occt-prebuilt")
-find_package(occt-prebuilt CONFIG REQUIRED NO_DEFAULT_PATH)
-message(STATUS "Agent-CAD kernel: OCCT ${occt-prebuilt_VERSION} from ${occt-prebuilt_DIR}")
+# 只允许从当前 triplet 的官方端口加载内核，避免命中系统安装或另一套调试库。
+set(OpenCASCADE_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/opencascade")
+find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH)
+message(STATUS "Agent-CAD kernel: Open CASCADE ${OpenCASCADE_VERSION} from ${OpenCASCADE_DIR}")
 find_package(Qt5Core CONFIG REQUIRED)
 find_package(absl CONFIG REQUIRED)
 if(BUILD_TESTING)
