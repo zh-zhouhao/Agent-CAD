@@ -1,14 +1,13 @@
 #include "drawing/canvas.h"
 #include "ui/drafting_guides.h"
 #include "ui/spatial_overlay.h"
+#include "ui/view_bar.h"
 #include "ui/view_cube.h"
 #include <QKeyEvent>
-#include <QMouseEvent>
 #include <QPainter>
-#include <QWheelEvent>
+#include <agentcad/commands/drafting.h>
 #include <algorithm>
 #include <cmath>
-#include <agentcad/commands/drafting.h>
 
 namespace agentcad
 {
@@ -19,12 +18,28 @@ Canvas::Canvas(std::unique_ptr<occt::Document> drawing, QString name, bool recov
     for (const auto &[id, item] : session.model().entities)
         if (std::holds_alternative<SolidInfo>(item.geometry) && session.model().visible(id))
         {
+            spatial_ = true;
             angles_ = ViewAngles::isometric();
             // 旋转和点选默认使用带深度的实体表面。二维工具仍会切换到俯视线框。
             hidden_ = shaded_ = true;
             view.setShaded(true);
             break;
         }
+    viewBar_ = new ui::ViewBar(this,
+                               [this](const QString &command)
+                               {
+                                   try
+                                   {
+                                       execute(command);
+                                       setFocus();
+                                   }
+                                   catch (const std::exception &error)
+                                   {
+                                       report(error);
+                                       syncViewBar();
+                                   }
+                               });
+    syncViewBar();
     setMinimumSize(250, 180);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
@@ -56,8 +71,8 @@ void Canvas::activate(Tool tool)
          !session.model().entities.at(*selection.begin()).planar()))
         throw std::invalid_argument("请先选择一个平面圆");
     // 现有交互工具的捕捉与预览均在 XY 平面完成。切回俯视后才接收绘图点。
-    if (tool != Tool::Select && (!topView() || hidden_))
-        setView({});
+    if (tool != Tool::Select && spatial_)
+        switchMode(false);
     tool_ = tool;
     if (toolChanged)
         toolChanged();
@@ -74,7 +89,7 @@ void Canvas::prompt()
     switch (tool_)
     {
     case Tool::Select:
-        note("选择实体或拖动框选，Shift 加选，Ctrl 移除");
+        note(spatial_ ? "拖动立方体或 Alt + 左键旋转视角，拖动实体移动" : "选择实体或拖动框选，Shift 加选，Ctrl 移除");
         break;
     case Tool::Line:
         note(first ? "指定直线起点或输入 x,y" : "指定直线终点或输入 x,y");
@@ -161,10 +176,7 @@ void Canvas::cancelPreview()
     filletRadius_.reset();
     preview_.reset();
     hit_.reset();
-    box_.reset();
-    pan_.reset();
-    orbiting_ = false;
-    pressedView_.clear();
+    cancelGesture();
     const bool notify = drawingTool();
     tool_ = Tool::Select;
     if (notify && toolChanged)
@@ -486,8 +498,8 @@ void Canvas::locateAssistantPreview()
         return;
     try
     {
-        if (!topView())
-            setView({});
+        if (spatial_)
+            switchMode(false);
         QPointF center;
         double radius = 0;
         if (assistantCircle_)
@@ -523,22 +535,6 @@ void Canvas::locateAssistantPreview()
     {
         report(error);
     }
-}
-
-void Canvas::setView(ViewAngles angles, bool fit, bool hidden)
-{
-    if (!hidden)
-        shaded_ = false;
-    view.setShaded(shaded_);
-    view.orient(angles, hidden);
-    angles_ = angles;
-    hidden_ = hidden;
-    refresh(fit);
-}
-
-bool Canvas::showViewCube() const
-{
-    return !drawingTool() && (!topView() || visibleSolid_);
 }
 
 void Canvas::refresh(bool fit)
@@ -580,26 +576,10 @@ void Canvas::execute(const QString &command)
 {
     const auto text = command.trimmed();
     const auto token = text.toUpper();
-    if (auto angles = input::viewPreset(token))
-    {
-        cancelPreview();
-        setView(*angles, true, hidden_);
+    if (orbit_ || pan_ || box_)
+        cancelGesture();
+    if (viewCommand(token))
         return;
-    }
-    if (token == "SHADE")
-    {
-        cancelPreview();
-        shaded_ = true;
-        setView(angles_, false, true);
-        return;
-    }
-    if (token == "HIDE" || token == "WIREFRAME")
-    {
-        cancelPreview();
-        shaded_ = false;
-        setView(angles_, false, token == "HIDE");
-        return;
-    }
     if (token == "INTERFERE")
     {
         cancelPreview();
@@ -686,7 +666,7 @@ void Canvas::execute(const QString &command)
             acceptPoint(input::point(text));
         return;
     }
-    if (tool_ != Tool::Select || box_)
+    if (tool_ != Tool::Select)
         activate(Tool::Select);
     if (command.trimmed().compare("ZOOM_EXTENTS", Qt::CaseInsensitive) == 0)
     {
@@ -698,13 +678,15 @@ void Canvas::execute(const QString &command)
         changed();
     const auto verb = token.simplified().section(' ', 0, 0);
     if (verb == "BOX" || verb == "CYLINDER" || verb == "SPHERE" || verb == "EXTRUDE")
-        setView(topView() ? ViewAngles::isometric() : angles_, true, hidden_);
+        switchMode(true, true);
     else
         refresh();
 }
 
 void Canvas::resizeEvent(QResizeEvent *)
 {
+    cancelGesture();
+    syncViewBar();
     refresh(initial_);
 }
 
@@ -718,7 +700,7 @@ void Canvas::paintEvent(QPaintEvent *)
         p.drawText(rect(), Qt::AlignCenter, "视图不可用，请检查命令记录");
         return;
     }
-    p.drawImage(QPoint(), frame_);
+    p.drawImage(rect(), frame_);
     p.setRenderHint(QPainter::Antialiasing);
     const auto ratio = devicePixelRatioF();
     auto project = [&](Point3d point) { return view.project(point) / ratio; };
@@ -745,7 +727,7 @@ void Canvas::paintEvent(QPaintEvent *)
     // 正式几何来自文档内核。Qt 叠加临时框选和绘制预览，不产生撤销记录。
     try
     {
-        if (!topView())
+        if (spatial_)
             ui::paintSpatialAxes(p, size(), angles_);
         else if (guides_)
             ui::paintDraftingGuides(p, size(), project({0, 0, 0}), project({1, 0, 0}), project({0, 1, 0}));
@@ -881,7 +863,7 @@ void Canvas::paintEvent(QPaintEvent *)
             if (radius < 4 || !QRectF(rect()).contains(bounds))
             {
                 p.setPen(green);
-                p.drawText(QPointF(12, 24), "请在 AI 助手点击“定位预览”查看完整圆");
+                p.drawText(QPointF(12, 68), "请在 AI 助手点击“定位预览”查看完整圆");
             }
         }
         if (!points_.empty() && tool_ != Tool::Fillet)
@@ -957,7 +939,7 @@ void Canvas::paintEvent(QPaintEvent *)
         report(e);
     }
     if (showViewCube())
-        ui::ViewCube(size(), angles_).paint(p, cursor_, hidden_, shaded_);
+        ui::ViewCube(size(), angles_).paint(p, cursor_);
     if (box_)
     {
         const auto crossing = cursor_.x() < box_->x();
@@ -969,178 +951,11 @@ void Canvas::paintEvent(QPaintEvent *)
     }
 }
 
-void Canvas::mousePressEvent(QMouseEvent *e)
-{
-    cursor_ = e->pos();
-    if (e->button() == Qt::MiddleButton)
-    {
-        clearCurvePreview();
-        orbiting_ = e->modifiers().testFlag(Qt::ShiftModifier) && !drawingTool() && !box_;
-        pan_ = cursor_;
-        return;
-    }
-    if (e->button() == Qt::RightButton)
-    {
-        activate(Tool::Select);
-        return;
-    }
-    if (e->button() != Qt::LeftButton || !ready())
-        return;
-    if (tool_ == Tool::Select)
-    {
-        if (showViewCube() && !pan_ && !e->modifiers())
-        {
-            pressedView_ = ui::ViewCube(size(), angles_).commandAt(e->localPos());
-            if (!pressedView_.isEmpty())
-                return;
-        }
-        box_ = cursor_;
-        return;
-    }
-    try
-    {
-        acceptPoint(pickPoint(e->localPos()));
-    }
-    catch (const std::exception &error)
-    {
-        report(error);
-    }
-}
-
-void Canvas::mouseMoveEvent(QMouseEvent *e)
-{
-    const auto area = ui::ViewCube::area(size());
-    if (showViewCube() && (area.contains(cursor_) || area.contains(e->pos())))
-        update(area);
-    cursor_ = e->pos();
-    if (!ready())
-        return;
-    try
-    {
-        const auto ratio = devicePixelRatioF();
-        if (pan_)
-        {
-            const auto delta = cursor_ - *pan_;
-            pan_ = cursor_;
-            if (orbiting_)
-                setView(angles_.orbit(-delta.x() * 0.008, -delta.y() * 0.008), false, hidden_);
-            else
-            {
-                view.pan(QPointF(delta) * ratio);
-                refresh();
-            }
-        }
-        if (!topView())
-        {
-            if (coordinates)
-                coordinates("三维视图    Shift + 中键旋转    VTOP 俯视");
-            if (box_)
-                update();
-            return;
-        }
-        const auto pos = pickPoint(e->localPos());
-        preview_ = pos;
-        if ((tool_ == Tool::Trim || tool_ == Tool::Extend || filletFirst_ || offset_) && !pan_ && !previewTimer_.isActive())
-            previewTimer_.start();
-        if (coordinates)
-        {
-            auto label = QString("X  %1     Y  %2").arg(pos.x, 0, 'f', 3).arg(pos.y, 0, 'f', 3);
-            if (hit_)
-                label += "    " + snapLabel(hit_->kind);
-            if (!points_.empty())
-            {
-                const auto base = points_.back();
-                const auto dx = pos.x - base.x, dy = pos.y - base.y;
-                if (tool_ == Tool::Rotate)
-                    label += QString("    角度  %1°").arg(std::atan2(dy, dx) * 180 / pi, 0, 'f', 2);
-                else if (tool_ == Tool::Rectangle)
-                    label += QString("    %1 × %2").arg(std::abs(dx), 0, 'f', 2).arg(std::abs(dy), 0, 'f', 2);
-                else
-                    label += QString(tool_ == Tool::Circle ? "    半径  %1" : "    长度  %1").arg(std::hypot(dx, dy), 0, 'f', 3);
-            }
-            coordinates(label);
-        }
-        if (box_ || drawingTool())
-            update();
-    }
-    catch (const std::exception &error)
-    {
-        report(error);
-    }
-}
-
-void Canvas::mouseReleaseEvent(QMouseEvent *e)
-{
-    if (e->button() == Qt::MiddleButton)
-    {
-        pan_.reset();
-        orbiting_ = false;
-    }
-    // 在同一面按下再松开才切换，拖出立方体取消操作。视图点击不触发实体拾取。
-    if (e->button() == Qt::LeftButton && !pressedView_.isEmpty())
-    {
-        const auto token = pressedView_;
-        pressedView_.clear();
-        if (showViewCube() && token == ui::ViewCube(size(), angles_).commandAt(e->localPos()))
-        {
-            try
-            {
-                execute(token);
-            }
-            catch (const std::exception &error)
-            {
-                report(error);
-            }
-        }
-        return;
-    }
-    if (e->button() != Qt::LeftButton || !box_)
-        return;
-    auto a = *box_;
-    auto b = e->pos();
-    box_.reset();
-    const auto click = (a - b).manhattanLength() <= 4;
-    const auto crossing = click || b.x() < a.x();
-    if (click)
-    {
-        a = b - QPoint(4, 4);
-        b += QPoint(4, 4);
-    }
-    try
-    {
-        const auto ratio = devicePixelRatioF();
-        const auto ids = view.select(a * ratio, b * ratio, crossing);
-        session.select(ids, e->modifiers().testFlag(Qt::ShiftModifier), e->modifiers().testFlag(Qt::ControlModifier));
-        if (changed)
-            changed();
-    }
-    catch (const std::exception &error)
-    {
-        report(error);
-    }
-    update();
-}
-
-void Canvas::wheelEvent(QWheelEvent *e)
-{
-    if (!ready())
-        return;
-    try
-    {
-        view.zoomAt(e->position() * devicePixelRatioF(), std::pow(1.2, e->angleDelta().y() / 120.0));
-        refresh();
-    }
-    catch (const std::exception &error)
-    {
-        report(error);
-    }
-}
-
 void Canvas::keyPressEvent(QKeyEvent *e)
 {
     if (e->key() == Qt::Key_Escape)
     {
-        if (tool_ == Tool::Select && !box_)
+        if (tool_ == Tool::Select && !box_ && !orbit_ && !pan_)
             session.select({}, false, false);
         activate(Tool::Select);
         if (changed)

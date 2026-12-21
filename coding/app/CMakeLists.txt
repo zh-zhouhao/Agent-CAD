@@ -26,6 +26,8 @@ add_library(cad_workspace STATIC
     workspace/workspace_panels.cpp
     # drawing
     drawing/canvas.cpp
+    drawing/canvas_navigation.cpp
+    drawing/canvas_pointer.cpp
     drawing/canvas.h
     drawing/drafting_dialogs.cpp
     drawing/snap_index.cpp
@@ -43,6 +45,8 @@ add_library(cad_workspace STATIC
     scripting/script_controller.cpp
     scripting/script_controller.h
     # ui
+    ui/view_bar.h
+    ui/view_bar.cpp
     ui/view_cube.h
     ui/view_cube.cpp
     ui/spatial_overlay.cpp
@@ -91,7 +95,7 @@ if(BUILD_TESTING)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
     find_package(Qt5Network CONFIG REQUIRED)
     find_package(Qt5Test CONFIG REQUIRED)
-    add_executable(workspace_tests tests/workspace_test.cpp tests/python_cases.cpp tests/examples_test.cpp tests/assistant_test.cpp tests/recording_test.cpp)
+    add_executable(workspace_tests tests/spatial_interaction_test.cpp tests/workspace_test.cpp tests/python_cases.cpp tests/examples_test.cpp tests/assistant_test.cpp tests/recording_test.cpp)
     add_dependencies(workspace_tests Agent-CAD)
     target_compile_definitions(workspace_tests PRIVATE AGENTCAD_TEST_SCRIPT_ROOT=L"${AGENTCAD_ROOT}/python")
     target_link_libraries(workspace_tests PRIVATE cad_workspace Agent-CAD::Assistant ads::qtadvanceddocking-qt5 Qt5::Network Qt5::Test GTest::gtest)

@@ -194,9 +194,14 @@ void Workspace::buildActions()
     dialogAction(spatial, "intersect", Glyph::Mirror, "交集…", "INTERSECT");
     spatial->addSeparator();
     auto *view = menuBar()->addMenu("视图(&V)");
+    dialogAction(view, "mode2d", Glyph::Grid, "二维绘图", "MODE2D");
+    dialogAction(view, "mode3d", Glyph::Block, "三维建模", "MODE3D");
+    for (const auto id : {"mode2d", "mode3d"})
+        actions_->get(id)->setCheckable(true);
+    view->addSeparator();
     auto *directions = view->addMenu("标准视图");
     action(directions, "iso", Glyph::Block, "等轴测", QKeySequence("Ctrl+Alt+I"), [this] { command("VISO"); });
-    action(directions, "top", Glyph::Grid, "俯视 / XY 绘图", QKeySequence("Ctrl+Alt+T"), [this] { command("VTOP"); });
+    action(directions, "top", Glyph::Grid, "俯视", QKeySequence("Ctrl+Alt+T"), [this] { command("VTOP"); });
     dialogAction(directions, "front", Glyph::Rectangle, "正视", "VFRONT");
     dialogAction(directions, "right", Glyph::Rectangle, "右视", "VRIGHT");
     dialogAction(directions, "left", Glyph::Rectangle, "左视", "VLEFT");
@@ -290,14 +295,13 @@ void Workspace::buildActions()
                    "三维    BOX 0,0,0 100 60 10    CYLINDER 10,10,-1 3 12    SPHERE 0,0,15 5\n"
                    "选轮廓后 EXTRUDE 10。选一个实体后 ROTATE3D 0,0,0 1,0,0 90。\n"
                    "选两个实体后 INTERFERE 检查干涉，三维菜单可执行并集、差集或交集。\n"
-                   "VISO 等轴测，VTOP 俯视，VFRONT 正视，VRIGHT 右视。Shift + 中键拖动旋转视图。\n"
+                   "VISO 等轴测，VTOP 俯视，VFRONT 正视，VRIGHT 右视。拖动立方体、Alt + 左键或 Shift + 中键旋转视图。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
                    "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\n"
                    "SHADE 实体着色，HIDE 消隐，WIREFRAME 线框。\n"
                    "Open CASCADE Technology  ·  工程 .agcad  ·  实体交换 STEP\n"
-                   "OCCT © Open CASCADE SAS，LGPL 2.1 及 OCCT 例外条款。"
-               );
+                   "OCCT © Open CASCADE SAS，LGPL 2.1 及 OCCT 例外条款。");
            });
 
     auto *bar = toolsBar_ = addToolBar("常用工具");
@@ -405,6 +409,10 @@ void Workspace::syncActions()
     auto *page = current();
     const bool selected = page && !page->session.selection().empty();
     actions_->get("shade")->setEnabled(page != nullptr);
+    for (const auto id : {"mode2d", "mode3d"})
+        actions_->get(id)->setEnabled(page != nullptr);
+    actions_->get("mode2d")->setChecked(page && !page->spatialMode());
+    actions_->get("mode3d")->setChecked(page && page->spatialMode());
     actions_->get("step")->setEnabled(page && !page->session.busy() &&
                                       std::any_of(page->session.model().entities.begin(), page->session.model().entities.end(),
                                                   [](const auto &item) { return std::holds_alternative<SolidInfo>(item.second.geometry); }));

@@ -11,7 +11,7 @@ class ViewCube
 public:
     ViewCube(QSize canvas, ViewAngles angles);
     QString commandAt(QPointF point) const;
-    void paint(QPainter &painter, QPointF cursor, bool hidden, bool shaded = false) const;
+    void paint(QPainter &painter, QPointF cursor) const;
     static QRect area(QSize canvas);
 
 private:

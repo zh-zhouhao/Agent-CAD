@@ -53,7 +53,7 @@ QString ViewCube::commandAt(QPointF point) const
     return {};
 }
 
-void ViewCube::paint(QPainter &p, QPointF cursor, bool hidden, bool shaded) const
+void ViewCube::paint(QPainter &p, QPointF cursor) const
 {
     if (faces_.empty())
         return;
@@ -89,7 +89,7 @@ void ViewCube::paint(QPainter &p, QPointF cursor, bool hidden, bool shaded) cons
     button(iso_, "等轴测");
     button(top_, "俯视");
     p.setPen(QColor("#afc2d3"));
-    p.drawText(iso_.united(top_).translated(0, 23), Qt::AlignCenter, shaded ? "着色" : hidden ? "消隐" : "线框");
+    p.drawText(iso_.united(top_).translated(0, 23), Qt::AlignCenter, "拖动旋转视角");
     p.restore();
 }
 } // namespace agentcad::ui

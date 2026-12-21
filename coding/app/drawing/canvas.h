@@ -4,13 +4,18 @@
 #include <QTimer>
 #include <QUuid>
 #include <QWidget>
-#include <functional>
-#include <optional>
 #include <agentcad/commands/session.h>
 #include <agentcad/occt/viewport.h>
+#include <functional>
+#include <optional>
 
 namespace agentcad
 {
+namespace ui
+{
+class ViewBar;
+}
+
 class Canvas final : public QWidget
 {
 public:
@@ -84,7 +89,17 @@ public:
     }
 
     void refresh(bool fit = false);
-    void setView(ViewAngles angles, bool fit = true, bool hidden = false);
+    void setView(ViewAngles angles);
+
+    bool spatialMode() const
+    {
+        return spatial_;
+    }
+
+    ViewAngles orientation() const
+    {
+        return angles_;
+    }
 
     bool topView() const
     {
@@ -100,6 +115,7 @@ public:
 
 protected:
     void leaveEvent(QEvent *) override;
+    void focusOutEvent(QFocusEvent *) override;
     void hideEvent(QHideEvent *) override;
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
@@ -151,12 +167,40 @@ private:
     double assistantOriginalRadius_ = 0;
     std::optional<QPoint> box_, pan_;
     QPoint cursor_;
+
+    struct Camera
+    {
+        occt::Framing frame;
+        ViewAngles angles;
+        bool hidden, shaded;
+    };
+
+    // 模式决定工具和交互，朝向仅决定投影。三维俯视仍然允许空间编辑。
+    ui::ViewBar *viewBar_ = nullptr;
+    bool spatial_ = false;
+    std::optional<Camera> planCamera_, spaceCamera_;
+    void switchMode(bool spatial, bool fit = false, std::optional<ViewAngles> preset = {});
+    void applyCamera(bool fit);
+    void syncViewBar();
+    bool viewCommand(const QString &token);
     bool showViewCube() const;
-    QString pressedView_;
+
+    struct Orbit
+    {
+        Qt::MouseButton button;
+        QPoint start;
+        ViewAngles original;
+        QString face;
+        bool moved = false;
+        bool enteredSpace = false;
+    };
+
+    std::optional<Orbit> orbit_;
+    void updateOrbit(QPoint position, bool preview);
+    void cancelGesture();
     std::optional<std::size_t> spatialRevision_;
     bool visibleSolid_ = false;
     ViewAngles angles_;
-    bool orbiting_ = false;
     bool hidden_ = false, shaded_ = false;
     bool initial_ = true;
 };

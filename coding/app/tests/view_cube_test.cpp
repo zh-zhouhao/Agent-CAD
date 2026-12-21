@@ -39,7 +39,7 @@ TEST(ViewCube, PaintAndHitTestAgreeAtHighDpi)
         image.setDevicePixelRatio(scale);
         image.fill(QColor("#18212d"));
         QPainter painter(&image);
-        cube.paint(painter, hover, false);
+        cube.paint(painter, hover);
         painter.end();
         const auto sample = hover + QPointF(10, 0);
         EXPECT_EQ(cube.commandAt(sample), "VRIGHT");
