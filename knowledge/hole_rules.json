@@ -5,7 +5,7 @@
       "id": "EX-FLANGE-08",
       "version": "1.0",
       "title": "八孔法兰 · 示例",
-      "source": "Agent-ODA 法兰案例 / 默认 FLANGE，非企业标准",
+      "source": "Agent-CAD 法兰案例 / 默认 FLANGE，非企业标准",
       "keywords": [
         "法兰",
         "螺栓孔",
@@ -35,7 +35,7 @@
       "id": "EX-PLATE4",
       "version": "1.0",
       "title": "四孔板 · 示例",
-      "source": "Agent-ODA 录制模板 / PLATE4，非企业标准",
+      "source": "Agent-CAD 录制模板 / PLATE4，非企业标准",
       "keywords": [
         "四孔板",
         "安装孔",
@@ -63,7 +63,7 @@
       "id": "EX-PLATE",
       "version": "1.0",
       "title": "定位孔 · 示例",
-      "source": "Agent-ODA 四孔板 / PLATE，非企业标准",
+      "source": "Agent-CAD 四孔板 / PLATE，非企业标准",
       "keywords": [
         "HOLES",
         "定位孔",

@@ -59,36 +59,38 @@ add_library(cad_workspace STATIC
 get_target_property(workspace_sources cad_workspace SOURCES)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${workspace_sources})
 target_link_libraries(cad_workspace
-    PUBLIC Agent-ODA::Commands Qt5::Widgets
-    PRIVATE Agent-ODA::Assistant ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings Advapi32)
+    PUBLIC Agent-CAD::Commands Qt5::Widgets
+    PRIVATE Agent-CAD::Assistant ads::qtadvanceddocking-qt5 absl::flat_hash_map absl::strings Advapi32)
 target_include_directories(cad_workspace PUBLIC .)
 add_custom_target(cad_knowledge ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:cad_python>/knowledge"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PYTHONODA_ROOT}/knowledge/hole_rules.json"
         "$<TARGET_FILE_DIR:cad_python>/knowledge/hole_rules.json" VERBATIM)
-set_target_properties(cad_knowledge PROPERTIES FOLDER "Agent-ODA/Assistant")
+set_target_properties(cad_knowledge PROPERTIES FOLDER "Agent-CAD/Assistant")
 add_dependencies(cad_workspace cad_python cad_knowledge)
 target_compile_definitions(cad_workspace PUBLIC CAD_PRODUCT_NAME="${PROJECT_NAME}")
-add_executable(Agent-ODA WIN32 main.cpp)
-target_link_libraries(Agent-ODA PRIVATE cad_workspace Qt5::WinMain)
+# Windows 资源与桌面标题使用同一产品名称和版本，确保资源管理器也显示当前名称。
+configure_file(product.rc.in "${CMAKE_CURRENT_BINARY_DIR}/product.rc" @ONLY)
+add_executable(Agent-CAD WIN32 main.cpp "${CMAKE_CURRENT_BINARY_DIR}/product.rc")
+target_link_libraries(Agent-CAD PRIVATE cad_workspace Qt5::WinMain)
 set(runtime_dirs)
 if(PYTHONODA_WITH_ODA)
     get_target_property(runtime_dirs ODA::Drawings ODA_RUNTIME_DIRS)
 elseif(NOT PYTHONODA_CAD_DEBUG)
     list(APPEND runtime_dirs "$<TARGET_FILE_DIR:TKernel>")
-    file(GENERATE OUTPUT "$<TARGET_FILE_DIR:Agent-ODA>/kernel-home.txt" CONTENT "$<TARGET_FILE_DIR:TKernel>")
+    file(GENERATE OUTPUT "$<TARGET_FILE_DIR:Agent-CAD>/kernel-home.txt" CONTENT "$<TARGET_FILE_DIR:TKernel>")
 endif()
 set(plugins "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<$<CONFIG:Debug>:debug/>plugins")
 list(PREPEND runtime_dirs "${python_home}")
-set_target_properties(cad_workspace Agent-ODA PROPERTIES FOLDER "Agent-ODA/Desktop")
-set_target_properties(Agent-ODA PROPERTIES
+set_target_properties(cad_workspace Agent-CAD PROPERTIES FOLDER "Agent-CAD/Desktop")
+set_target_properties(Agent-CAD PROPERTIES
     VS_DEBUGGER_ENVIRONMENT "PATH=$<TARGET_FILE_DIR:Qt5::Core>;${runtime_dirs};%PATH%\nQT_PLUGIN_PATH=${plugins}")
 if(BUILD_TESTING)
     # 独立绘制导航立方体，测试六个方向的点击区域，不初始化 DWG 数据库。
     add_executable(view_cube_tests tests/view_cube_test.cpp ui/view_cube.cpp)
     target_include_directories(view_cube_tests PRIVATE .)
-    target_link_libraries(view_cube_tests PRIVATE Agent-ODA::Core Qt5::Gui GTest::gtest)
-    set_target_properties(view_cube_tests PROPERTIES FOLDER "Agent-ODA/Tests")
+    target_link_libraries(view_cube_tests PRIVATE Agent-CAD::Core Qt5::Gui GTest::gtest)
+    set_target_properties(view_cube_tests PROPERTIES FOLDER "Agent-CAD/Tests")
     add_test(NAME Spatial.ViewCube COMMAND view_cube_tests)
     set_tests_properties(Spatial.ViewCube PROPERTIES LABELS "ui"
         ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_PLUGIN_PATH=${plugins}"
@@ -96,17 +98,17 @@ if(BUILD_TESTING)
     find_package(Qt5Network CONFIG REQUIRED)
     find_package(Qt5Test CONFIG REQUIRED)
     add_executable(workspace_tests tests/workspace_test.cpp tests/python_cases.cpp tests/examples_test.cpp tests/assistant_test.cpp tests/recording_test.cpp)
-    add_dependencies(workspace_tests Agent-ODA)
+    add_dependencies(workspace_tests Agent-CAD)
     target_compile_definitions(workspace_tests PRIVATE PYTHONODA_TEST_SCRIPT_ROOT=L"${PYTHONODA_ROOT}/python")
-    target_link_libraries(workspace_tests PRIVATE cad_workspace Agent-ODA::Assistant ads::qtadvanceddocking-qt5 Qt5::Network Qt5::Test GTest::gtest)
-    set_target_properties(workspace_tests PROPERTIES FOLDER "Agent-ODA/Tests")
+    target_link_libraries(workspace_tests PRIVATE cad_workspace Agent-CAD::Assistant ads::qtadvanceddocking-qt5 Qt5::Network Qt5::Test GTest::gtest)
+    set_target_properties(workspace_tests PROPERTIES FOLDER "Agent-CAD/Tests")
     add_test(NAME Desktop.Workspace COMMAND workspace_tests)
     # 单独进程在创建 QApplication 前设置缩放，不与常规截图和 DWG 样例共用目录。
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
     add_test(NAME Desktop.HighDpi COMMAND workspace_tests
         --gtest_filter=Workspace.KeepsToolbarInSyncWithCommandsAndDocumentSwitches:Workspace.ExercisesCommandInputSelectionCopyAndDocumentSwitch:Workspace.Drafting*:PythonHost.*:PythonExamples.*:CadAssistant.*:DrawingRecorder.*
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dpi150")
-    add_test(NAME Desktop.Startup COMMAND Agent-ODA --check-startup)
+    add_test(NAME Desktop.Startup COMMAND Agent-CAD --check-startup)
     list(REVERSE runtime_dirs)
     list(TRANSFORM runtime_dirs PREPEND "PATH=path_list_prepend:")
     set_tests_properties(Desktop.Workspace Desktop.Startup Desktop.HighDpi PROPERTIES

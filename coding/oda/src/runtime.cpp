@@ -30,7 +30,7 @@ detail::RuntimeState::RuntimeState()
     services.disableOutput(true);
     odInitialize(&services);
     // 在首次读图前选择建模器，避免同一数据库混用不同的几何实现。
-#ifdef AGENT_ODA_HAS_SPATIAL
+#ifdef AGENT_CAD_HAS_SPATIAL
     if (loadModeler(OdSpaModelerModuleName))
         return;
     std::fputs("ODA Spatial unavailable, trying ModelerGeometry\n", stderr);

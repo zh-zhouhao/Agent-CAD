@@ -54,7 +54,7 @@ OdDbObjectId textStyle(OdDbDatabase *db)
 {
     // 使用独立样式，不能改动来图的 Standard 或修改已有文字的外观。
     OdDbTextStyleTablePtr table = db->getTextStyleTableId().safeOpenObject();
-    const OdString name(L"Agent-ODA-CJK");
+    const OdString name(L"Agent-CAD-CJK");
     if (table->has(name))
         return table->getAt(name);
     table->upgradeOpen();

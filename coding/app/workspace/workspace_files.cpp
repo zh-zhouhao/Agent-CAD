@@ -18,8 +18,8 @@ namespace
 {
 #ifdef AGENT_OCCT
 constexpr auto recentKey = "recentOcct";
-constexpr auto nativeFilter = "Agent-ODA 工程 (*.agcad)";
-constexpr auto openFilter = "工程和三维实体 (*.agcad *.step *.stp);;Agent-ODA 工程 (*.agcad);;STEP 实体 (*.step *.stp)";
+constexpr auto nativeFilter = "Agent-CAD 工程 (*.agcad)";
+constexpr auto openFilter = "工程和三维实体 (*.agcad *.step *.stp);;Agent-CAD 工程 (*.agcad);;STEP 实体 (*.step *.stp)";
 #else
 constexpr auto recentKey = "recent";
 constexpr auto nativeFilter = "DWG 图纸 (*.dwg)";

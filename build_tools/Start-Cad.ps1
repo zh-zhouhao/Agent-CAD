@@ -13,7 +13,7 @@ $preset = 'vs2022-x64-' + $Configuration.ToLowerInvariant()
 $deps = "$root/3rd/vcpkg/vcpkg_installed-$triplet/$triplet"
 if ($Configuration -eq 'Debug') { $deps = "$deps/debug" }
 $bin = "$root/build/$triplet/out/$preset/bin/$Configuration"
-$exe = "$bin/Agent-ODA.exe"
+$exe = "$bin/Agent-CAD.exe"
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "请先构建 $preset" }
 $python = (Get-Content -LiteralPath "$bin/python-home.txt" -Raw).Trim()
 if (!(Test-Path -LiteralPath "$python/python313.dll" -PathType Leaf)) { throw "缺少 CPython 3.13 运行库，请检查安装或重新配置工程" }

@@ -33,7 +33,7 @@ class _Console:
     def remember(self, key, source):
         # 为控制台中定义的函数保留近期源码，后续异常仍能指向原输入行。
         self.counter += 1
-        name = f"<Agent-ODA {key[:8]} [{self.counter}]>"
+        name = f"<Agent-CAD {key[:8]} [{self.counter}]>"
         while len(self.sources) >= 32:
             linecache.cache.pop(self.sources.popleft(), None)
         self.sources.append(name)

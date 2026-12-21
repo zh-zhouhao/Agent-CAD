@@ -246,7 +246,7 @@ def build(request):
         body += ["", *transform]
     body += ["", 'with doc.transaction("回放绘图录制"):']
     body += ["    " + line for line in _operations(steps, names, bool(transform))]
-    source = ["# 由 Agent-ODA 绘图录制器生成。请在 CAD 宿主中运行。", "import cad"]
+    source = ["# 由 Agent-CAD 绘图录制器生成。请在 CAD 宿主中运行。", "import cad"]
     if rows:
         source.append("from math import isfinite")
     source += ["", "", f"def draw_recording({signature}):"]

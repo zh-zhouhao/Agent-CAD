@@ -1,4 +1,4 @@
-"""Agent-ODA 编辑器提示。实现只在宿主进程内可用。"""
+"""Agent-CAD 编辑器提示。实现只在宿主进程内可用。"""
 from contextlib import AbstractContextManager
 from typing import Callable, Iterator, Protocol, Sequence, NamedTuple, Iterable
 

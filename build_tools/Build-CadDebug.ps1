@@ -12,7 +12,7 @@ function Build-CadTarget([string]$Preset, [string]$Target) {
     $build = "$root/build/$triplet/out/$Preset"
     $stamp = "$build/CMakeFiles/generate.stamp"
     # CMake 生成的 ZERO_CHECK 跟踪源目录的构建脚本和依赖清单。预设变动需要显式重新配置。
-    if ($Configure -or !(Test-Path -LiteralPath "$build/Agent-ODA.sln") -or !(Test-Path -LiteralPath $stamp) -or
+    if ($Configure -or !(Test-Path -LiteralPath "$build/Agent-CAD.sln") -or !(Test-Path -LiteralPath $stamp) -or
         (Get-Item 'CMakePresets.json').LastWriteTimeUtc -gt (Get-Item -LiteralPath $stamp).LastWriteTimeUtc) {
         cmake --preset $Preset
         if ($LASTEXITCODE) { throw "CMake 配置失败 $Preset" }
@@ -23,7 +23,7 @@ function Build-CadTarget([string]$Preset, [string]$Target) {
 
 Push-Location "$root/coding"
 try {
-    Build-CadTarget 'vs2022-x64-debug' 'Agent-ODA'
+    Build-CadTarget 'vs2022-x64-debug' 'Agent-CAD'
 }
 finally {
     Pop-Location
