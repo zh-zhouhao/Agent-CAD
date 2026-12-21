@@ -144,6 +144,7 @@ flowchart TD
 | 工程导览 | [目录、模块和常用操作链路](docs/01_工程结构与OCCT开发指南.md) |
 | 桌面使用 | [文件保存与恢复](docs/02_宿主操作与验证记录.md) · [工作区布局](docs/03_工程工作区操作与界面架构.md) |
 | 三维建模 | [建模命令、视图与 Python 接口](docs/10_三维实体建模与Python接口.md) · [四孔安装板](python/examples/mounting_plate_3d.py) |
+| 开发路线 | [当前能力、缺口与分阶段验收目标](docs/12_三维CAD功能缺口与建设路线.md) |
 | 工程绘图 | [几何与编辑](docs/04_二维绘图编辑与Python接口.md) · [标注、块与阵列](docs/07_二维工程制图与Python接口.md) |
 | Python 开发 | [交互控制台](docs/05_Python交互控制台.md) · [绘图录制与模板](docs/06_绘图录制与Python模板.md) · [插件与脚本案例](docs/08_Python插件与脚本案例.md) |
 | 智能辅助 | [助手与网关](docs/09_CAD内置AI助手与知识库.md) · [知识库维护](knowledge/README.md) |
