@@ -146,9 +146,11 @@ void Workspace::sync()
         if (solid->extents)
         {
             const auto low = solid->extents->minimum, high = solid->extents->maximum;
+            const auto edit = model.layers.at(item.layer).locked ? QString{} : QString("EDIT3D");
+            entry("中心 XYZ", formatPoint(solid->extents->center()), edit);
             entry("最小点 XYZ", formatPoint(low));
             entry("最大点 XYZ", formatPoint(high));
-            entry("包围盒尺寸", formatPoint({high.x - low.x, high.y - low.y, high.z - low.z}));
+            entry("包围盒尺寸", formatPoint({high.x - low.x, high.y - low.y, high.z - low.z}), edit);
         }
         entry("体积（单位³）", solid->volume ? QString::number(*solid->volume, 'g', 12) : QString("不可用"));
     }

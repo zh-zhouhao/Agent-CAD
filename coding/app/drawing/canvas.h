@@ -120,6 +120,7 @@ protected:
     void hideEvent(QHideEvent *) override;
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
@@ -127,6 +128,7 @@ protected:
     void keyPressEvent(QKeyEvent *) override;
 
 private:
+    void editSolidDialog();
     bool draftingDialog(const QString &token);
     void blockManager();
     Handle pickLine(Point3d point, bool skipBoundaries);

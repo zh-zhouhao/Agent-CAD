@@ -60,15 +60,6 @@ Handles handles(const Session &session, const occt::Viewport &view, double ratio
     return result;
 }
 
-std::optional<Handle> pick(const occt::Viewport &view, QPoint cursor, double ratio)
-{
-    // 着色视图先读最前方的真实表面。线框或轮廓附近只有一个明确目标时才允许直接拖动。
-    if (auto hit = view.surfaceAt(cursor * ratio))
-        return hit;
-    const QPoint pad(4, 4);
-    const auto ids = view.select((cursor - pad) * ratio, (cursor + pad) * ratio, true);
-    return ids.size() == 1 ? std::optional<Handle>(ids.front()) : std::nullopt;
-}
 } // namespace
 
 MoveGesture::MoveGesture(const Session &session, const occt::Viewport &view, QPoint start, double ratio)
@@ -92,7 +83,7 @@ std::optional<MoveGesture> MoveGesture::begin(const Session &session, const occt
             }
     }
 
-    drag.hit_ = pick(view, start, ratio);
+    drag.hit_ = view.pick(start * ratio, qRound(4 * ratio));
     if (!drag.hit_)
         return {};
     const auto hit = *drag.hit_;

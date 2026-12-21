@@ -596,6 +596,12 @@ void Canvas::execute(const QString &command)
                           overlap ? "存在重叠体积" : "未发现重叠体积"));
         return;
     }
+    if (token == "EDIT3D")
+    {
+        cancelPreview();
+        editSolidDialog();
+        return;
+    }
     if (draftingDialog(token))
         return;
     static const std::pair<const char *, Tool> tools[] = {{"MIRROR", Tool::Mirror},

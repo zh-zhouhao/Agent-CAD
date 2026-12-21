@@ -373,6 +373,16 @@ QPainterPath Viewport::outline(Handle id) const
     return item == impl_->paths.end() ? QPainterPath{} : impl_->screen().map(item->second);
 }
 
+std::optional<Handle> Viewport::pick(QPoint pixel, int radius) const
+{
+    // 着色视图优先拾取最前面的表面。线框附近仅有一个明确目标时才允许直接编辑。
+    if (auto id = surfaceAt(pixel))
+        return id;
+    const QPoint pad(radius, radius);
+    const auto ids = select(pixel - pad, pixel + pad, true);
+    return ids.size() == 1 ? std::optional<Handle>(ids.front()) : std::nullopt;
+}
+
 std::optional<Handle> Viewport::surfaceAt(QPoint pixel) const
 {
     impl_->refresh();

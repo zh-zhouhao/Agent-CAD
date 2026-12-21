@@ -1,6 +1,11 @@
 #include "workspace/workspace.h"
 #include <QApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QLineEdit>
 #include <QMouseEvent>
+#include <QPushButton>
+#include <QTableWidget>
 #include <QTest>
 #include <QToolButton>
 #include <gtest/gtest.h>
@@ -190,5 +195,67 @@ TEST(Workspace, DraftingGroupDragHonorsSelectionRevisionAndPlanarTools)
     const auto edge = std::get<Line>(session.model().entities.at(line).geometry);
     EXPECT_EQ(pixel(edge.start), pixel({0, 60}) + delta);
     EXPECT_EQ(edge.start.z, 0);
+}
+
+TEST(Workspace, DraftingDoubleClickEditsSolidDimensionsAndCenterTogether)
+{
+    Workspace window;
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1340, 870);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &session = page->session;
+    page->execute("BOX 0,0,0 60 40 20");
+    const auto id = *session.selection().begin();
+    const auto revision = session.revision();
+    session.startRecording();
+    bool edited = false;
+    QTimer::singleShot(0, page,
+                       [&]
+                       {
+                           auto *form = page->findChild<QDialog *>("solidEditor");
+                           if (!form)
+                               return;
+                           auto *size = form->findChild<QLineEdit *>("solidSizeX");
+                           auto *z = form->findChild<QLineEdit *>("solidCenterZ");
+                           auto *apply = form->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+                           size->setText("0");
+                           apply->click();
+                           EXPECT_TRUE(form->isVisible());
+                           EXPECT_EQ(session.revision(), revision);
+                           size->setText("75");
+                           z->setText("22");
+                           EXPECT_TRUE(form->grab().save("solid-editor.png"));
+                           apply->click();
+                           if (form->isVisible())
+                               form->reject();
+                           else
+                               edited = true;
+                       });
+    const auto p = page->view.project({30, 20, 10}) / page->devicePixelRatioF();
+    QTest::mouseDClick(page, Qt::LeftButton, Qt::NoModifier, p.toPoint());
+    ASSERT_TRUE(edited);
+    const auto &solid = std::get<SolidInfo>(session.model().entities.at(id).geometry);
+    EXPECT_NEAR(solid.extents->size().x, 75, 1e-5);
+    EXPECT_NEAR(solid.extents->center().z, 22, 1e-5);
+    ASSERT_TRUE(page->ready());
+    const auto log = session.stopRecording();
+    ASSERT_EQ(log.size(), 1u);
+    EXPECT_EQ(log[0].edits.size(), 2u);
+    auto *grid = window.findChild<QTableWidget *>("properties");
+    ASSERT_TRUE(grid);
+    const auto items = grid->findItems("中心 XYZ", Qt::MatchExactly);
+    ASSERT_EQ(items.size(), 1);
+    EXPECT_EQ(grid->item(items[0]->row(), 1)->data(Qt::UserRole).toString(), "EDIT3D");
+    page->execute("UNDO");
+    EXPECT_EQ(session.revision(), revision);
+    EXPECT_THROW(page->execute("SCALE3D -2"), std::invalid_argument);
+    EXPECT_THROW(page->execute("SCALE3D 1,2"), std::invalid_argument);
+    EXPECT_THROW(page->execute("SCALE3D 0,1,1"), std::invalid_argument);
+    EXPECT_EQ(session.revision(), revision);
+    page->execute("SCALE3D 2,1,0.5");
+    EXPECT_NEAR(std::get<SolidInfo>(session.model().entities.at(id).geometry).extents->size().x, 120, 1e-5);
 }
 } // namespace agentcad

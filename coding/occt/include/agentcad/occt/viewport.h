@@ -35,6 +35,7 @@ public:
     [[nodiscard]] Vector3d screenDisplacement(QPointF pixels) const;
     [[nodiscard]] QPointF projectVector(Vector3d delta) const;
     [[nodiscard]] QPainterPath outline(Handle id) const;
+    [[nodiscard]] std::optional<Handle> pick(QPoint pixel, int radius) const;
     [[nodiscard]] std::optional<Handle> surfaceAt(QPoint pixel) const;
     [[nodiscard]] QPointF project(Point3d point) const;
     [[nodiscard]] Point3d onPlane(QPointF pixel) const;

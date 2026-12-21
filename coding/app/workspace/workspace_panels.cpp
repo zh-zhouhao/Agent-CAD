@@ -160,13 +160,18 @@ QWidget *Workspace::createProperties()
                 const auto text = properties_->item(row, 1)->data(Qt::UserRole).toString();
                 if (text.isEmpty())
                     return;
+                if (text == "EDIT3D")
+                {
+                    command(text);
+                    return;
+                }
                 input_->setText(text);
                 focusCommand();
                 const auto start = text.indexOf(' ') + 1;
                 input_->setSelection(start, text.size() - start);
             });
     right->addWidget(properties_, 3);
-    auto *help = new QLabel("双击绿色数值，在命令行编辑");
+    auto *help = new QLabel("双击绿色数值编辑属性");
     help->setObjectName("muted");
     right->addWidget(help);
     return panel;

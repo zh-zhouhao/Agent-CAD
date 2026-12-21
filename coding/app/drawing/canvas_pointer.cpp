@@ -14,6 +14,33 @@ void Canvas::focusOutEvent(QFocusEvent *event)
     QWidget::focusOutEvent(event);
 }
 
+void Canvas::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    if (spatial_ && !drawingTool() && ready() && e->button() == Qt::LeftButton && !e->modifiers() &&
+        ui::ViewCube(size(), angles_).commandAt(e->localPos()).isEmpty())
+    {
+        try
+        {
+            const auto ratio = devicePixelRatioF();
+            const auto id = view.pick(e->pos() * ratio, qRound(4 * ratio));
+            if (id && std::holds_alternative<SolidInfo>(session.model().entities.at(*id).geometry))
+            {
+                session.select({*id}, false, false);
+                if (changed)
+                    changed();
+                execute("EDIT3D");
+                return;
+            }
+        }
+        catch (const std::exception &error)
+        {
+            report(error);
+            return;
+        }
+    }
+    QWidget::mouseDoubleClickEvent(e);
+}
+
 void Canvas::mousePressEvent(QMouseEvent *e)
 {
     cursor_ = e->pos();
