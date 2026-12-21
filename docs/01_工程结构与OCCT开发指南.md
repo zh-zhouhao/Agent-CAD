@@ -9,7 +9,7 @@
 | 目录 | 职责 | 首先阅读 |
 | --- | --- | --- |
 | `build_tools`、`coding/cmake` | 编译、运行、设置工具链和输出目录 | [预设](../coding/CMakePresets.json) · [启动脚本](../build_tools/Start-Cad.ps1) |
-| `package_tools` | vcpkg 清单、共享 overlay 与 zhpkg 预编译包 | [清单](../package_tools/vcpkg.json) · [安装方法](../package_tools/zhpkg/README.md) |
+| `package_tools` | vcpkg 清单、共享 overlay 与预编译端口 | [清单](../package_tools/vcpkg.json) · [安装方法](../package_tools/README.md) |
 | `coding/core` | 坐标、几何约束、捕捉、编辑数据和模型快照 | [Edit](../coding/core/include/agentcad/core/edit.h) · [ModelSnapshot](../coding/core/include/agentcad/core/model_snapshot.h) |
 | `coding/occt` | 原生模型、事务历史、B-Rep、视口、工程和 STEP 编解码 | [Document](../coding/occt/document.cpp) · [Model 与 Scene](../coding/occt/model.h) |
 | `coding/storage` | Windows 文件句柄、文件指纹、同卷暂存和备份 | [打开保护](../coding/storage/src/drawing_source_win.cpp) · [安全发布](../coding/storage/src/publish_copy_win.cpp) |
@@ -20,9 +20,9 @@
 | `python/examples`、`python/plugins` | 直接运行的脚本和可加载的命令插件 | [案例清单](08_Python插件与脚本案例.md) |
 | `tools/project_audit` | 检查工程文件头和原件字节摘要 | [命令行入口](../tools/project_audit/main.cpp) |
 
-自定义端口与三元组统一在 `package_tools/vcpkg-overlay` 子模块中维护。Agent-CAD 使用该仓库的 `agent-cad` 分支维护 `pybind11-headers` 等端口。主工程锁定具体提交，构建时无须手动切换子模块分支。后续更新端口时，先在子模块提交并推送，再在主工程提交子模块引用。
+自定义端口与三元组统一在 `package_tools/vcpkg-overlay` 子模块中维护。Agent-CAD 使用该仓库的 `agent-cad` 分支维护 `occt-prebuilt`、`pybind11-headers` 等端口。主工程锁定具体提交，构建时无须手动切换子模块分支。后续更新端口时，先在子模块提交并推送，再在主工程提交子模块引用。
 
-`3rd`、`build` 是本机依赖和生成目录。Git 跟踪清单、安装脚本与源码。`cad_occt` 私有链接 OCCT 工具库，公开头文件只暴露文档和视口操作。`cad_drafting` 与 `cad_python` 使用核心编辑类型，脚本端无需加载建模头文件。
+`3rd`、`build` 是本机依赖和生成目录。Git 跟踪清单、子模块版本与源码。`cad_occt` 私有链接 `occt-prebuilt::occt-prebuilt`，公开头文件只暴露文档和视口操作。`cad_drafting` 与 `cad_python` 使用核心编辑类型，脚本端无需加载建模头文件。
 
 ## 2　每张图由谁管理
 
@@ -98,7 +98,7 @@ foreach ($config in 'release', 'debug') {
 
 ## 5　本机验证范围
 
-2026 年 12 月 21 日，Windows x64、MSVC v143、CPython 3.13.1。公共依赖通过 vcpkg 清单和自定义 triplet 安装，OCCT 使用 zhpkg 管理的 7.9.1 双配置开发包。
+2026 年 12 月 21 日，Windows x64、MSVC v143、CPython 3.13.1。vcpkg 使用 `x64-windows-md-zh` 和项目清单安装依赖，`occt-prebuilt` 提供 OCCT 7.9.1 双配置库。
 
 | 检查项目 | Release | Debug |
 | --- | --- | --- |
@@ -107,4 +107,6 @@ foreach ($config in 'release', 'debug') {
 | 指定不存在的工程 | 返回 2 | 返回 2 |
 | `project_audit` 与原件 SHA-256 对照 | 一致 | 一致 |
 
-检查两种配置的导入表，桌面程序使用 `TKernel`、`TKDESTEP`、`TKHLR` 等组件，`cad_python.dll` 加载 `python313.dll` 并导出 `createCadPythonV8`。备用 vcpkg 源码路线已验证清单能解析到 `opencascade 7.9.1`，尚未完成该路线的全量编译与运行验证。
+检查两种配置的导入表，桌面程序使用 `TKernel`、`TKDESTEP`、`TKHLR` 等组件，`cad_python.dll` 加载 `python313.dll` 并导出 `createCadPythonV8`。独立端口测试在 Debug、Release 和 RelWithDebInfo 下完成长方体 STEP 写入与回读，体积均为 24。
+
+端口安装验证使用通过 SHA-512 校验的本机原始 ZIP，启用 `--enforce-port-checks` 后在独立前缀安装，再由主工程从 vcpkg 二进制缓存还原。两份官方归档均核对了发布资产大小和 API 分段响应，本次未完成从空下载缓存开始的全量联网测试。

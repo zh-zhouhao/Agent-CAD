@@ -171,7 +171,7 @@ print("对象数量", len(doc.model_space))
 | 构建工具 | Git、CMake 3.25 或更高版本、PowerShell 7，确保 `git`、`cmake`、`ctest`、`pwsh` 可从终端运行 |
 | Python | 常规 x64 CPython 3.13 安装，包含标准库、`python313.dll`、`Python.h` 和 `python313.lib` |
 | vcpkg | 由[项目清单](package_tools/vcpkg.json)管理 Qt 5、Qt Advanced Docking System、Abseil、pybind11 头文件和 GoogleTest |
-| Open CASCADE | 使用 [zhpkg 预编译包](package_tools/zhpkg/README.md)或从相同的 vcpkg 清单构建 `opencascade` |
+| Open CASCADE | 由 [`occt-prebuilt` 端口](package_tools/README.md)安装 7.9.1 的 Debug 和 Release 库 |
 
 <a name="dependencies"></a>
 
@@ -184,19 +184,15 @@ git submodule update --init --recursive
 git submodule status
 ```
 
-[.gitmodules](.gitmodules) 使用 SSH 地址。请确认本机 Git 已配置 SSH，且账号能访问 `package_tools/vcpkg` 和 `package_tools/vcpkg-overlay` 对应的仓库。**后者可能需要额外的读取权限**，其中包含 `x64-windows-md-zh` 三元组、Qt 5 停靠库和 `pybind11-headers` 自定义端口。若提示 `Repository not found`，请先向维护者确认访问权限或获取匹配的授权镜像。仅下载主仓库 ZIP 会缺少这些内容。
+[.gitmodules](.gitmodules) 使用 SSH 地址。请确认本机 Git 已配置 SSH，且账号能访问 `package_tools/vcpkg` 和 `package_tools/vcpkg-overlay` 对应的仓库。**后者可能需要额外的读取权限**，其中包含 `x64-windows-md-zh` 三元组、Qt 5 停靠库、`pybind11-headers` 和 `occt-prebuilt` 自定义端口。若提示 `Repository not found`，请先向维护者确认访问权限或获取匹配的授权镜像。仅下载主仓库 ZIP 会缺少这些内容。
 
 `pybind11-headers` 仅提供头文件，宿主仍使用本机 CPython 3.13。切换分支后请执行 `git submodule update --init --recursive`，以检出工程锁定的端口版本。
 
-### 3. 选择 OCCT 依赖来源
+### 3. 获取 OCCT
 
-本机验证使用[官方 7.9.1 预编译开发包](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V7_9_1)。下载以下两份原始 ZIP 后运行，脚本核对 SHA-512，并将配套的 Release / Debug 库放到仓库的 `3rd/zhpkg` 本机目录。
+首次配置时，vcpkg 自动下载并校验 [OCCT 7.9.1 官方 Windows x64 预编译包](https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V7_9_1)和配套运行库。两个 ZIP 合计约 553 MiB。已有二进制缓存时可直接还原，无需手动安装 SDK 或设置系统环境变量。
 
-```powershell
-.\package_tools\zhpkg\Install-Occt.ps1 -SdkArchive C:\SDK\occt_vc14-64-with-debug.zip -DependenciesArchive C:\SDK\3rdparty-vc14-64.zip
-```
-
-CMake 默认使用 `AGENT_OCCT_PROVIDER=AUTO`，优先选择以上已安装的本机开发包。未安装开发包时会启用清单的 `occt` 功能，通过 vcpkg 从固定基线编译 OCCT，首次编译耗时较长。可在 `coding` 目录配置时指定 `-DAGENT_OCCT_PROVIDER=VCPKG` 或 `-DAGENT_OCCT_PROVIDER=ZHPKG`。本机依赖及凭据不进入仓库。
+网络受限时，按[依赖管理说明](package_tools/README.md)准备缓存，再执行下一步。
 
 ### 4. 编译、测试并启动
 
@@ -291,10 +287,10 @@ if ($LASTEXITCODE -ne 0) { throw $record.error }
 | 工程绘图 | [几何与编辑](docs/04_二维绘图编辑与Python接口.md) · [标注、块与阵列](docs/07_二维工程制图与Python接口.md) |
 | Python 开发 | [交互控制台](docs/05_Python交互控制台.md) · [绘图录制与模板](docs/06_绘图录制与Python模板.md) · [插件与脚本案例](docs/08_Python插件与脚本案例.md) |
 | 智能辅助 | [助手与网关](docs/09_CAD内置AI助手与知识库.md) · [知识库维护](knowledge/README.md) |
-| 构建依赖 | [OCCT 安装与包来源](package_tools/zhpkg/README.md) · [vcpkg 清单](package_tools/vcpkg.json) |
+| 构建依赖 | [OCCT 端口与离线缓存](package_tools/README.md) · [vcpkg 清单](package_tools/vcpkg.json) |
 
 ## 许可与第三方组件
 
-OCCT 使用 LGPL 2.1 及 Open CASCADE 例外条款。预编译开发包包含 `LICENSE_LGPL_21.txt` 和 `OCCT_LGPL_EXCEPTION.txt`。
+OCCT 使用 LGPL 2.1 及 Open CASCADE 例外条款。安装后的 `share/occt-prebuilt/copyright` 汇总了 OCCT 许可、例外条款和配套运行库的许可说明。
 
 部署或分发前请核对 OCCT、Qt、Python 和其他第三方组件的许可，保留相应文件。仓库当前未声明独立的开源许可证。
