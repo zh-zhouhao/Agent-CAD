@@ -400,7 +400,8 @@ class _Operations:
     def _execute(self, name, params):
         if name == "DIMVERTICAL":
             return _result([draw.dim_linear(**params, angle=90).id])
-        if name in ("VISO", "VTOP", "VFRONT", "VRIGHT", "VLEFT", "VBACK", "VBOTTOM") and not params:
+        if name in ("VISO", "VTOP", "VFRONT", "VRIGHT", "VLEFT", "VBACK", "VBOTTOM",
+                    "ZOOM_SELECTION", "ISOLATEOBJECTS", "HIDEOBJECTS", "SHOWALL") and not params:
             _native.view(name)
             return _result([])
         if name == "SCALE3D" and set(params) == {"target", "factors"}:

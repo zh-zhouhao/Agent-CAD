@@ -251,6 +251,11 @@ void Workspace::buildActions()
     dialogAction(spatial, "hideLines", Glyph::Hidden, "消隐", "HIDE");
     // 执行全图命令，使当前相机适配图纸范围。
     action(view, "extents", Glyph::Zoom, "全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
+    action(view, "zoomSelection", Glyph::Zoom, "聚焦选集", QKeySequence("Shift+F3"), [this] { command("ZOOM_SELECTION"); });
+    dialogAction(view, "isolateObjects", Glyph::Select, "隔离选集", "ISOLATEOBJECTS");
+    dialogAction(view, "hideObjects", Glyph::Hidden, "临时隐藏选集", "HIDEOBJECTS");
+    dialogAction(view, "showAll", Glyph::Visible, "恢复显示", "SHOWALL");
+    view->addSeparator();
     grid_ = actions_->add(view, "grid", Glyph::Grid, "栅格", Qt::Key_F7);
     grid_->setToolTip("显示模型栅格和 XY 方向 (F7)");
     grid_->setCheckable(true);
@@ -346,6 +351,7 @@ void Workspace::buildActions()
                    "选轮廓后 EXTRUDE 10。双击实体编辑位置与尺寸，SCALE3D 2 或 ROTATE3D 0,0,0 1,0,0 90。\n"
                    "选两个实体后 INTERFERE 检查干涉，三维菜单可执行并集、差集或交集。\n"
                    "VISO 等轴测，VTOP 俯视，VFRONT 正视，VRIGHT 右视。三维中右键拖动旋转，也可用 Alt + 左键或 Shift + 中键。\n"
+                   "Shift+F3 聚焦选集。三维中 ISOLATEOBJECTS 隔离，HIDEOBJECTS 临时隐藏，SHOWALL 恢复显示。\n"
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
                    "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\n"
@@ -471,6 +477,10 @@ void Workspace::syncActions()
         actions_->get(id)->setEnabled(page != nullptr);
     actions_->get("mode2d")->setChecked(page && !page->spatialMode());
     actions_->get("mode3d")->setChecked(page && page->spatialMode());
+    actions_->get("zoomSelection")->setEnabled(selected);
+    for (const auto id : {"isolateObjects", "hideObjects"})
+        actions_->get(id)->setEnabled(selected && page->spatialMode());
+    actions_->get("showAll")->setEnabled(page && !page->view.hiddenObjects().empty());
     actions_->get("step")->setEnabled(page && !page->session.busy() &&
                                       std::any_of(page->session.model().entities.begin(), page->session.model().entities.end(),
                                                   // 检查模型条目是否表示三维实体，供工作区判断动作可用性。

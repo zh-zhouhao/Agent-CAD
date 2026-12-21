@@ -2,6 +2,7 @@
 #include "drawing/move_gesture.h"
 #include "drawing/snap_index.h"
 #include "workspace/recovery.h"
+#include <QStringList>
 #include <QTimer>
 #include <QUuid>
 #include <QWidget>
@@ -9,6 +10,7 @@
 #include <agentcad/occt/viewport.h>
 #include <functional>
 #include <optional>
+#include <set>
 
 namespace agentcad
 {
@@ -120,6 +122,23 @@ public:
     /// 进入适合查看新实体的三维模式。
     /// @param preset 可选的相机朝向。
     void showSolids(std::optional<ViewAngles> preset = {});
+
+    // CAD 命令和 Python 先在值对象上计算显示变化。脚本失败时直接丢弃，避免污染视口。
+    struct ObjectView
+    {
+        enum class Zoom
+        {
+            Keep,
+            All,
+            Selection
+        };
+        std::set<Handle> excluded;
+        Zoom zoom = Zoom::Keep;
+    };
+    /// 按请求顺序校验当前选集和工作模式，返回待应用的临时显示范围。
+    ObjectView planObjectView(const QStringList &commands, bool spatial) const;
+    /// 在图纸提交成功后应用临时显示变化，更新拾取、选集和菜单。
+    void applyObjectView(ObjectView plan);
 
     /// 返回画布当前采用二维还是三维工作模式。
     bool spatialMode() const

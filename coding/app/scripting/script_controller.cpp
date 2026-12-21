@@ -106,7 +106,10 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
     auto &session = canvas.session;
     bool fit = false;
     std::optional<ViewAngles> orientation;
+    QStringList objectCommands;
+    std::optional<Canvas::ObjectView> objectView;
     std::vector<Handle> createdSolids;
+    bool showCreated = false;
     // 脚本可在同一事务内先画再捕捉。只缓存两次写入之间的模型索引。
     std::optional<SnapIndex> snaps;
     // 固定文档与选择快照。脚本只能经业务服务写入，不向解释器暴露数据库或 Qt 指针。
@@ -127,7 +130,12 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                                  return ids;
                              },
                              // 登记全图缩放请求，实际相机调整留到脚本提交成功后。
-                             [&] { fit = true; },
+                             [&]
+                             {
+                                 fit = true;
+                                 if (!objectCommands.empty())
+                                     objectCommands << "ZOOM_EXTENTS";
+                             },
                              // 先使捕捉缓存失效，再经会话校验和修改实体属性。
                              // 参数 ids 为要编辑的实体句柄列表，field 为待修改的几何字段，
                              // value 为该字段的新值。
@@ -137,13 +145,15 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                                  return session.setGeometry(ids, field, value);
                              },
                              session.document().hasWorkingFile(),
-                             // 验证脚本指定的标准视图并记录待提交的相机方向。
+                             // 只记录显示请求，提交前按脚本最终模型统一校验。
                              // 参数 name 为脚本传入的视图名。
                              [&](const std::string &name)
                              {
-                                 orientation = input::viewPreset(QString::fromStdString(name));
-                                 if (!orientation)
-                                     throw std::invalid_argument("未知标准视图");
+                                 const auto token = QString::fromStdString(name);
+                                 if (auto preset = input::viewPreset(token))
+                                     orientation = preset;
+                                 else
+                                     objectCommands << token;
                              },
                              // 按需建立当前事务的捕捉索引，在公差内查找最近捕捉点。
                              // 参数 point 为查询位置，tolerance 为模型空间公差，
@@ -162,7 +172,19 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
     {
         // Python 可发出多笔写入。以单次宿主调用作为事务边界，整段共享一次提交或回滚。
         // 在会话事务中调用 Python 引擎，并保存返回输出。
-        session.runCommand([&] { output = invoke(action, argument, &context); });
+        session.runCommand(
+            [&]
+            {
+                output = invoke(action, argument, &context);
+                // 后续布尔操作可能消耗新建的工具体，不能因此打断二维绘图。
+                showCreated = std::any_of(createdSolids.begin(), createdSolids.end(), [&](Handle id) { return session.model().visible(id); });
+                // 仍在文档事务内。空选集、对象已删除等错误必须连同脚本写入一起回滚。
+                if (!objectCommands.empty())
+                {
+                    const bool spatial = canvas.spatialMode() || showCreated || (orientation && (orientation->azimuth != 0 || orientation->elevation != pi / 2));
+                    objectView = canvas.planObjectView(objectCommands, spatial);
+                }
+            });
     }
     catch (...)
     {
@@ -171,18 +193,17 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
             canvas.changed();
         throw;
     }
-    if (canvas.changed)
+    if (canvas.changed && !objectView)
         canvas.changed();
     // 仅在整条脚本提交成功后切换相机。中途异常不能留下半完成的视图操作。
-    // 工具体可能在后续布尔操作中被消耗，不能因为短暂创建过实体就打断二维绘图。
-    // 只在提交后的模型中仍有可见新实体时触发三维视图切换。
-    // 参数 id 为脚本新建的三维实体句柄。
-    if (std::any_of(createdSolids.begin(), createdSolids.end(), [&](Handle id) { return session.model().visible(id); }))
+    if (showCreated)
         canvas.showSolids(orientation);
     else if (orientation)
         canvas.setView(*orientation);
-    else
+    else if (!objectView)
         canvas.refresh(fit);
+    if (objectView)
+        canvas.applyObjectView(std::move(*objectView));
     return output;
 }
 } // namespace agentcad

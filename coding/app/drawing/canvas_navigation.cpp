@@ -1,13 +1,14 @@
 #include "drawing/canvas.h"
 #include "ui/view_bar.h"
 #include <QApplication>
+#include <algorithm>
 
 namespace agentcad
 {
 /// 将相机模式、显示样式和画布宽度同步给视图栏。
 void Canvas::syncViewBar()
 {
-    viewBar_->sync(spatial_, shaded_, hidden_, width() - 18);
+    viewBar_->sync(spatial_, shaded_, hidden_, !view.hiddenObjects().empty(), width() - 18);
 }
 
 /// 把当前朝向和显示模式应用到内核视口。
@@ -41,6 +42,9 @@ void Canvas::switchMode(bool spatial, bool fit, std::optional<ViewAngles> preset
     auto &current = spatial_ ? spaceCamera_ : planCamera_;
     current = Camera{view.framing(), angles_, hidden_, shaded_};
     spatial_ = spatial;
+    // 切回二维时同步恢复屏幕可见性，确保绘图捕捉和实体显示一致。
+    if (!spatial_)
+        view.setHiddenObjects({});
     const auto &saved = spatial_ ? spaceCamera_ : planCamera_;
     if (saved)
     {
@@ -78,10 +82,72 @@ void Canvas::setView(ViewAngles angles)
     switchMode(spatial_ || angles.azimuth != 0 || angles.elevation != pi / 2, true, angles);
 }
 
+Canvas::ObjectView Canvas::planObjectView(const QStringList &commands, bool spatial) const
+{
+    ObjectView plan{view.hiddenObjects()};
+    const auto &ids = session.selection();
+    for (const auto &token : commands)
+    {
+        if (token == "ZOOM_EXTENTS" || token == "SHOWALL")
+        {
+            if (token == "SHOWALL")
+                plan.excluded.clear();
+            plan.zoom = ObjectView::Zoom::All;
+            continue;
+        }
+        if (token != "ZOOM_SELECTION" && token != "ISOLATEOBJECTS" && token != "HIDEOBJECTS")
+            throw std::invalid_argument("未知视图命令");
+        if (ids.empty() || std::any_of(ids.begin(), ids.end(), [&](Handle id) { return plan.excluded.count(id); }))
+            throw std::invalid_argument("请先在画布上选择可见对象");
+        if (token == "ZOOM_SELECTION")
+        {
+            plan.zoom = ObjectView::Zoom::Selection;
+            continue;
+        }
+        if (!spatial)
+            throw std::invalid_argument("请切换到三维建模后再隔离或隐藏对象");
+        if (token == "HIDEOBJECTS")
+        {
+            plan.excluded.insert(ids.begin(), ids.end());
+            plan.zoom = ObjectView::Zoom::Keep;
+        }
+        else
+        {
+            // 仅隐藏此刻已有的其他对象，后续创建的建模结果仍可见。
+            for (const auto &[id, entity] : session.model().entities)
+                if (!ids.count(id) && session.model().visible(id))
+                    plan.excluded.insert(id);
+            plan.zoom = ObjectView::Zoom::Selection;
+        }
+    }
+    return plan;
+}
+
+void Canvas::applyObjectView(ObjectView plan)
+{
+    cancelPreview();
+    view.setHiddenObjects(std::move(plan.excluded));
+    const auto &excluded = view.hiddenObjects();
+    // 隐藏后清除选集，避免下一条移动或删除命令误改不可见对象。
+    if (!session.selection().empty() && excluded.count(*session.selection().begin()))
+        session.select({}, false, false);
+    syncViewBar();
+    if (changed)
+        changed();
+    if (plan.zoom == ObjectView::Zoom::Selection)
+        view.fitSelection(session.selection());
+    refresh(plan.zoom == ObjectView::Zoom::All);
+}
+
 /// 处理视图、工作模式与显示样式相关的命令。
 /// @param token 已转为大写的命令文本。
 bool Canvas::viewCommand(const QString &token)
 {
+    if (token == "ZOOM_SELECTION" || token == "ISOLATEOBJECTS" || token == "HIDEOBJECTS" || token == "SHOWALL")
+    {
+        applyObjectView(planObjectView({token}, spatial_));
+        return true;
+    }
     if (token == "MODE2D" || token == "MODE3D")
     {
         cancelPreview();

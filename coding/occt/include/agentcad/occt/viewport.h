@@ -3,6 +3,7 @@
 #include <QPainterPath>
 #include <QPointF>
 #include <agentcad/occt/document.h>
+#include <set>
 
 namespace agentcad::occt
 {
@@ -34,6 +35,11 @@ public:
     void resize(int width, int height);
     /// 调整相机目标和比例，使可见几何落入视口。
     void fit();
+    /// 仅按指定的可见对象取景，空选集或没有可用投影时不改变相机。
+    void fitSelection(const std::set<Handle> &selection);
+    /// 临时隐藏只属于当前视口，图层和已提交的模型始终保持原样。
+    void setHiddenObjects(std::set<Handle> handles);
+    [[nodiscard]] const std::set<Handle> &hiddenObjects() const;
     /// 设置正交相机朝向和消隐模式。
     /// @param angles 新相机朝向。
     /// @param hiddenLinesRemoved 是否隐藏被遮挡的轮廓线。
@@ -87,6 +93,8 @@ public:
     [[nodiscard]] std::vector<Handle> select(QPoint from, QPoint to, bool crossing) const;
 
 private:
+    /// 空指针表示全图，传入选集时以完整实体范围取景，包括被遮挡部分。
+    void fitVisible(const std::set<Handle> *selection);
     /// 同步模型投影并绘制当前视口图像。
     /// @param preview 是否使用只供环绕显示的预览路径。
     QImage renderFrame(bool preview);

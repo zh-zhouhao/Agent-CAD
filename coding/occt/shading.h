@@ -15,7 +15,9 @@ public:
     /// @param model 待渲染模型版本。
     /// @param angles 相机朝向。
     /// @param screen 从相机平面到屏幕的变换。
-    void draw(QImage &image, const std::shared_ptr<const Model> &model, ViewAngles angles, const QTransform &screen);
+    /// @param excluded 当前视口临时隐藏的对象，不写入颜色、深度或拾取缓冲。
+    void draw(QImage &image, const std::shared_ptr<const Model> &model, ViewAngles angles, const QTransform &screen,
+              const std::set<Handle> &excluded);
     /// 丢弃当前着色帧的像素拾取数据。
     void invalidate();
     /// 汇总屏幕矩形内最前层表面对应的实体句柄。

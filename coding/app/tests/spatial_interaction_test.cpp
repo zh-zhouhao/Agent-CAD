@@ -1,4 +1,5 @@
 #include "workspace/workspace.h"
+#include <QAction>
 #include <QApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -138,6 +139,61 @@ TEST(Workspace, DraftingOrbitDoesNotReserveCanvasCorner)
     drag(&page, corner, end, Qt::RightButton);
     EXPECT_FALSE(page.spatialMode());
     EXPECT_EQ(page.session.revision(), revision);
+}
+
+/// 视图命令和脚本都只改变当前画布。脚本异常时，显示范围和图纸一起维持原状。
+TEST(Workspace, DraftingSelectionViewsAreTemporaryAndTransactional)
+{
+    Workspace window;
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1240, 820);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &s = page->session;
+    auto *zoom = window.findChild<QAction *>("action.zoomSelection");
+    auto *isolate = window.findChild<QAction *>("action.isolateObjects");
+    auto *restore = page->findChild<QToolButton *>("restoreObjects");
+    ASSERT_TRUE(zoom && isolate && restore);
+    EXPECT_FALSE(zoom->isEnabled());
+    EXPECT_THROW(page->execute("ZOOM_SELECTION"), std::invalid_argument);
+    page->execute("BOX 0,0,0 20 20 10");
+    const auto first = *s.selection().begin();
+    page->execute("BOX 300,0,0 20 20 10");
+    const auto second = *s.selection().begin();
+    const auto revision = s.revision();
+    const auto initial = page->view.framing().scale;
+    s.startRecording();
+    ASSERT_TRUE(zoom->isEnabled() && isolate->isEnabled());
+    zoom->trigger();
+    EXPECT_GT(page->view.framing().scale, 2 * initial);
+    EXPECT_TRUE(page->view.hiddenObjects().empty());
+    isolate->trigger();
+    EXPECT_EQ(page->view.hiddenObjects(), std::set<Handle>{first});
+    EXPECT_EQ(s.selection(), std::set<Handle>{second});
+    EXPECT_TRUE(s.model().visible(first));
+    ASSERT_TRUE(restore->isVisible());
+    QTest::mouseClick(restore, Qt::LeftButton);
+    EXPECT_FALSE(restore->isVisible());
+    EXPECT_NEAR(page->view.framing().scale, initial, 1e-8);
+    auto run = [&](QString body) { window.scripts.console(*page, "import cad\n" + body, true); };
+    EXPECT_THROW(run("cad.ops.execute('ISOLATEOBJECTS')\nraise ValueError('cancel')"), std::runtime_error);
+    EXPECT_TRUE(page->view.hiddenObjects().empty());
+    run("cad.ops.execute('ISOLATEOBJECTS')\ncad.ops.execute('ZOOM_SELECTION')");
+    EXPECT_EQ(page->view.hiddenObjects(), std::set<Handle>{first});
+    run("cad.ops.execute('SHOWALL')\ncad.ops.execute('HIDEOBJECTS')");
+    EXPECT_EQ(page->view.hiddenObjects(), std::set<Handle>{second});
+    EXPECT_TRUE(s.selection().empty());
+    EXPECT_FALSE(zoom->isEnabled());
+    EXPECT_THROW(run("cad.draw.sphere((1,2,3), 2)\ncad.ops.execute('ISOLATEOBJECTS')"), std::invalid_argument);
+    EXPECT_EQ(s.model().entities.size(), 2u);
+    EXPECT_EQ(page->view.hiddenObjects(), std::set<Handle>{second});
+    page->execute("MODE2D");
+    EXPECT_TRUE(page->view.hiddenObjects().empty());
+    EXPECT_FALSE(restore->isVisible());
+    EXPECT_EQ(s.revision(), revision);
+    EXPECT_TRUE(s.stopRecording().empty());
 }
 
 /// 验证实体拖动可预览、取消和一次提交。

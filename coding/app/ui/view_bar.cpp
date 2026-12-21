@@ -17,6 +17,8 @@ ViewBar::ViewBar(QWidget *parent, const std::function<void(QString)> &dispatch) 
         QFrame#viewBar QToolButton { color:#cee0ee; padding:3px 6px; border-radius:4px; }
         QFrame#viewBar QToolButton:checked { color:white; background:#12668a; border:1px solid #3aa4c7; }
         QFrame#viewBar QToolButton:hover { background:#345774; }
+        QFrame#viewBar QToolButton#restoreObjects { color:#ffda88; background:#483d2b; }
+        QFrame#viewBar QToolButton#restoreObjects:hover { background:#685130; }
         QFrame#viewBar QToolButton::menu-indicator { image:none; }
     )");
     auto *row = new QHBoxLayout(this);
@@ -58,8 +60,9 @@ ViewBar::ViewBar(QWidget *parent, const std::function<void(QString)> &dispatch) 
     style("线框", "WIREFRAME");
     style_->setMenu(menu);
     style_->setPopupMode(QToolButton::InstantPopup);
-    fit_ = button("fitScene", "全图", "显示全部对象 (F3)", "ZOOM_EXTENTS");
+    fit_ = button("fitScene", "全图", "缩放到全部可见对象 (F3)，聚焦选集 (Shift+F3)", "ZOOM_EXTENTS");
     fit_->setIcon(icon(Glyph::Zoom));
+    restore_ = button("restoreObjects", "恢复显示", "取消本视图的隔离和临时隐藏，保留图层设置", "SHOWALL");
     move(10, 10);
 }
 
@@ -68,9 +71,12 @@ ViewBar::ViewBar(QWidget *parent, const std::function<void(QString)> &dispatch) 
 /// @param shaded 是否为实体着色。
 /// @param hidden 是否为消隐模式。
 /// @param availableWidth 可用于视图栏的逻辑像素宽度。
-void ViewBar::sync(bool spatial, bool shaded, bool hidden, int availableWidth)
+void ViewBar::sync(bool spatial, bool shaded, bool hidden, bool filtered, int availableWidth)
 {
     (spatial ? space_ : plan_)->setChecked(true);
+    restore_->setVisible(filtered);
+    if (filtered)
+        availableWidth -= restore_->sizeHint().width() + layout()->spacing();
     const bool compact = availableWidth < 290;
     plan_->setText(compact ? "2D" : "二维绘图");
     space_->setText(compact ? "3D" : "三维建模");

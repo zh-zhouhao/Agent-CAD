@@ -46,6 +46,49 @@ TEST(OcctViewport, PublishesEditsToAllViewsOnlyAfterCommit)
     EXPECT_EQ(second.render(), committed);
 }
 
+/// 临时隐藏必须同步清除遮挡、预览与命中缓冲，且不影响同一图纸的其他相机。
+TEST(OcctViewport, FiltersOcclusionAndPickingPerViewport)
+{
+    Document doc;
+    const auto ids = doc.apply({AddSolid{Box{{0, 0, 0}, 20, 20, 5}, L"0"},
+                                AddSolid{Box{{-5, -5, 10}, 30, 30, 5}, L"0"},
+                                AddCircle{{{100, 100}, 4}, L"0"}});
+    Viewport view(doc), other(doc);
+    for (auto *v : {&view, &other})
+    {
+        v->resize(600, 400);
+        v->setShaded(true);
+        v->fitSelection({ids[0]});
+        ASSERT_FALSE(v->render().isNull());
+        EXPECT_EQ(v->surfaceAt({300, 200}), ids[1]);
+    }
+    const auto before = view.framing().scale;
+    view.setHiddenObjects({ids[1], ids[2]});
+    EXPECT_FALSE(view.surfaceAt({300, 200}));
+    EXPECT_FALSE(view.render().isNull());
+    EXPECT_EQ(view.surfaceAt({300, 200}), ids[0]);
+    EXPECT_EQ(other.surfaceAt({300, 200}), ids[1]);
+    EXPECT_TRUE(other.hiddenObjects().empty());
+    EXPECT_TRUE(view.outline(ids[1]).isEmpty());
+    EXPECT_TRUE(view.outline(ids[2]).isEmpty());
+    EXPECT_FALSE(view.outline(ids[0]).isEmpty());
+    EXPECT_EQ(view.select({0, 0}, {599, 399}, true), std::vector<Handle>{ids[0]});
+    EXPECT_THROW(view.fitSelection({ids[1]}), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(before, view.framing().scale);
+    view.fit();
+    EXPECT_NEAR(before, view.framing().scale, 1e-6);
+    view.setHiddenObjects({ids[0], ids[1], ids[2]});
+    const auto preview = view.renderOrbitPreview();
+    EXPECT_EQ(preview.pixel(300, 200), preview.pixel(0, 0));
+    EXPECT_TRUE(view.select({0, 0}, {599, 399}, true).empty());
+    view.setHiddenObjects({});
+    EXPECT_FALSE(view.render().isNull());
+    EXPECT_EQ(view.surfaceAt({300, 200}), ids[1]);
+    view.fit();
+    EXPECT_LT(view.framing().scale, before / 2);
+    EXPECT_EQ(doc.snapshot().entities.size(), 3u);
+}
+
 /// 验证关闭文档后，视口仍能绘制最后场景且原文件解除保护。
 TEST(OcctViewport, RetainsLastSceneWithoutKeepingSourceLocked)
 {

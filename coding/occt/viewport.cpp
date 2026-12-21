@@ -175,7 +175,8 @@ void edges(QPainterPath &path, const TopoDS_Shape &contours, double tolerance)
 /// @param model 已提交的模型。
 /// @param angles 相机朝向。
 /// @param hidden 是否仅取可见边。
-void projectBodies(Paths &paths, const occt::Model &model, ViewAngles angles, bool hidden)
+/// @param excluded 临时隐藏的对象不能参与遮挡计算，否则会留下空洞。
+void projectBodies(Paths &paths, const occt::Model &model, ViewAngles angles, bool hidden, const std::set<Handle> &excluded)
 {
     if (model.shapes.empty())
         return;
@@ -185,7 +186,7 @@ void projectBodies(Paths &paths, const occt::Model &model, ViewAngles angles, bo
     hlr->Projector(HLRAlgo_Projector(axes));
     bool any = false;
     for (const auto &[id, s] : model.shapes)
-        if (model.data.visible(id))
+        if (model.data.visible(id) && !excluded.count(id))
         {
             hlr->Add(s);
             any = true;
@@ -200,7 +201,7 @@ void projectBodies(Paths &paths, const occt::Model &model, ViewAngles angles, bo
     HLRBRep_HLRToShape result(hlr);
     for (const auto &[id, s] : model.shapes)
     {
-        if (!model.data.visible(id))
+        if (!model.data.visible(id) || excluded.count(id))
             continue;
         auto &path = paths[id];
         const auto &b = *std::get<SolidInfo>(model.data.entities.at(id).geometry).extents;
@@ -220,6 +221,7 @@ struct Viewport::Impl
     ViewAngles angles{};
     Point3d target{50, 35, 0};
     bool hidden = false, shaded = false;
+    std::set<Handle> excluded;
     occt::SurfaceRenderer surface;
     Paths paths;
     std::weak_ptr<const occt::Model> cached;
@@ -273,14 +275,14 @@ struct Viewport::Impl
         const auto x = camera({1, 0}), y = camera({0, 1});
         QTransform tr(x.x(), x.y(), y.x(), y.y(), 0, 0);
         for (const auto &[id, e] : model.data.entities)
-            if (model.data.visible(id) && !model.shapes.count(id))
+            if (model.data.visible(id) && !excluded.count(id) && !model.shapes.count(id))
                 paths[id] = tr.map(draft(e, model));
         // 预览帧不参与命中测试，也不能冒充当前相机的精确投影缓存。
         if (preview)
             return;
         // 精确帧补齐空间实体轮廓，这些路径会在绘制、框选与拾取时复用。
         // 经 OCCT 入口投影实体轮廓，按当前视图模式处理隐藏线。
-        occt::invoke([&] { projectBodies(paths, model, angles, hidden || shaded); });
+        occt::invoke([&] { projectBodies(paths, model, angles, hidden || shaded, excluded); });
         cached = scene->model;
     }
 };
@@ -332,35 +334,76 @@ void Viewport::setShaded(bool enabled)
     impl_->cached.reset();
 }
 
-/// 调整相机目标和比例，使可见几何落入视口。
+void Viewport::setHiddenObjects(std::set<Handle> handles)
+{
+    auto &v = *impl_;
+    v.scene->check();
+    if (v.excluded == handles)
+        return;
+    v.excluded = std::move(handles);
+    v.cached.reset();
+    v.surface.invalidate();
+}
+
+const std::set<Handle> &Viewport::hiddenObjects() const
+{
+    impl_->scene->check();
+    return impl_->excluded;
+}
+
 void Viewport::fit()
+{
+    fitVisible(nullptr);
+}
+
+void Viewport::fitSelection(const std::set<Handle> &selection)
+{
+    if (selection.empty())
+        throw std::invalid_argument("请先选择要聚焦的对象");
+    fitVisible(&selection);
+}
+
+void Viewport::fitVisible(const std::set<Handle> *selection)
 {
     auto &v = *impl_;
     v.refresh();
-    v.surface.invalidate();
     QRectF box;
+    std::optional<Bounds3d> total;
+    const auto &model = *v.scene->model;
     for (const auto &[id, path] : v.paths)
+    {
+        if (selection && !selection->count(id))
+            continue;
+        if (const auto *body = std::get_if<SolidInfo>(&model.data.entities.at(id).geometry); body && body->extents)
+        {
+            const auto &bounds = *body->extents;
+            if (total)
+                total->include(bounds);
+            else
+                total = bounds;
+            // 选中实体可能被其他零件完全遮住。使用三维范围，避免仅放大一段可见边。
+            if (selection)
+            {
+                const auto a = bounds.minimum, b = bounds.maximum;
+                QPolygonF corners;
+                for (int i = 0; i < 8; ++i)
+                    corners << v.camera({i & 1 ? b.x : a.x, i & 2 ? b.y : a.y, i & 4 ? b.z : a.z});
+                box |= corners.boundingRect();
+                continue;
+            }
+        }
         if (!path.isEmpty())
             box |= path.boundingRect().adjusted(-1e-8, -1e-8, 1e-8, 1e-8);
-    if (box.isEmpty())
-        return;
-    // 把旋转中心放在实体的空间中心附近，切换方向后不因大地坐标飞出视野。
-    if (!v.scene->model->shapes.empty())
-    {
-        const auto &m = *v.scene->model;
-        std::optional<Bounds3d> total;
-        for (const auto &[id, shape] : m.shapes)
-            if (m.data.visible(id))
-            {
-                const auto &bounds = *std::get<SolidInfo>(m.data.entities.at(id).geometry).extents;
-                if (total)
-                    total->include(bounds);
-                else
-                    total = bounds;
-            }
-        if (total)
-            v.target = total->center();
     }
+    if (box.isEmpty())
+    {
+        if (selection)
+            throw std::invalid_argument("选集在当前视图中没有可聚焦的对象");
+        return;
+    }
+    v.surface.invalidate();
+    if (total)
+        v.target = total->center();
     v.shift(box.center() - v.camera(v.target));
     v.scale = std::clamp(.84 * std::min(v.width / box.width(), v.height / box.height()), 1e-12, 1e12);
 }
@@ -511,7 +554,7 @@ QImage Viewport::renderFrame(bool preview)
     image.fill(QColor(24, 33, 45));
     if ((v.shaded || preview) && !v.scene->model->shapes.empty())
         // 用当前视角将实体面网格绘制到离屏图像。
-        occt::invoke([&] { v.surface.draw(image, v.scene->model, v.angles, screen); });
+        occt::invoke([&] { v.surface.draw(image, v.scene->model, v.angles, screen, v.excluded); });
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setTransform(screen);

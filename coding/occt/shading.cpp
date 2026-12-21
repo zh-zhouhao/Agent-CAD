@@ -113,7 +113,8 @@ void SurfaceRenderer::updateMesh(const std::shared_ptr<const Model> &model)
 /// @param model 待渲染模型版本。
 /// @param angles 相机朝向。
 /// @param screen 从相机平面到屏幕的变换。
-void SurfaceRenderer::draw(QImage &image, const std::shared_ptr<const Model> &model, ViewAngles angles, const QTransform &screen)
+void SurfaceRenderer::draw(QImage &image, const std::shared_ptr<const Model> &model, ViewAngles angles, const QTransform &screen,
+                           const std::set<Handle> &excluded)
 {
     invalidate();
     updateMesh(model);
@@ -132,8 +133,18 @@ void SurfaceRenderer::draw(QImage &image, const std::shared_ptr<const Model> &mo
         return Sample{screen.map(QPointF(dot(p, right), -dot(p, up))), dot(p, eye), light};
     };
     // 正交相机下深度和亮度按重心坐标线性插值。每个像素记录最靠近观察者的实体，孔洞不会被包围盒误选。
+    // 网格按实体连续存放。切换隔离状态时复用网格，只在进入下一实体时查询一次。
+    Handle current = 0;
+    bool skip = false;
     for (const auto &triangle : mesh_)
     {
+        if (current != triangle.id)
+        {
+            current = triangle.id;
+            skip = excluded.count(current) != 0;
+        }
+        if (skip)
+            continue;
         auto a = sample(triangle.corners[0]), b = sample(triangle.corners[1]), c = sample(triangle.corners[2]);
         auto u = b.pixel - a.pixel, v = c.pixel - a.pixel;
         const double area = det(u, v);

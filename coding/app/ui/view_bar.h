@@ -18,10 +18,11 @@ public:
     /// @param spatial 是否处于三维模式。
     /// @param shaded 是否为实体着色。
     /// @param hidden 是否为消隐模式。
+    /// @param filtered 是否有临时隐藏的对象。
     /// @param availableWidth 可用于视图栏的逻辑像素宽度。
-    void sync(bool spatial, bool shaded, bool hidden, int availableWidth);
+    void sync(bool spatial, bool shaded, bool hidden, bool filtered, int availableWidth);
 
 private:
-    QToolButton *plan_, *space_, *style_, *fit_;
+    QToolButton *plan_, *space_, *style_, *fit_, *restore_;
 };
 } // namespace agentcad::ui
