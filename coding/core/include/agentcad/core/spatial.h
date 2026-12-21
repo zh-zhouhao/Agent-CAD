@@ -29,6 +29,8 @@ struct Bounds3d
 {
     Point3d minimum, maximum;
     Point3d center() const;
+    Vector3d size() const;
+    void include(const Bounds3d &other);
 };
 
 Bounds3d bounds(const Primitive &shape);

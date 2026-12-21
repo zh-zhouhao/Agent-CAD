@@ -1,8 +1,8 @@
 #include <QFile>
 #include <QLineF>
 #include <QTemporaryDir>
-#include <gtest/gtest.h>
 #include <agentcad/occt/viewport.h>
+#include <gtest/gtest.h>
 
 namespace agentcad::occt
 {
@@ -86,6 +86,52 @@ TEST(OcctViewport, OrbitsAndZoomsWithoutIntersectingDrawingPlane)
     }
     view.orient({});
     EXPECT_LT(QLineF(view.project({0, 0, 0}), view.project({0, 0, 10})).length(), 1e-5);
+}
+
+TEST(OcctViewport, MapsDisplacementsAndRestoresFramingAcrossOrbit)
+{
+    Document doc;
+    Viewport view(doc);
+    view.resize(1500, 900);
+    view.pan({40, 21});
+    const auto frame = view.framing();
+    const auto origin = view.project({});
+    const QPointF motion(120, -45);
+    for (auto angle : {ViewAngles{}, ViewAngles::isometric(), ViewAngles{0, 0}, ViewAngles{pi / 2, 0}})
+    {
+        view.orient(angle);
+        view.zoomAt({250, 410}, 1.25);
+        const auto delta = view.screenDisplacement(motion);
+        EXPECT_LT(QLineF(view.projectVector(delta), motion).length(), 1e-9);
+        EXPECT_LT(QLineF(view.project({delta.x, delta.y, delta.z}) - view.project({}), motion).length(), 1e-9);
+    }
+    view.orient({});
+    view.restore(frame);
+    EXPECT_EQ(view.project({}), origin);
+    EXPECT_THROW(view.restore({{}, 0}), std::invalid_argument);
+}
+
+TEST(OcctViewport, OrbitKeepsCombinedPivotAndRestoresFrontSurfacePicking)
+{
+    Document doc;
+    const auto ids = doc.apply({AddSolid{Box{{}, 20, 20, 10}, L"0"}, AddSolid{Box{{0, 0, 50}, 20, 20, 10}, L"0"}});
+    Viewport view(doc);
+    view.resize(1500, 900);
+    view.setShaded(true);
+    view.fit();
+    EXPECT_NEAR(view.framing().target.z, 30, 1e-5);
+    const auto image = view.render();
+    ASSERT_EQ(view.surfaceAt({750, 450}), ids.back());
+    EXPECT_FALSE(view.outline(ids.back()).isEmpty());
+    view.orient({0, -pi / 2});
+    const auto preview = view.renderOrbitPreview();
+    EXPECT_EQ(preview.size(), QSize(900, 540));
+    EXPECT_NE(preview.pixel(450, 270), preview.pixel(0, 0));
+    EXPECT_EQ(view.render().size(), image.size());
+    ASSERT_EQ(view.surfaceAt({750, 450}), ids.front());
+    EXPECT_FALSE(view.surfaceAt({-1, -1}));
+    view.orient({});
+    EXPECT_EQ(view.render(), image);
 }
 
 TEST(OcctViewport, RendersProjectsAndPicksAcrossPanAndZoom)

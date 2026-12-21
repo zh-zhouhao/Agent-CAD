@@ -10,8 +10,8 @@
 #include <QPainterPath>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
-#include <cmath>
 #include <agentcad/occt/viewport.h>
+#include <cmath>
 
 namespace agentcad::occt
 {
@@ -212,18 +212,26 @@ struct Viewport::Impl
         return QTransform(scale, 0, 0, scale, center.x(), center.y());
     }
 
-    void shift(QPointF offset)
+    // 相机右向与上向正交，直接在屏幕平面反投影。正视和侧视时也无需与 XY 平面求交。
+    Vector3d displacement(QPointF offset) const
     {
         const auto up = angles.upDirection();
-        target.x += std::cos(angles.azimuth) * offset.x() - up.x * offset.y();
-        target.y += std::sin(angles.azimuth) * offset.x() - up.y * offset.y();
-        target.z -= up.z * offset.y();
+        return {std::cos(angles.azimuth) * offset.x() - up.x * offset.y(), std::sin(angles.azimuth) * offset.x() - up.y * offset.y(),
+                -up.z * offset.y()};
     }
 
-    void refresh()
+    void shift(QPointF offset)
+    {
+        const auto delta = displacement(offset);
+        target.x += delta.x;
+        target.y += delta.y;
+        target.z += delta.z;
+    }
+
+    void refresh(bool preview = false)
     {
         scene->check();
-        if (cached.lock() == scene->model)
+        if (!preview && cached.lock() == scene->model)
             return;
         surface.invalidate();
         cached.reset();
@@ -234,6 +242,9 @@ struct Viewport::Impl
         for (const auto &[id, e] : model.data.entities)
             if (model.data.visible(id) && !model.shapes.count(id))
                 paths[id] = tr.map(draft(e, model));
+        // 预览帧不参与命中测试，也不能冒充当前相机的精确投影缓存。
+        if (preview)
+            return;
         occt::invoke([&] { projectBodies(paths, model, angles, hidden || shaded); });
         cached = scene->model;
     }
@@ -251,6 +262,8 @@ void Viewport::resize(int w, int h)
     impl_->scene->check();
     if (w < 1 || h < 1 || qint64(w) * h > 64000000)
         throw std::invalid_argument("视口尺寸无效");
+    if (impl_->width == w && impl_->height == h)
+        return;
     impl_->surface.invalidate();
     impl_->width = w;
     impl_->height = h;
@@ -267,6 +280,8 @@ void Viewport::orient(ViewAngles angles, bool hidden)
 void Viewport::setShaded(bool enabled)
 {
     impl_->scene->check();
+    if (impl_->shaded == enabled)
+        return;
     impl_->shaded = enabled;
     impl_->cached.reset();
 }
@@ -286,12 +301,18 @@ void Viewport::fit()
     if (!v.scene->model->shapes.empty())
     {
         const auto &m = *v.scene->model;
-        for (auto &[id, shape] : m.shapes)
+        std::optional<Bounds3d> total;
+        for (const auto &[id, shape] : m.shapes)
             if (m.data.visible(id))
             {
-                v.target = std::get<SolidInfo>(m.data.entities.at(id).geometry).extents->center();
-                break;
+                const auto &bounds = *std::get<SolidInfo>(m.data.entities.at(id).geometry).extents;
+                if (total)
+                    total->include(bounds);
+                else
+                    total = bounds;
             }
+        if (total)
+            v.target = total->center();
     }
     v.shift(box.center() - v.camera(v.target));
     v.scale = std::clamp(.84 * std::min(v.width / box.width(), v.height / box.height()), 1e-12, 1e12);
@@ -316,6 +337,54 @@ void Viewport::zoomAt(QPointF anchor, double factor)
     v.shift(at - v.screen().inverted().map(anchor));
 }
 
+Framing Viewport::framing() const
+{
+    impl_->scene->check();
+    return {impl_->target, impl_->scale};
+}
+
+void Viewport::restore(Framing frame)
+{
+    impl_->scene->check();
+    validateDisplacement({frame.target.x, frame.target.y, frame.target.z});
+    if (!std::isfinite(frame.scale) || frame.scale < 1e-12 || frame.scale > 1e12)
+        throw std::invalid_argument("视口比例无效");
+    impl_->target = frame.target;
+    impl_->scale = frame.scale;
+    impl_->surface.invalidate();
+}
+
+Vector3d Viewport::screenDisplacement(QPointF pixels) const
+{
+    impl_->scene->check();
+    return impl_->displacement(pixels / impl_->scale);
+}
+
+QPointF Viewport::projectVector(Vector3d delta) const
+{
+    impl_->scene->check();
+    return impl_->camera({delta.x, delta.y, delta.z}) * impl_->scale;
+}
+
+QPainterPath Viewport::outline(Handle id) const
+{
+    impl_->refresh();
+    const auto item = impl_->paths.find(id);
+    return item == impl_->paths.end() ? QPainterPath{} : impl_->screen().map(item->second);
+}
+
+std::optional<Handle> Viewport::surfaceAt(QPoint pixel) const
+{
+    impl_->refresh();
+    if (impl_->shaded)
+    {
+        auto owners = impl_->surface.hits(QRect(pixel, QSize(1, 1)));
+        if (!owners.empty())
+            return *owners.begin();
+    }
+    return {};
+}
+
 QPointF Viewport::project(Point3d p) const
 {
     impl_->scene->check();
@@ -335,17 +404,31 @@ Point3d Viewport::onPlane(QPointF pixel) const
 
 QImage Viewport::render()
 {
+    return renderFrame(false);
+}
+
+QImage Viewport::renderOrbitPreview()
+{
+    return renderFrame(true);
+}
+
+QImage Viewport::renderFrame(bool preview)
+{
     auto &v = *impl_;
-    v.refresh();
-    QImage image(v.width, v.height, QImage::Format_RGB32);
+    v.refresh(preview);
+    // 拖动期间限制光栅化像素数。缩小绘制目标而不改变物理视口，松开时相机中心不跳变。
+    const double factor = preview ? std::min(1., 900. / std::max(v.width, v.height)) : 1.;
+    const QSize size(std::max(1, qRound(v.width * factor)), std::max(1, qRound(v.height * factor)));
+    const auto screen = v.screen() * QTransform::fromScale(double(size.width()) / v.width, double(size.height()) / v.height);
+    QImage image(size, QImage::Format_RGB32);
     if (image.isNull())
         throw std::runtime_error("无法分配视口图像");
     image.fill(QColor(24, 33, 45));
-    if (v.shaded && !v.scene->model->shapes.empty())
-        occt::invoke([&] { v.surface.draw(image, v.scene->model, v.angles, v.screen()); });
+    if ((v.shaded || preview) && !v.scene->model->shapes.empty())
+        occt::invoke([&] { v.surface.draw(image, v.scene->model, v.angles, screen); });
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setTransform(v.screen());
+    painter.setTransform(screen);
     for (const auto &[id, path] : v.paths)
     {
         const auto &e = v.scene->model->data.entities.at(id);

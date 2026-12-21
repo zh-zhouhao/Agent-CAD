@@ -1,6 +1,6 @@
+#include <agentcad/core/spatial.h>
 #include <algorithm>
 #include <cmath>
-#include <agentcad/core/spatial.h>
 #include <stdexcept>
 
 namespace agentcad
@@ -55,6 +55,17 @@ double trig(double value)
 Point3d Bounds3d::center() const
 {
     return {minimum.x + (maximum.x - minimum.x) / 2, minimum.y + (maximum.y - minimum.y) / 2, minimum.z + (maximum.z - minimum.z) / 2};
+}
+
+Vector3d Bounds3d::size() const
+{
+    return {maximum.x - minimum.x, maximum.y - minimum.y, maximum.z - minimum.z};
+}
+
+void Bounds3d::include(const Bounds3d &other)
+{
+    minimum = {std::min(minimum.x, other.minimum.x), std::min(minimum.y, other.minimum.y), std::min(minimum.z, other.minimum.z)};
+    maximum = {std::max(maximum.x, other.maximum.x), std::max(maximum.y, other.maximum.y), std::max(maximum.z, other.maximum.z)};
 }
 
 Bounds3d bounds(const Primitive &shape)
