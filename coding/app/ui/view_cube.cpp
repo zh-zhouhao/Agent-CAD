@@ -1,7 +1,7 @@
 #include "view_cube.h"
 #include <cmath>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 QRect ViewCube::area(QSize canvas)
 {
@@ -92,4 +92,4 @@ void ViewCube::paint(QPainter &p, QPointF cursor, bool hidden, bool shaded) cons
     p.drawText(iso_.united(top_).translated(0, 23), Qt::AlignCenter, shaded ? "着色" : hidden ? "消隐" : "线框");
     p.restore();
 }
-} // namespace pythonoda::ui
+} // namespace agentcad::ui

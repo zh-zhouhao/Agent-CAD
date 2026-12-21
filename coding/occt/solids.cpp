@@ -23,7 +23,7 @@
 #include <cmath>
 #include <gp_Circ.hxx>
 
-namespace pythonoda::oda::occt
+namespace agentcad::occt
 {
 namespace
 {
@@ -154,4 +154,4 @@ TopoDS_Shape transform(const TopoDS_Shape &s, Point3d base, double degrees, Vect
     move.SetTranslation(gp_Vec(delta.x, delta.y, delta.z));
     return BRepBuilderAPI_Transform(s, move * tr, false).Shape();
 }
-} // namespace pythonoda::oda::occt
+} // namespace agentcad::occt

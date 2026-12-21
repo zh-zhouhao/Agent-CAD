@@ -25,35 +25,23 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <gtest/gtest.h>
-#include <pythonoda/assistant/agent_protocol.h>
-#include <pythonoda/assistant/chat_client.h>
-#include <pythonoda/assistant/knowledge.h>
+#include <agentcad/assistant/agent_protocol.h>
+#include <agentcad/assistant/chat_client.h>
+#include <agentcad/assistant/knowledge.h>
 
-namespace pythonoda
+namespace agentcad
 {
 class CadAssistant : public ::testing::Test
 {
 protected:
-    inline static std::unique_ptr<oda::Runtime> runtime;
-
-    static void SetUpTestSuite()
-    {
-        runtime = std::make_unique<oda::Runtime>();
-    }
-
-    static void TearDownTestSuite()
-    {
-        runtime.reset();
-    }
-
     QTemporaryDir dir;
-    Workspace window{*runtime};
+    Workspace window;
     Canvas *page = nullptr;
     QWidget *panel = nullptr;
     QTextEdit *output = nullptr;
     QComboBox *intent = nullptr;
     QPushButton *confirm = nullptr;
-    const QString root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT);
+    const QString root = QString::fromWCharArray(AGENTCAD_TEST_SCRIPT_ROOT);
 
     QPushButton *button(const QString &name)
     {
@@ -144,9 +132,9 @@ assert [e.text for e in items if e.type=="TEXT"].count("14.000")==8
     EXPECT_TRUE(output->toPlainText().contains("没有需要写入"));
     QTemporaryDir out(QDir::currentPath() + "/assistant-XXXXXX");
     ASSERT_TRUE(out.isValid());
-    const auto file = out.filePath("复核后" CAD_FILE_EXT).toStdWString();
+    const auto file = out.filePath("复核后.agcad").toStdWString();
     s.saveCopy(file);
-    EXPECT_EQ(firstDifference(corrected, oda::Drawing::open(*runtime, file)->snapshot()), "");
+    EXPECT_EQ(firstDifference(corrected, occt::Document::open(file)->snapshot()), "");
     out.setAutoRemove(false);
     EXPECT_TRUE(page->grab().save("assistant-after.png"));
     page->execute("UNDO");
@@ -796,7 +784,7 @@ QByteArray modelReply(const QString &json, const QString &reason = "stop")
 }
 } // namespace
 
-TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoableDwgEdit)
+TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoableProjectEdit)
 {
     TestGateway gateway;
     ASSERT_TRUE(gateway.listen(QHostAddress::LocalHost, 0));
@@ -867,9 +855,9 @@ TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoableDwg
     EXPECT_DOUBLE_EQ(circle->center.x, 50);
     EXPECT_DOUBLE_EQ(circle->center.y, 30);
     EXPECT_DOUBLE_EQ(circle->radius, 15);
-    const auto file = dir.filePath("助手绘圆" CAD_FILE_EXT).toStdWString();
+    const auto file = dir.filePath("助手绘圆.agcad").toStdWString();
     s.saveCopy(file);
-    EXPECT_EQ(firstDifference(drawn, oda::Drawing::open(*runtime, file)->snapshot()), "");
+    EXPECT_EQ(firstDifference(drawn, occt::Document::open(file)->snapshot()), "");
     page->execute("UNDO");
     EXPECT_EQ(firstDifference(before, s.model()), "");
     EXPECT_FALSE(s.canUndo());
@@ -988,9 +976,9 @@ TEST_F(CadAssistant, DialogueHalvesTheOnlyCircleAndFollowsUpWithoutAGateway)
     EXPECT_TRUE(output->toPlainText().contains("半径 7.5 → 3.75"));
     button("cancel")->click();
     EXPECT_EQ(firstDifference(changed, s.model()), "");
-    const auto file = dir.filePath("减半" CAD_FILE_EXT).toStdWString();
+    const auto file = dir.filePath("减半.agcad").toStdWString();
     s.saveCopy(file);
-    EXPECT_EQ(firstDifference(changed, oda::Drawing::open(*runtime, file)->snapshot()), "");
+    EXPECT_EQ(firstDifference(changed, occt::Document::open(file)->snapshot()), "");
     page->execute("UNDO");
     EXPECT_EQ(firstDifference(original, s.model()), "");
     page->execute("REDO");
@@ -1259,4 +1247,4 @@ TEST_F(CadAssistant, ProtocolRejectsProposalsBeforeTheLocalCheckAndUnexpectedArg
     EXPECT_THROW(parse(Stage::Inspect, QByteArray("invalid")), std::runtime_error);
     EXPECT_EQ(parse(Stage::Review, modelReply(R"({"action":"table","message":"x"})")).action, "table");
 }
-} // namespace pythonoda
+} // namespace agentcad

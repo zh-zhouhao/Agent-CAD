@@ -18,7 +18,7 @@
 #include <QTimer>
 #include <gtest/gtest.h>
 
-namespace pythonoda
+namespace agentcad
 {
 // 不同数据库或撤销后的新分支会分配不同句柄。仅在跨图测试中按新建顺序比较几何与图层。
 static ModelSnapshot byCreationOrder(ModelSnapshot model)
@@ -30,23 +30,11 @@ static ModelSnapshot byCreationOrder(ModelSnapshot model)
     return model;
 }
 
-// 同一宿主进程内复用 ODA 运行环境，每个用例仍创建独立工作区、解释器和图纸。
+// 每个用例独立创建工作区、解释器和工程文档。
 class DrawingRecorder : public ::testing::Test
 {
 protected:
-    inline static std::unique_ptr<oda::Runtime> runtime;
-
-    static void SetUpTestSuite()
-    {
-        runtime = std::make_unique<oda::Runtime>();
-    }
-
-    static void TearDownTestSuite()
-    {
-        runtime.reset();
-    }
-
-    Workspace window{*runtime};
+    Workspace window;
 
     QPushButton *button(const char *id)
     {
@@ -82,7 +70,7 @@ TEST_F(DrawingRecorder, ReplaysSolidOperationsWithLocalReferencesAndElevation)
     s.execute("BOX 1,2,3 40 30 8");
     auto target = *s.selection().begin();
     s.execute("CYLINDER 8,9,-1 3 15");
-    s.apply({oda::CombineSolids{target, *s.selection().begin(), oda::BooleanKind::Subtract}});
+    s.apply({CombineSolids{target, *s.selection().begin(), BooleanKind::Subtract}});
     s.select({target}, false, false);
     s.execute("MOVE 0,0,20");
     DrawingTemplate drawing(window.scripts, s.stopRecording());
@@ -199,9 +187,9 @@ TEST_F(DrawingRecorder, ReplaysPlateAsOneCommandAndPublishesParameterizedPlugin)
     EXPECT_EQ(circle.center.x, 380);
     EXPECT_EQ(circle.center.y, 200);
     EXPECT_EQ(circle.radius, 6);
-    const auto drawing = dir.filePath("参数化四孔板" CAD_FILE_EXT).toStdWString();
+    const auto drawing = dir.filePath("参数化四孔板.agcad").toStdWString();
     next.saveCopy(drawing);
-    EXPECT_EQ(firstDifference(next.model(), oda::Drawing::open(*runtime, drawing)->snapshot()), "");
+    EXPECT_EQ(firstDifference(next.model(), occt::Document::open(drawing)->snapshot()), "");
     plate.saveScript(dir.filePath("参数化四孔板.py"));
     EXPECT_THROW(plate.publish(dir.path(), "LINE"), std::runtime_error);
     EXPECT_THROW(plate.publish(dir.path(), "../BAD"), std::invalid_argument);
@@ -574,4 +562,4 @@ with cad.context.active_document.transaction("调整"):
     dest->execute("UNDO");
     EXPECT_EQ(firstDifference(original, s.model()), "");
 }
-} // namespace pythonoda
+} // namespace agentcad

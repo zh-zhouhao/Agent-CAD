@@ -9,7 +9,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
-namespace pythonoda
+namespace agentcad
 {
 void Workspace::managePlugins()
 {
@@ -89,4 +89,4 @@ void Workspace::managePlugins()
     dialog.exec();
 }
 
-} // namespace pythonoda
+} // namespace agentcad

@@ -11,7 +11,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
-namespace pythonoda
+namespace agentcad
 {
 QWidget *Workspace::createConsole()
 {
@@ -171,4 +171,4 @@ QWidget *Workspace::createProperties()
     right->addWidget(help);
     return panel;
 }
-} // namespace pythonoda
+} // namespace agentcad

@@ -3,11 +3,11 @@
 #include <memory>
 #include <pybind11/embed.h>
 #include <pybind11/stl.h>
-#include <pythonoda/commands/drafting.h>
+#include <agentcad/commands/drafting.h>
 
 namespace py = pybind11;
 
-namespace pythonoda::scripts
+namespace agentcad::scripts
 {
 namespace
 {
@@ -35,7 +35,7 @@ py::dict describe(Handle id)
 {
     const auto &entity = context().model().entities.at(id);
     py::dict data;
-    data["type"] = entity.scriptType();
+    data["type"] = entity.type();
     data["layer"] = entity.layer;
     if (const auto *solid = std::get_if<SolidInfo>(&entity.geometry))
     {
@@ -151,48 +151,48 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
                   throw std::invalid_argument("冻结图层不支持显隐编辑");
               if ((lock ? flags.locked : flags.off) == value)
                   return std::size_t{0};
-              return context().edit({oda::SetLayerFlag{name, lock ? oda::LayerFlag::Locked : oda::LayerFlag::Off, value}}).size();
+              return context().edit({SetLayerFlag{name, lock ? LayerFlag::Locked : LayerFlag::Off, value}}).size();
           });
     m.def("set_point",
           [](Handle id, const std::string &key, const std::array<double, 3> &coords)
           {
-              using Field = oda::GeometryField;
+              using Field = GeometryField;
               if (key != "start" && key != "end" && key != "center")
                   throw std::invalid_argument("未知坐标属性");
               return context().geometry({id}, key == "start" ? Field::Start : key == "end" ? Field::End : Field::Center, point(coords));
           });
-    m.def("set_radius", [](const std::vector<Handle> &ids, double radius) { return context().geometry(ids, oda::GeometryField::Radius, radius); });
-    m.def("ensure", [](const std::wstring &name) { context().edit({oda::CreateLayer{name}}); });
+    m.def("set_radius", [](const std::vector<Handle> &ids, double radius) { return context().geometry(ids, GeometryField::Radius, radius); });
+    m.def("ensure", [](const std::wstring &name) { context().edit({CreateLayer{name}}); });
     m.def("line", [](const std::array<double, 3> &a, const std::array<double, 3> &b, const std::wstring &layer)
-          { return context().edit({oda::AddLine{{point(a), point(b)}, layer}}).at(0); });
+          { return context().edit({AddLine{{point(a), point(b)}, layer}}).at(0); });
     m.def("circle", [](const std::array<double, 3> &c, double radius, const std::wstring &layer)
-          { return context().edit({oda::AddCircle{{point(c), radius}, layer}}).at(0); });
+          { return context().edit({AddCircle{{point(c), radius}, layer}}).at(0); });
     using XYZ = std::array<double, 3>;
     m.def("box", [](const XYZ &corner, double length, double width, double height, const std::wstring &layer)
-          { return context().edit({oda::AddSolid{Box{point(corner), length, width, height}, layer}}).at(0); });
+          { return context().edit({AddSolid{Box{point(corner), length, width, height}, layer}}).at(0); });
     m.def("cylinder", [](const XYZ &base, double radius, double height, const std::wstring &layer)
-          { return context().edit({oda::AddSolid{Cylinder{point(base), radius, height}, layer}}).at(0); });
+          { return context().edit({AddSolid{Cylinder{point(base), radius, height}, layer}}).at(0); });
     m.def("sphere", [](const XYZ &center, double radius, const std::wstring &layer)
-          { return context().edit({oda::AddSolid{Sphere{point(center), radius}, layer}}).at(0); });
+          { return context().edit({AddSolid{Sphere{point(center), radius}, layer}}).at(0); });
     m.def("extrude", [](Handle profile, double height, const std::wstring &layer)
-          { return context().edit({oda::ExtrudeProfile{profile, height, layer}}).at(0); });
+          { return context().edit({ExtrudeProfile{profile, height, layer}}).at(0); });
     m.def("interferes", [](Handle first, Handle second) { return context().interferes(first, second); });
     m.def("combine",
           [](const std::string &name, Handle target, Handle tool)
           {
-              using Kind = oda::BooleanKind;
+              using Kind = BooleanKind;
               if (name != "UNION" && name != "SUBTRACT" && name != "INTERSECT")
                   throw std::invalid_argument("未知实体运算");
               const auto kind = name == "UNION" ? Kind::Unite : name == "INTERSECT" ? Kind::Intersect : Kind::Subtract;
-              return context().edit({oda::CombineSolids{target, tool, kind}}).at(0);
+              return context().edit({CombineSolids{target, tool, kind}}).at(0);
           });
     m.def("rotate3d", [](Handle id, const XYZ &a, const XYZ &b, double angle)
-          { return context().edit({oda::RotateSolid{id, point(a), point(b), angle}}).at(0); });
+          { return context().edit({RotateSolid{id, point(a), point(b), angle}}).at(0); });
     m.def("view", [](const std::string &name) { context().view(name); });
     m.def("arc", [](const XYZ &a, const XYZ &b, const XYZ &c, const std::wstring &layer)
-          { return context().edit({oda::AddArc{threePointArc(point(a), point(b), point(c)), layer}}).at(0); });
+          { return context().edit({AddArc{threePointArc(point(a), point(b), point(c)), layer}}).at(0); });
     m.def("rectangle", [](const XYZ &a, const XYZ &b, const std::wstring &layer)
-          { return context().edit({oda::AddPolyline{rectangle(point(a), point(b)), layer}}).at(0); });
+          { return context().edit({AddPolyline{rectangle(point(a), point(b)), layer}}).at(0); });
     m.def("polyline",
           [](const std::vector<XYZ> &vertices, bool closed, const std::wstring &layer)
           {
@@ -201,12 +201,12 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
               path.points.reserve(vertices.size());
               for (const auto &vertex : vertices)
                   path.points.push_back(point(vertex));
-              return context().edit({oda::AddPolyline{std::move(path), layer}}).at(0);
+              return context().edit({AddPolyline{std::move(path), layer}}).at(0);
           });
     m.def("text", [](const XYZ &at, const std::wstring &content, double height, double angle, const std::wstring &layer)
-          { return context().edit({oda::AddText{{point(at), content, height, angle * (pi / 180)}, layer}}).at(0); });
+          { return context().edit({AddText{{point(at), content, height, angle * (pi / 180)}, layer}}).at(0); });
     m.def("set_text", [](Handle id, const std::wstring &content, double height, double angle)
-          { return context().edit({oda::SetText{id, content, height, angle * (pi / 180)}}); });
+          { return context().edit({SetText{id, content, height, angle * (pi / 180)}}); });
     m.def("dimension",
           [](const std::string &kind, const XYZ &a, const XYZ &b, const XYZ &location, double angle, double leader, const std::wstring &layer)
           {
@@ -226,7 +226,7 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
               }
               else if (kind != "aligned")
                   throw std::invalid_argument("标注类型无效");
-              return context().edit({oda::AddDimension{d, layer}}).at(0);
+              return context().edit({AddDimension{d, layer}}).at(0);
           });
     m.def("blocks",
           []
@@ -237,11 +237,11 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
               return blocks;
           });
     m.def("define_block", [](const std::wstring &name, const XYZ &base, const drafting::Handles &ids)
-          { context().edit({oda::DefineBlock{name, point(base), ids}}); });
+          { context().edit({DefineBlock{name, point(base), ids}}); });
     m.def("insert", [](const std::wstring &name, const XYZ &at, double scale, double angle, const std::wstring &layer)
-          { return context().edit({oda::InsertBlock{name, point(at), scale, angle * (pi / 180), layer}}).at(0); });
-    m.def("rename_block", [](const std::wstring &name, const std::wstring &next) { context().edit({oda::RenameBlock{name, next}}); });
-    m.def("delete_block", [](const std::wstring &name) { context().edit({oda::DeleteBlock{name}}); });
+          { return context().edit({InsertBlock{name, point(at), scale, angle * (pi / 180), layer}}).at(0); });
+    m.def("rename_block", [](const std::wstring &name, const std::wstring &next) { context().edit({RenameBlock{name, next}}); });
+    m.def("delete_block", [](const std::wstring &name) { context().edit({DeleteBlock{name}}); });
     m.def("mirror",
           [](const drafting::Handles &ids, const XYZ &a, const XYZ &b) { return context().edit(drafting::mirror(ids, point(a), point(b))); });
     m.def("array_rect", [](const drafting::Handles &ids, int rows, int cols, double dx, double dy)
@@ -255,31 +255,31 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
     m.def("copy",
           [](const std::vector<Handle> &ids, const XYZ &delta)
           {
-              std::vector<oda::Edit> batch;
+              std::vector<Edit> batch;
               if (delta[0] != 0 || delta[1] != 0 || delta[2] != 0)
                   for (auto id : ids)
-                      batch.push_back(oda::CopyEntity{id, {delta[0], delta[1], delta[2]}});
+                      batch.push_back(CopyEntity{id, {delta[0], delta[1], delta[2]}});
               return context().edit(batch);
           });
     m.def("rotate",
           [](const std::vector<Handle> &ids, const XYZ &base, double angle)
           {
-              std::vector<oda::Edit> batch;
+              std::vector<Edit> batch;
               if (std::remainder(angle, 360.0) != 0)
                   for (auto id : ids)
-                      batch.push_back(oda::RotateEntity{id, point(base), angle});
+                      batch.push_back(RotateEntity{id, point(base), angle});
               return context().edit(batch);
           });
     m.def("offset",
           [](Handle id, double distance, std::optional<XYZ> side)
           {
-              oda::OffsetEntity change{id, distance, {}};
+              OffsetEntity change{id, distance, {}};
               if (side)
                   change.side = point(*side);
               return context().edit({change});
           });
     m.def("trim",
-          [](Handle id, const std::vector<Handle> &cutters, const XYZ &pick) { return context().edit({oda::TrimEntity{id, cutters, point(pick)}}); });
+          [](Handle id, const std::vector<Handle> &cutters, const XYZ &pick) { return context().edit({TrimEntity{id, cutters, point(pick)}}); });
     m.def("orthogonal",
           [](const XYZ &base, const XYZ &cursor)
           {
@@ -297,27 +297,27 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
     m.def("change",
           [](const std::vector<Handle> &ids, const std::wstring &layer)
           {
-              std::vector<oda::Edit> batch;
+              std::vector<Edit> batch;
               for (auto id : ids)
                   if (context().model().entities.at(id).layer != layer)
-                      batch.push_back(oda::ChangeLayer{id, layer});
+                      batch.push_back(ChangeLayer{id, layer});
               return context().edit(batch).size();
           });
     m.def("move",
           [](const std::vector<Handle> &ids, const std::array<double, 3> &delta)
           {
-              std::vector<oda::Edit> batch;
+              std::vector<Edit> batch;
               if (delta[0] != 0 || delta[1] != 0 || delta[2] != 0)
                   for (auto id : ids)
-                      batch.push_back(oda::MoveEntity{id, {delta[0], delta[1], delta[2]}});
+                      batch.push_back(MoveEntity{id, {delta[0], delta[1], delta[2]}});
               return context().edit(batch).size();
           });
     m.def("erase",
           [](const std::vector<Handle> &ids)
           {
-              std::vector<oda::Edit> batch;
+              std::vector<Edit> batch;
               for (auto id : ids)
-                  batch.push_back(oda::EraseEntity{id});
+                  batch.push_back(EraseEntity{id});
               return context().edit(batch).size();
           });
     m.def("fit", [] { context().fit(); });
@@ -333,7 +333,7 @@ public:
         config.write_bytecode = 0;
         config.site_import = 0;
         config.install_signal_handlers = 0;
-        const auto status = PyConfig_SetString(&config, &config.home, PYTHONODA_PY_HOME);
+        const auto status = PyConfig_SetString(&config, &config.home, AGENTCAD_PY_HOME);
         if (PyStatus_Exception(status))
         {
             PyConfig_Clear(&config);
@@ -408,8 +408,8 @@ private:
 };
 } // namespace
 
-extern "C" __declspec(dllexport) Engine *createCadPythonV7(const std::wstring &packageRoot)
+extern "C" __declspec(dllexport) Engine *createCadPythonV8(const std::wstring &packageRoot)
 {
     return new Interpreter(packageRoot);
 }
-} // namespace pythonoda::scripts
+} // namespace agentcad::scripts

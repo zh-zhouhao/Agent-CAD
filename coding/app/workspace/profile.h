@@ -2,7 +2,7 @@
 #include <QDir>
 #include <QFileInfo>
 
-namespace pythonoda
+namespace agentcad
 {
 // 配置路径参与凭据匹配。升级时沿用旧工作区，避免迁移密钥、移动恢复图或覆盖用户设置。
 // 按发布时间从新到旧查找。旧名称只用于定位已经存在的目录与对应的 Windows 凭据。
@@ -27,4 +27,4 @@ inline QDir workspaceProfile(const QString &appDataPath)
     }
     return current;
 }
-} // namespace pythonoda
+} // namespace agentcad

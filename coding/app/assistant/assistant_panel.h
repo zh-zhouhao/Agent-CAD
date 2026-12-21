@@ -2,7 +2,7 @@
 #include "assistant/gateway_key.h"
 #include "assistant/workflow.h"
 #include <QWidget>
-#include <pythonoda/assistant/knowledge.h>
+#include <agentcad/assistant/knowledge.h>
 
 class QTabWidget;
 class QComboBox;
@@ -13,7 +13,7 @@ class QLabel;
 class QPushButton;
 class QCheckBox;
 
-namespace pythonoda
+namespace agentcad
 {
 class Workspace;
 
@@ -56,4 +56,4 @@ private:
     QPushButton *locate_, *send_, *local_, *confirm_, *cancel_, *test_;
     QCheckBox *consent_, *chatOnly_;
 };
-} // namespace pythonoda
+} // namespace agentcad

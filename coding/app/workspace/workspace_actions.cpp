@@ -26,7 +26,7 @@
 #include <QToolButton>
 #include <algorithm>
 
-namespace pythonoda
+namespace agentcad
 {
 using ui::Glyph;
 using ui::icon;
@@ -108,10 +108,8 @@ void Workspace::buildActions()
     saveAction("save", Glyph::Save, "保存", SaveMode::Save, QKeySequence::Save);
     saveAction("saveAs", Glyph::Save, "另存为…", SaveMode::SaveAs, QKeySequence("Ctrl+Shift+S"));
     saveAction("copy", Glyph::Copy, "保存副本", SaveMode::Copy, {});
-#ifdef AGENT_OCCT
     saveAction("step", Glyph::Copy, "导出 STEP 实体…", SaveMode::Step, {});
     actions_->get("step")->setToolTip("导出全部三维实体，包含隐藏层。二维图元、标注和图层请保存在工程内");
-#endif
     files->addSeparator();
     connect(files->addAction("立即创建恢复副本"), &QAction::triggered, this, &Workspace::checkpoint);
     connect(files->addAction("检查未恢复图纸…"), &QAction::triggered, this,
@@ -207,9 +205,7 @@ void Workspace::buildActions()
     spatial->addAction(actions_->get("iso"));
     spatial->addAction(actions_->get("top"));
     spatial->addMenu(directions);
-#ifdef AGENT_OCCT
     dialogAction(spatial, "shade", Glyph::Block, "实体着色", "SHADE");
-#endif
     dialogAction(spatial, "wireframe", Glyph::Block, "线框", "WIREFRAME");
     dialogAction(spatial, "hideLines", Glyph::Hidden, "消隐", "HIDE");
     action(view, "extents", Glyph::Zoom, "全图", Qt::Key_F3, [this] { command("ZOOM_EXTENTS"); });
@@ -298,15 +294,9 @@ void Workspace::buildActions()
                    "MOVE 10,-5    按偏移量移动选集\nERASE    删除选集\n"
                    "UNDO / REDO    撤销与重做\nZOOM_EXTENTS    全图\n\n中键平移，滚轮缩放，Shift 加选，Ctrl 移除，Esc 取消。\n"
                    "Ctrl+S 保存工作图，Ctrl+Shift+S 另存为。外部原图受保护。保存副本保留当前路径与修改标记。\n\n"
-#ifdef AGENT_OCCT
                    "SHADE 实体着色，HIDE 消隐，WIREFRAME 线框。\n"
                    "Open CASCADE Technology  ·  工程 .agcad  ·  实体交换 STEP\n"
                    "OCCT © Open CASCADE SAS，LGPL 2.1 及 OCCT 例外条款。"
-#else
-                   "This application incorporates Open "
-                   "Design Alliance software pursuant to a license agreement with "
-                   "Open Design Alliance.\nOpen Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved."
-#endif
                );
            });
 
@@ -414,12 +404,10 @@ void Workspace::syncActions()
 {
     auto *page = current();
     const bool selected = page && !page->session.selection().empty();
-#ifdef AGENT_OCCT
     actions_->get("shade")->setEnabled(page != nullptr);
     actions_->get("step")->setEnabled(page && !page->session.busy() &&
                                       std::any_of(page->session.model().entities.begin(), page->session.model().entities.end(),
                                                   [](const auto &item) { return std::holds_alternative<SolidInfo>(item.second.geometry); }));
-#endif
     for (const auto *id : {"save", "saveAs", "copy", "close", "select", "line", "circle", "pline", "rect", "arc", "extents", "run"})
         actions_->get(id)->setEnabled(page != nullptr);
     for (auto id : {"dimlinear", "dimvertical", "dimaligned", "text", "blocks", "fillet"})
@@ -452,4 +440,4 @@ void Workspace::syncActions()
     currentLayer_->setEnabled(page != nullptr);
     addLayer_->setEnabled(page != nullptr);
 }
-} // namespace pythonoda
+} // namespace agentcad

@@ -1,23 +1,23 @@
 #include <QRegularExpression>
 #include <cmath>
-#include <pythonoda/commands/drafting.h>
-#include <pythonoda/commands/session.h>
+#include <agentcad/commands/drafting.h>
+#include <agentcad/commands/session.h>
 #include <stdexcept>
 
-namespace pythonoda
+namespace agentcad
 {
-Session::Session(std::unique_ptr<oda::Drawing> drawing, bool recovered) : drawing_(std::move(drawing))
+Session::Session(std::unique_ptr<occt::Document> drawing, bool recovered) : document_(std::move(drawing))
 {
     if (recovered)
         saved_.reset();
-    if (!drawing_)
+    if (!document_)
         throw std::invalid_argument("缺少文档");
     refresh();
 }
 
 void Session::refresh()
 {
-    model_ = drawing_->snapshot();
+    model_ = document_->snapshot();
     if (!model_.layers.count(layer_))
         layer_ = model_.currentLayer;
     for (auto it = selection_.begin(); it != selection_.end();)
@@ -71,7 +71,7 @@ Recording Session::stopRecording()
     return std::move(state.history);
 }
 
-void Session::captureBatch(const std::vector<oda::Edit> &batch, const std::vector<Handle> &results)
+void Session::captureBatch(const std::vector<Edit> &batch, const std::vector<Handle> &results)
 {
     // 在 refresh 前读取编辑前的类型与被修改字段，避免把另一图纸的圆心或端点覆盖成原图坐标。
     for (std::size_t index = 0; index < batch.size(); ++index)
@@ -81,22 +81,22 @@ void Session::captureBatch(const std::vector<oda::Edit> &batch, const std::vecto
             [&](const auto &op)
             {
                 using T = std::decay_t<decltype(op)>;
-                if constexpr (std::is_same_v<T, oda::ExtrudeProfile>)
-                    entry.sourceType = model_.entities.at(op.profile).scriptType();
-                else if constexpr (std::is_same_v<T, oda::ChangeLayer> || std::is_same_v<T, oda::MoveEntity> || std::is_same_v<T, oda::CopyEntity> ||
-                                   std::is_same_v<T, oda::MirrorEntity> || std::is_same_v<T, oda::SetText> || std::is_same_v<T, oda::RotateEntity> ||
-                                   std::is_same_v<T, oda::RotateSolid> || std::is_same_v<T, oda::EraseEntity> || std::is_same_v<T, oda::SetGeometry>)
+                if constexpr (std::is_same_v<T, ExtrudeProfile>)
+                    entry.sourceType = model_.entities.at(op.profile).type();
+                else if constexpr (std::is_same_v<T, ChangeLayer> || std::is_same_v<T, MoveEntity> || std::is_same_v<T, CopyEntity> ||
+                                   std::is_same_v<T, MirrorEntity> || std::is_same_v<T, SetText> || std::is_same_v<T, RotateEntity> ||
+                                   std::is_same_v<T, RotateSolid> || std::is_same_v<T, EraseEntity> || std::is_same_v<T, SetGeometry>)
                 {
                     const auto found = model_.entities.find(op.handle);
                     if (found == model_.entities.end())
                         return;
                     const auto &entity = found->second;
                     const auto &geometry = entity.geometry;
-                    entry.sourceType = entity.scriptType();
-                    if constexpr (std::is_same_v<T, oda::SetGeometry>)
+                    entry.sourceType = entity.type();
+                    if constexpr (std::is_same_v<T, SetGeometry>)
                     {
                         auto same = [](Point3d a, Point3d b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
-                        using Field = oda::GeometryField;
+                        using Field = GeometryField;
                         if (const auto *shape = std::get_if<Circle>(&op.geometry))
                         {
                             const auto &original = std::get<Circle>(geometry);
@@ -122,11 +122,11 @@ void Session::captureBatch(const std::vector<oda::Edit> &batch, const std::vecto
     }
 }
 
-std::vector<Handle> Session::apply(const std::vector<oda::Edit> &batch)
+std::vector<Handle> Session::apply(const std::vector<Edit> &batch)
 {
     if (batch.empty())
         return {};
-    auto handles = drawing_->apply(batch);
+    auto handles = document_->apply(batch);
     if (capture_)
         captureBatch(batch, handles);
     if (!running_)
@@ -144,7 +144,7 @@ void Session::runCommand(const std::function<void()> &body)
     running_ = true;
     try
     {
-        if (drawing_->atomic(body))
+        if (document_->atomic(body))
             recordEdit();
         running_ = false;
     }
@@ -177,30 +177,30 @@ void Session::recordEdit()
 
 void Session::saveAs(const std::filesystem::path &path)
 {
-    drawing_->saveAs(path);
+    document_->saveAs(path);
     saved_ = revision();
 }
 
 std::filesystem::path Session::save()
 {
-    if (running_ || !drawing_->hasWorkingFile())
+    if (running_ || !document_->hasWorkingFile())
         throw std::logic_error("请结束命令并另存为新的工作图");
     if (!modified())
         return {};
-    auto backup = drawing_->save();
+    auto backup = document_->save();
     saved_ = revision();
     return backup;
 }
 
 void Session::saveCopy(const std::filesystem::path &path) const
 {
-    drawing_->saveCopy(path);
+    document_->saveCopy(path);
 }
 
-std::size_t Session::setGeometry(const std::vector<Handle> &ids, oda::GeometryField field, const oda::FieldValue &value)
+std::size_t Session::setGeometry(const std::vector<Handle> &ids, GeometryField field, const FieldValue &value)
 {
-    using Field = oda::GeometryField;
-    std::vector<oda::Edit> batch;
+    using Field = GeometryField;
+    std::vector<Edit> batch;
     auto replacePoint = [&](Point3d &old)
     {
         const auto p = std::get<Point3d>(value);
@@ -218,7 +218,7 @@ std::size_t Session::setGeometry(const std::vector<Handle> &ids, oda::GeometryFi
                 throw std::invalid_argument("起点、终点只能修改直线");
             auto line = std::get<Line>(geometry);
             if (replacePoint(field == Field::Start ? line.start : line.end))
-                batch.push_back(oda::SetGeometry{id, line});
+                batch.push_back(SetGeometry{id, line});
         }
         else
         {
@@ -237,7 +237,7 @@ std::size_t Session::setGeometry(const std::vector<Handle> &ids, oda::GeometryFi
                     continue;
                 circle.radius = r;
             }
-            batch.push_back(oda::SetGeometry{id, circle});
+            batch.push_back(SetGeometry{id, circle});
         }
     }
     return apply(batch).size();
@@ -256,9 +256,9 @@ void Session::execute(const QString &command)
         select(ids, false, false);
     }
     else if (op == "LINE" && parts.size() == 3)
-        apply({oda::AddLine{{input::point(parts[1]), input::point(parts[2])}, layer_}});
+        apply({AddLine{{input::point(parts[1]), input::point(parts[2])}, layer_}});
     else if (op == "CIRCLE" && parts.size() == 3)
-        apply({oda::AddCircle{{input::point(parts[1]), input::number(parts[2])}, layer_}});
+        apply({AddCircle{{input::point(parts[1]), input::number(parts[2])}, layer_}});
     else if ((op == "PLINE" || op == "POLYLINE") && parts.size() >= 3)
     {
         Polyline path;
@@ -266,23 +266,23 @@ void Session::execute(const QString &command)
         path.closed = last == "C" || last == "CLOSE";
         for (int i = 1; i < parts.size() - int(path.closed); ++i)
             path.points.push_back(input::point(parts[i]));
-        apply({oda::AddPolyline{std::move(path), layer_}});
+        apply({AddPolyline{std::move(path), layer_}});
     }
     else if ((op == "RECTANG" || op == "RECTANGLE" || op == "RECT") && parts.size() == 3)
-        apply({oda::AddPolyline{rectangle(input::point(parts[1]), input::point(parts[2])), layer_}});
+        apply({AddPolyline{rectangle(input::point(parts[1]), input::point(parts[2])), layer_}});
     else if (op == "ARC" && parts.size() == 4)
-        apply({oda::AddArc{threePointArc(input::point(parts[1]), input::point(parts[2]), input::point(parts[3])), layer_}});
+        apply({AddArc{threePointArc(input::point(parts[1]), input::point(parts[2]), input::point(parts[3])), layer_}});
     else if (op == "TEXT" && parts.size() >= 5)
     {
         // 正文保留内部空格，避免工程编号或列对齐被简化。
         const auto content = input.section(QRegularExpression("\\s+"), 4).toStdWString();
-        apply({oda::AddText{{input::point(parts[1]), content, input::number(parts[2]), input::number(parts[3]) * (pi / 180)}, layer_}});
+        apply({AddText{{input::point(parts[1]), content, input::number(parts[2]), input::number(parts[3]) * (pi / 180)}, layer_}});
     }
     else if (op == "TEXTEDIT" && parts.size() >= 4)
     {
         if (selection_.size() != 1)
             throw std::invalid_argument("请先选一条单行文字");
-        apply({oda::SetText{*selection_.begin(), input.section(QRegularExpression("\\s+"), 3).toStdWString(), input::number(parts[1]),
+        apply({SetText{*selection_.begin(), input.section(QRegularExpression("\\s+"), 3).toStdWString(), input::number(parts[1]),
                             input::number(parts[2]) * (pi / 180)}});
     }
     else if ((op == "DIMALIGNED" || op == "DIMLINEAR" || op == "DIMVERTICAL") && parts.size() == 4)
@@ -291,24 +291,24 @@ void Session::execute(const QString &command)
                     input::point(parts[3])};
         if (op == "DIMVERTICAL")
             d.rotation = pi / 2;
-        apply({oda::AddDimension{d, layer_}});
+        apply({AddDimension{d, layer_}});
     }
     else if ((op == "DIMRADIUS" || op == "DIMDIAMETER") && (parts.size() == 3 || parts.size() == 4))
     {
         Dimension d{op == "DIMRADIUS" ? DimensionKind::Radius : DimensionKind::Diameter, input::point(parts[1]), input::point(parts[2]), {}};
         if (parts.size() == 4)
             d.leader = input::number(parts[3]);
-        apply({oda::AddDimension{d, layer_}});
+        apply({AddDimension{d, layer_}});
     }
     else if (op == "BLOCK" && parts.size() == 3)
-        apply({oda::DefineBlock{parts[1].toStdWString(), input::point(parts[2]), {selection_.begin(), selection_.end()}}});
+        apply({DefineBlock{parts[1].toStdWString(), input::point(parts[2]), {selection_.begin(), selection_.end()}}});
     else if (op == "INSERT" && parts.size() >= 3 && parts.size() <= 5)
-        apply({oda::InsertBlock{parts[1].toStdWString(), input::point(parts[2]), parts.size() >= 4 ? input::number(parts[3]) : 1,
+        apply({InsertBlock{parts[1].toStdWString(), input::point(parts[2]), parts.size() >= 4 ? input::number(parts[3]) : 1,
                                 parts.size() == 5 ? input::number(parts[4]) * (pi / 180) : 0, layer_}});
     else if (op == "RENAMEBLOCK" && parts.size() == 3)
-        apply({oda::RenameBlock{parts[1].toStdWString(), parts[2].toStdWString()}});
+        apply({RenameBlock{parts[1].toStdWString(), parts[2].toStdWString()}});
     else if (op == "DELETEBLOCK" && parts.size() == 2)
-        apply({oda::DeleteBlock{parts[1].toStdWString()}});
+        apply({DeleteBlock{parts[1].toStdWString()}});
     else if (op == "MIRROR" && parts.size() == 3)
         apply(drafting::mirror({selection_.begin(), selection_.end()}, input::point(parts[1]), input::point(parts[2])));
     else if ((op == "ARRAY" || op == "ARRAYRECT") && parts.size() == 5)
@@ -326,7 +326,7 @@ void Session::execute(const QString &command)
     {
         if (selection_.size() != 1)
             throw std::invalid_argument("请先选中一条偏移曲线");
-        oda::OffsetEntity offset{*selection_.begin(), input::number(parts[1]), {}};
+        OffsetEntity offset{*selection_.begin(), input::number(parts[1]), {}};
         if (parts.size() == 3)
             offset.side = input::point(parts[2]);
         apply({offset});
@@ -337,12 +337,12 @@ void Session::execute(const QString &command)
         const auto target = parts[1].toULongLong(&ok, 16);
         if (!ok || selection_.empty())
             throw std::invalid_argument("先选修剪边界，再输入 TRIM 对象十六进制句柄 拾取点");
-        apply({oda::TrimEntity{target, {selection_.begin(), selection_.end()}, input::point(parts[2])}});
+        apply({TrimEntity{target, {selection_.begin(), selection_.end()}, input::point(parts[2])}});
     }
     else if (op == "LAYER" && parts.size() >= 2)
     {
         const auto name = input.mid(op.size()).trimmed().toStdWString();
-        apply({oda::CreateLayer{name}});
+        apply({CreateLayer{name}});
         chooseLayer(name);
     }
     else if ((op == "LAYLOCK" || op == "LAYUNLOCK" || op == "LAYOFF" || op == "LAYON") && parts.size() >= 2)
@@ -355,7 +355,7 @@ void Session::execute(const QString &command)
             if (QString::fromStdWString(key).compare(name, Qt::CaseInsensitive) != 0)
                 continue;
             if ((lock ? flags.locked : flags.off) != value)
-                apply({oda::SetLayerFlag{key, lock ? oda::LayerFlag::Locked : oda::LayerFlag::Off, value}});
+                apply({SetLayerFlag{key, lock ? LayerFlag::Locked : LayerFlag::Off, value}});
             return;
         }
         throw std::invalid_argument("图层不存在");
@@ -364,7 +364,7 @@ void Session::execute(const QString &command)
     {
         if (selection_.empty())
             throw std::invalid_argument("请先选择实体");
-        std::vector<oda::Edit> batch;
+        std::vector<Edit> batch;
         if (op == "ROTATE")
         {
             const auto base = input::point(parts[1]);
@@ -372,7 +372,7 @@ void Session::execute(const QString &command)
             if (std::remainder(degrees, 360.0) == 0)
                 return;
             for (auto id : selection_)
-                batch.push_back(oda::RotateEntity{id, base, degrees});
+                batch.push_back(RotateEntity{id, base, degrees});
         }
         else if (op == "MOVE" || op == "COPY")
         {
@@ -381,14 +381,14 @@ void Session::execute(const QString &command)
                 return;
             for (auto id : selection_)
                 if (op == "COPY")
-                    batch.push_back(oda::CopyEntity{id, {delta.x, delta.y, delta.z}});
+                    batch.push_back(CopyEntity{id, {delta.x, delta.y, delta.z}});
                 else
-                    batch.push_back(oda::MoveEntity{id, {delta.x, delta.y, delta.z}});
+                    batch.push_back(MoveEntity{id, {delta.x, delta.y, delta.z}});
         }
         else
         {
             for (auto id : selection_)
-                batch.push_back(oda::EraseEntity{id});
+                batch.push_back(EraseEntity{id});
         }
         apply(batch);
     }
@@ -396,7 +396,7 @@ void Session::execute(const QString &command)
     {
         if (selection_.empty() || (op != "RADIUS" && selection_.size() != 1))
             throw std::invalid_argument("请选中一个图元。批量修改半径时可同时选择多个圆");
-        using Field = oda::GeometryField;
+        using Field = GeometryField;
         const std::vector<Handle> ids(selection_.begin(), selection_.end());
         if (op == "RADIUS")
             setGeometry(ids, Field::Radius, input::number(parts[1]));
@@ -408,15 +408,15 @@ void Session::execute(const QString &command)
         const auto name = input.mid(op.size()).trimmed().toStdWString();
         if (selection_.empty())
             throw std::invalid_argument("请先选择要改层的实体");
-        std::vector<oda::Edit> batch;
+        std::vector<Edit> batch;
         for (auto handle : selection_)
             if (model_.entities.at(handle).layer != name)
-                batch.push_back(oda::ChangeLayer{handle, name});
+                batch.push_back(ChangeLayer{handle, name});
         apply(batch);
     }
     else if (op == "UNDO" && parts.size() == 1)
     {
-        if (!canUndo() || !drawing_->undo())
+        if (!canUndo() || !document_->undo())
             throw std::logic_error("没有可撤销的操作");
         if (capture_ && capture_->count && capture_->history[capture_->count - 1].revision == revision())
             --capture_->count;
@@ -425,7 +425,7 @@ void Session::execute(const QString &command)
     }
     else if (op == "REDO" && parts.size() == 1)
     {
-        if (!canRedo() || !drawing_->redo())
+        if (!canRedo() || !document_->redo())
             throw std::logic_error("没有可重做的操作");
         ++cursor_;
         if (capture_ && capture_->count < capture_->history.size() && capture_->history[capture_->count].revision == revision())
@@ -435,4 +435,4 @@ void Session::execute(const QString &command)
     else
         throw std::invalid_argument("命令或参数不正确。示例 LINE 0,0 120,0 或 CIRCLE 60,30 12");
 }
-} // namespace pythonoda
+} // namespace agentcad

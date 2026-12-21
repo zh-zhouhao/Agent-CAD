@@ -15,9 +15,9 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QTableWidget>
-#include <pythonoda/commands/drafting.h>
+#include <agentcad/commands/drafting.h>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -201,7 +201,7 @@ bool Canvas::draftingDialog(const QString &token)
             t.rotation = r->value() * pi / 180;
         if (edit)
         {
-            session.apply({oda::SetText{*ids.begin(), t.content, t.height, t.rotation}});
+            session.apply({SetText{*ids.begin(), t.content, t.height, t.rotation}});
             finishEdit();
         }
         else
@@ -397,7 +397,7 @@ void Canvas::blockManager()
                 if (QMessageBox::question(&dialog, "删除块定义", "确认删除未使用的块「" + old + "」？", QMessageBox::Yes | QMessageBox::No,
                                           QMessageBox::No) != QMessageBox::Yes)
                     return;
-                session.apply({oda::DeleteBlock{old.toStdWString()}});
+                session.apply({DeleteBlock{old.toStdWString()}});
             }
             else
             {
@@ -405,7 +405,7 @@ void Canvas::blockManager()
                 next = QInputDialog::getText(&dialog, "重命名块", "新块名", QLineEdit::Normal, old, &ok).trimmed();
                 if (!ok || next == old)
                     return;
-                session.apply({oda::RenameBlock{old.toStdWString(), next.toStdWString()}});
+                session.apply({RenameBlock{old.toStdWString(), next.toStdWString()}});
             }
             finishEdit();
             filter->clear();
@@ -427,4 +427,4 @@ void Canvas::blockManager()
         activate(Tool::Insert);
     }
 }
-} // namespace pythonoda
+} // namespace agentcad

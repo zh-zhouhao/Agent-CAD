@@ -9,9 +9,9 @@
 #include <QTabWidget>
 #include <QTimer>
 
-namespace pythonoda
+namespace agentcad
 {
-Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(runtime)
+Workspace::Workspace(QString recoveryRoot)
 {
     recoveryRoot_ =
         QDir(recoveryRoot.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/recovery" : recoveryRoot);
@@ -23,9 +23,7 @@ Workspace::Workspace(oda::Runtime &runtime, QString recoveryRoot) : runtime_(run
     buildPanels();
     buildActions();
     sync();
-#ifdef AGENT_OCCT
     log("Open CASCADE  ·  工程 .agcad  ·  支持打开和导出 STEP 三维实体");
-#endif
     log("中键平移  ·  滚轮缩放  ·  Esc 取消  ·  F1 命令帮助");
 }
 
@@ -52,14 +50,14 @@ void Workspace::addDrawing(const QString &path)
         }
     }
     // 先获得完整文档和视图，再切换标签。打开失败时保留前一张图。
-    auto db = path.isEmpty() ? oda::Drawing::create(runtime_) : oda::Drawing::open(runtime_, path.toStdWString());
+    auto db = path.isEmpty() ? std::make_unique<occt::Document>() : occt::Document::open(path.toStdWString());
     auto canvas = std::make_unique<Canvas>(std::move(db), path.isEmpty() ? QString("未命名 %1").arg(++untitled_) : QFileInfo(path).fileName());
     attach(std::move(canvas));
 }
 
 void Workspace::attach(std::unique_ptr<Canvas> canvas)
 {
-    canvas->previewCurve = [page = canvas.get()](const oda::Edit &edit) { return page->session.drawing().previewCurve(edit); };
+    canvas->previewCurve = [page = canvas.get()](const Edit &edit) { return page->session.document().previewCurve(edit); };
     canvas->setGuides(grid_->isChecked());
     canvas->setSnapping(snap_->isChecked());
     canvas->setOrtho(ortho_->isChecked());
@@ -88,4 +86,4 @@ void Workspace::attach(std::unique_ptr<Canvas> canvas)
     sync();
 }
 
-} // namespace pythonoda
+} // namespace agentcad

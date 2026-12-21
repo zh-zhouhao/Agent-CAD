@@ -7,7 +7,7 @@
 #include <QSaveFile>
 #include <QTemporaryDir>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -47,7 +47,6 @@ QJsonArray describe(const Recording &recording)
                 [&](const auto &edit)
                 {
                     using T = std::decay_t<decltype(edit)>;
-                    using namespace oda;
                     if constexpr (std::is_same_v<T, CreateLayer>)
                     {
                         step["op"] = "layer";
@@ -310,11 +309,11 @@ QString DrawingTemplate::publish(const QString &folder, const QString &command) 
         throw std::runtime_error(staging.errorString().toStdString());
     saveUtf8(staging.filePath("main.py"), plugin.value("source").toString());
     const QJsonObject manifest{
-        {"id", "pythonoda.recorded." + key.toLower()}, {"name", "绘图录制 · " + key}, {"version", "1.0.0"}, {"entry", "main.py"}, {"api_version", 1}};
+        {"id", "agentcad.recorded." + key.toLower()}, {"name", "绘图录制 · " + key}, {"version", "1.0.0"}, {"entry", "main.py"}, {"api_version", 1}};
     saveUtf8(staging.filePath("plugin.json"), QString::fromUtf8(QJsonDocument(manifest).toJson()));
     if (!QDir().rename(staging.path(), destination))
         throw std::runtime_error("插件目录发布失败，请检查写入权限和同名目录");
     staging.setAutoRemove(false);
     return QDir(destination).filePath("plugin.json");
 }
-} // namespace pythonoda
+} // namespace agentcad

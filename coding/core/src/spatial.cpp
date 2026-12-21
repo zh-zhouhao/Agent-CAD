@@ -1,9 +1,9 @@
 #include <algorithm>
 #include <cmath>
-#include <pythonoda/core/spatial.h>
+#include <agentcad/core/spatial.h>
 #include <stdexcept>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -109,4 +109,4 @@ Vector3d ViewAngles::upDirection() const
     const auto s = trig(std::sin(elevation));
     return {-trig(std::sin(azimuth)) * s, trig(std::cos(azimuth)) * s, trig(std::cos(elevation))};
 }
-} // namespace pythonoda
+} // namespace agentcad

@@ -17,7 +17,7 @@ namespace ads
 class CDockWidget;
 }
 
-namespace pythonoda
+namespace agentcad
 {
 class DesktopDocks;
 class ActionRegistry;
@@ -28,7 +28,7 @@ class RecordingWindow;
 class Workspace final : public QMainWindow
 {
 public:
-    explicit Workspace(oda::Runtime &runtime, QString recoveryRoot = {});
+    explicit Workspace(QString recoveryRoot = {});
     void loadPreferences(const QString &file);
     void offerRecovery();
     void restore(const QString &key);
@@ -101,7 +101,6 @@ private:
     QMenu *recentMenu_;
     void managePlugins();
     bool runPlugin(const QString &name);
-    oda::Runtime &runtime_;
     QTabWidget *tabs_;
     QAction *grid_;
     QAction *snap_;
@@ -123,4 +122,4 @@ private:
     QLabel *summary_;
     int untitled_ = 0;
 };
-} // namespace pythonoda
+} // namespace agentcad

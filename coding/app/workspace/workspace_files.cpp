@@ -12,26 +12,18 @@
 #include <QStatusBar>
 #include <QTabWidget>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
-#ifdef AGENT_OCCT
 constexpr auto recentKey = "recentOcct";
 constexpr auto nativeFilter = "Agent-CAD 工程 (*.agcad)";
-constexpr auto openFilter = "工程和三维实体 (*.agcad *.step *.stp);;Agent-CAD 工程 (*.agcad);;STEP 实体 (*.step *.stp)";
-#else
-constexpr auto recentKey = "recent";
-constexpr auto nativeFilter = "DWG 图纸 (*.dwg)";
-constexpr auto openFilter = nativeFilter;
-#endif
+constexpr auto openFilter = "工程和三维实体 (*.agcad *.step *.stp);;Agent-CAD 工程 (*.agcad);;STEP 实体 (*.step *.stp);;工程备份 (*.bak)";
 bool supportedFile(const QString &file)
 {
-#ifdef AGENT_OCCT
     if (file.endsWith(".step", Qt::CaseInsensitive) || file.endsWith(".stp", Qt::CaseInsensitive))
         return true;
-#endif
-    return file.endsWith(CAD_FILE_EXT, Qt::CaseInsensitive);
+    return file.endsWith(".agcad", Qt::CaseInsensitive) || file.endsWith(".bak", Qt::CaseInsensitive);
 }
 } // namespace
 
@@ -170,10 +162,10 @@ void Workspace::restore(const QString &key)
     const auto record = slot->entry();
     for (const auto &path : record.generations)
     {
-        std::unique_ptr<oda::Drawing> db;
+        std::unique_ptr<occt::Document> db;
         try
         {
-            db = oda::Drawing::recover(runtime_, path.toStdWString());
+            db = occt::Document::recover(path.toStdWString());
         }
         catch (const std::exception &e)
         {
@@ -226,7 +218,7 @@ bool Workspace::save(Canvas &canvas, SaveMode mode)
         return false;
     try
     {
-        if (mode == SaveMode::Save && session.drawing().hasWorkingFile())
+        if (mode == SaveMode::Save && session.document().hasWorkingFile())
         {
             const auto backup = session.save();
             log(backup.empty() ? "工作图没有未保存的修改"
@@ -245,11 +237,11 @@ bool Workspace::save(Canvas &canvas, SaveMode mode)
             if (file.isEmpty())
                 return false;
             if (QFileInfo(file).suffix().isEmpty())
-                file += step ? ".step" : CAD_FILE_EXT;
+                file += step ? ".step" : ".agcad";
             if (step && !file.endsWith(".step", Qt::CaseInsensitive) && !file.endsWith(".stp", Qt::CaseInsensitive))
                 throw std::invalid_argument("请选择 .step 或 .stp 文件名");
-            if (!step && !file.endsWith(CAD_FILE_EXT, Qt::CaseInsensitive))
-                throw std::invalid_argument("请选择 " CAD_FILE_EXT " 文件名");
+            if (!step && !file.endsWith(".agcad", Qt::CaseInsensitive))
+                throw std::invalid_argument("请选择 .agcad 文件名");
             if (copy)
             {
                 session.saveCopy(file.toStdWString());
@@ -284,7 +276,7 @@ bool Workspace::confirmClose(Canvas &canvas)
     if (!canvas.session.modified())
         return true;
     const auto result = QMessageBox::question(this, "关闭图纸",
-                                              canvas.title + (canvas.session.drawing().hasWorkingFile() ? " 有未保存的修改，是否保存并备份上一版本？"
+                                              canvas.title + (canvas.session.document().hasWorkingFile() ? " 有未保存的修改，是否保存并备份上一版本？"
                                                                                                         : " 有未保存的修改，是否另存为新工作图？"),
                                               QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
     return result == QMessageBox::Discard || (result == QMessageBox::Save && save(canvas));
@@ -332,4 +324,4 @@ void Workspace::closeEvent(QCloseEvent *event)
     savePreferences();
     event->accept();
 }
-} // namespace pythonoda
+} // namespace agentcad

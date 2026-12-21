@@ -1,7 +1,7 @@
 #include "drawing/snap_index.h"
 #include <cmath>
 
-namespace pythonoda
+namespace agentcad
 {
 QString snapLabel(SnapKind kind)
 {
@@ -9,11 +9,11 @@ QString snapLabel(SnapKind kind)
     return QString::fromUtf8(labels[static_cast<int>(kind)]);
 }
 
-double snapTolerance(oda::Viewport &view, QPointF logicalPixel, double pixelRatio)
+double snapTolerance(occt::Viewport &view, QPointF logicalPixel, double pixelRatio)
 {
     // 视口使用设备像素，捕捉框按逻辑像素计。缩放或跨屏后重新换算模型距离。
     const auto a = view.onPlane(logicalPixel * pixelRatio);
     const auto b = view.onPlane((logicalPixel + QPointF(10, 0)) * pixelRatio);
     return std::hypot(b.x - a.x, b.y - a.y);
 }
-} // namespace pythonoda
+} // namespace agentcad

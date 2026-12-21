@@ -4,7 +4,7 @@
 #include <TopExp_Explorer.hxx>
 #include <fstream>
 
-namespace pythonoda::oda::occt
+namespace agentcad::occt
 {
 Model readStep(const QString &path, Handle &next)
 {
@@ -22,7 +22,7 @@ Model readStep(const QString &path, Handle &next)
     {
         const auto id = next++;
         const auto &shape = it.Current();
-        model.data.entities.emplace(id, EntityInfo{L"3DSOLID", L"0", measure(shape)});
+        model.data.entities.emplace(id, EntityInfo{L"0", measure(shape)});
         model.shapes.emplace(id, shape);
     }
     if (model.shapes.empty())
@@ -42,4 +42,4 @@ void writeStep(const QString &path, const Model &model)
     if (!out || writer.WriteStream(out) != IFSelect_RetDone || !out.flush())
         throw std::runtime_error("STEP 写入失败");
 }
-} // namespace pythonoda::oda::occt
+} // namespace agentcad::occt

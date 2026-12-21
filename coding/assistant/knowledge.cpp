@@ -4,10 +4,10 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <cmath>
-#include <pythonoda/assistant/knowledge.h>
+#include <agentcad/assistant/knowledge.h>
 #include <stdexcept>
 
-namespace pythonoda::assistant
+namespace agentcad::assistant
 {
 namespace
 {
@@ -104,4 +104,4 @@ int retrieve(const QVector<Entry> &entries, const QString &query)
     }
     return hit;
 }
-} // namespace pythonoda::assistant
+} // namespace agentcad::assistant

@@ -3,14 +3,14 @@
 #include <QLibrary>
 #include <gtest/gtest.h>
 
-namespace pythonoda::scripts
+namespace agentcad::scripts
 {
-// 此处只验证真实 CPython、pybind11 和宿主之间的命令契约。实体运算与 DWG 回读另由 ODA 集成测试验收。
+// 此处只验证真实 CPython、pybind11 和宿主之间的命令契约。实体运算与工程回读由 OCCT 集成测试验收。
 TEST(PythonContract, SpatialScriptAndConsole)
 {
     QLibrary library(CAD_BINDING_PATH);
     library.setLoadHints(QLibrary::PreventUnloadHint);
-    const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV7"));
+    const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV8"));
     ASSERT_TRUE(create) << library.errorString().toStdString();
     auto close = [](Engine *engine) { engine->release(); };
     auto root = QFileInfo(CAD_BINDING_PATH).absolutePath().toStdWString() + L"/python";
@@ -21,32 +21,32 @@ TEST(PythonContract, SpatialScriptAndConsole)
     std::string view;
     host.view = [&](const std::string &name) { view = name; };
     host.model = [&]() -> const ModelSnapshot & { return snapshot; };
-    std::vector<oda::Edit> log;
+    std::vector<Edit> log;
     std::vector<Handle> checked;
     host.interferes = [&](Handle first, Handle second)
     {
         checked = {first, second};
         return true;
     };
-    host.edit = [&](const std::vector<oda::Edit> &batch)
+    host.edit = [&](const std::vector<Edit> &batch)
     {
         std::vector<Handle> results;
         for (const auto &edit : batch)
         {
             log.push_back(edit);
             Handle id = log.size();
-            if (auto *layer = std::get_if<oda::CreateLayer>(&edit))
+            if (auto *layer = std::get_if<CreateLayer>(&edit))
                 snapshot.layers[layer->name] = {};
-            else if (auto *combine = std::get_if<oda::CombineSolids>(&edit))
+            else if (auto *combine = std::get_if<CombineSolids>(&edit))
             {
                 id = combine->target;
                 snapshot.entities.erase(combine->tool);
             }
-            else if (auto *erase = std::get_if<oda::EraseEntity>(&edit))
+            else if (auto *erase = std::get_if<EraseEntity>(&edit))
                 snapshot.entities.erase(erase->handle);
-            else if (auto *poly = std::get_if<oda::AddPolyline>(&edit))
+            else if (auto *poly = std::get_if<AddPolyline>(&edit))
                 snapshot.entities[id].geometry = poly->path;
-            else if (auto *solid = std::get_if<oda::AddSolid>(&edit))
+            else if (auto *solid = std::get_if<AddSolid>(&edit))
                 snapshot.entities[id].geometry = SolidInfo{bounds(solid->shape), {}};
             else
                 snapshot.entities[id].geometry = SolidInfo{};
@@ -59,19 +59,19 @@ TEST(PythonContract, SpatialScriptAndConsole)
     ASSERT_TRUE(result.ok) << result.output;
     ASSERT_EQ(log.size(), 12u);
     EXPECT_EQ(view, "VISO");
-    EXPECT_EQ(std::get<oda::ExtrudeProfile>(log[2]).profile, 2u);
-    EXPECT_EQ(std::get<oda::EraseEntity>(log[3]).handle, 2u);
+    EXPECT_EQ(std::get<ExtrudeProfile>(log[2]).profile, 2u);
+    EXPECT_EQ(std::get<EraseEntity>(log[3]).handle, 2u);
     for (size_t i = 4; i < log.size(); i += 2)
     {
-        const auto &cylinder = std::get<Cylinder>(std::get<oda::AddSolid>(log[i]).shape);
+        const auto &cylinder = std::get<Cylinder>(std::get<AddSolid>(log[i]).shape);
         EXPECT_EQ(cylinder.base.z, -1);
         EXPECT_EQ(cylinder.base.x, i < 8 ? 12 : 108);
         EXPECT_EQ(cylinder.base.y, i % 4 == 0 ? 12 : 68);
         EXPECT_EQ(cylinder.height, 12);
-        const auto &combine = std::get<oda::CombineSolids>(log[i + 1]);
+        const auto &combine = std::get<CombineSolids>(log[i + 1]);
         EXPECT_EQ(combine.target, 3u);
         EXPECT_EQ(combine.tool, i + 1);
-        EXPECT_EQ(combine.kind, oda::BooleanKind::Subtract);
+        EXPECT_EQ(combine.kind, BooleanKind::Subtract);
     }
     EXPECT_EQ(snapshot.entities.size(), 1u);
     auto run = [&](const std::wstring &code) { return engine->run("console:block:contract", code, &host); };
@@ -110,22 +110,22 @@ scope["draw_recording"](insert_x=20, insert_y=30, length=80)
 )PY");
     ASSERT_TRUE(replay.ok) << replay.output;
     ASSERT_EQ(log.size(), 19u);
-    const auto &box = std::get<Box>(std::get<oda::AddSolid>(log[15]).shape);
+    const auto &box = std::get<Box>(std::get<AddSolid>(log[15]).shape);
     EXPECT_EQ(box.corner.x, 20);
     EXPECT_EQ(box.corner.z, 3);
     EXPECT_EQ(box.length, 80);
     EXPECT_EQ(box.height, 8);
-    const auto &drill = std::get<Cylinder>(std::get<oda::AddSolid>(log[16]).shape);
+    const auto &drill = std::get<Cylinder>(std::get<AddSolid>(log[16]).shape);
     EXPECT_EQ(drill.base.x, 34);
     EXPECT_EQ(drill.base.y, 37);
     EXPECT_EQ(drill.radius, 3);
-    EXPECT_EQ(std::get<oda::CombineSolids>(log[17]).target, 16u);
-    EXPECT_EQ(std::get<oda::CombineSolids>(log[17]).tool, 17u);
-    EXPECT_EQ(std::get<oda::MoveEntity>(log[18]).delta.z, 20);
+    EXPECT_EQ(std::get<CombineSolids>(log[17]).target, 16u);
+    EXPECT_EQ(std::get<CombineSolids>(log[17]).tool, 17u);
+    EXPECT_EQ(std::get<MoveEntity>(log[18]).delta.z, 20);
     EXPECT_FALSE(run(L"_recording.build(dict(steps=steps[1:]))").ok);
     EXPECT_EQ(log.size(), 19u);
     ASSERT_TRUE(run(L"cad.ops.execute('ROTATE3D', target=b, first=(0,0,1), second=(0,2,1), angle=-45)").ok);
     ASSERT_EQ(log.size(), 20u);
-    EXPECT_EQ(std::get<oda::RotateSolid>(log.back()).degrees, -45);
+    EXPECT_EQ(std::get<RotateSolid>(log.back()).degrees, -45);
 }
-} // namespace pythonoda::scripts
+} // namespace agentcad::scripts

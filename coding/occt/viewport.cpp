@@ -11,9 +11,9 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <cmath>
-#include <pythonoda/oda/viewport.h>
+#include <agentcad/occt/viewport.h>
 
-namespace pythonoda::oda
+namespace agentcad::occt
 {
 namespace
 {
@@ -190,7 +190,7 @@ void projectBodies(Paths &paths, const occt::Model &model, ViewAngles angles, bo
 
 struct Viewport::Impl
 {
-    std::shared_ptr<Drawing::Impl> drawing;
+    std::shared_ptr<const Scene> scene;
     int width = 1, height = 1;
     double scale = 2;
     ViewAngles angles{};
@@ -222,34 +222,33 @@ struct Viewport::Impl
 
     void refresh()
     {
-        drawing->check();
-        if (cached.lock() == drawing->model && !drawing->grouping)
+        scene->check();
+        if (cached.lock() == scene->model)
             return;
         surface.invalidate();
         cached.reset();
         paths.clear();
-        const auto &model = *drawing->model;
+        const auto &model = *scene->model;
         const auto x = camera({1, 0}), y = camera({0, 1});
         QTransform tr(x.x(), x.y(), y.x(), y.y(), 0, 0);
         for (const auto &[id, e] : model.data.entities)
             if (model.data.visible(id) && !model.shapes.count(id))
                 paths[id] = tr.map(draft(e, model));
         occt::invoke([&] { projectBodies(paths, model, angles, hidden || shaded); });
-        if (!drawing->grouping)
-            cached = drawing->model;
+        cached = scene->model;
     }
 };
 
-Viewport::Viewport(Drawing &d) : impl_(std::make_unique<Impl>())
+Viewport::Viewport(const Document &document) : impl_(std::make_unique<Impl>())
 {
-    impl_->drawing = d.impl_;
+    impl_->scene = document.scene();
 }
 
 Viewport::~Viewport() = default;
 
 void Viewport::resize(int w, int h)
 {
-    impl_->drawing->check();
+    impl_->scene->check();
     if (w < 1 || h < 1 || qint64(w) * h > 64000000)
         throw std::invalid_argument("视口尺寸无效");
     impl_->surface.invalidate();
@@ -259,7 +258,7 @@ void Viewport::resize(int w, int h)
 
 void Viewport::orient(ViewAngles angles, bool hidden)
 {
-    impl_->drawing->check();
+    impl_->scene->check();
     impl_->angles = angles.orbit(0, 0);
     impl_->hidden = hidden;
     impl_->cached.reset();
@@ -267,7 +266,7 @@ void Viewport::orient(ViewAngles angles, bool hidden)
 
 void Viewport::setShaded(bool enabled)
 {
-    impl_->drawing->check();
+    impl_->scene->check();
     impl_->shaded = enabled;
     impl_->cached.reset();
 }
@@ -284,9 +283,9 @@ void Viewport::fit()
     if (box.isEmpty())
         return;
     // 把旋转中心放在实体的空间中心附近，切换方向后不因大地坐标飞出视野。
-    if (!v.drawing->model->shapes.empty())
+    if (!v.scene->model->shapes.empty())
     {
-        const auto &m = *v.drawing->model;
+        const auto &m = *v.scene->model;
         for (auto &[id, shape] : m.shapes)
             if (m.data.visible(id))
             {
@@ -300,7 +299,7 @@ void Viewport::fit()
 
 void Viewport::pan(QPointF delta)
 {
-    impl_->drawing->check();
+    impl_->scene->check();
     impl_->surface.invalidate();
     impl_->shift(-delta / impl_->scale);
 }
@@ -308,7 +307,7 @@ void Viewport::pan(QPointF delta)
 void Viewport::zoomAt(QPointF anchor, double factor)
 {
     auto &v = *impl_;
-    v.drawing->check();
+    v.scene->check();
     if (!std::isfinite(factor) || factor <= 0)
         throw std::invalid_argument("视口缩放比例无效");
     v.surface.invalidate();
@@ -319,14 +318,14 @@ void Viewport::zoomAt(QPointF anchor, double factor)
 
 QPointF Viewport::project(Point3d p) const
 {
-    impl_->drawing->check();
+    impl_->scene->check();
     return impl_->screen().map(impl_->camera(p));
 }
 
 Point3d Viewport::onPlane(QPointF pixel) const
 {
     auto &v = *impl_;
-    v.drawing->check();
+    v.scene->check();
     auto p = v.screen().inverted().map(pixel);
     const auto pitch = std::sin(v.angles.elevation), c = std::cos(v.angles.azimuth), s = std::sin(v.angles.azimuth);
     if (std::abs(pitch) < 1e-14)
@@ -342,15 +341,15 @@ QImage Viewport::render()
     if (image.isNull())
         throw std::runtime_error("无法分配视口图像");
     image.fill(QColor(24, 33, 45));
-    if (v.shaded && !v.drawing->model->shapes.empty())
-        occt::invoke([&] { v.surface.draw(image, v.drawing->model, v.angles, v.screen()); });
+    if (v.shaded && !v.scene->model->shapes.empty())
+        occt::invoke([&] { v.surface.draw(image, v.scene->model, v.angles, v.screen()); });
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setTransform(v.screen());
     for (const auto &[id, path] : v.paths)
     {
-        const auto &e = v.drawing->model->data.entities.at(id);
-        const auto color = v.drawing->model->data.layers.at(e.layer).locked ? QColor(153, 176, 195) : QColor(227, 237, 247);
+        const auto &e = v.scene->model->data.entities.at(id);
+        const auto color = v.scene->model->data.layers.at(e.layer).locked ? QColor(153, 176, 195) : QColor(227, 237, 247);
         painter.setPen(QPen(color, 0));
         painter.setBrush(std::holds_alternative<TextLabel>(e.geometry) ? QBrush(color) : QBrush(Qt::NoBrush));
         painter.drawPath(path);
@@ -383,4 +382,4 @@ std::vector<Handle> Viewport::select(QPoint from, QPoint to, bool crossing) cons
     }
     return result;
 }
-} // namespace pythonoda::oda
+} // namespace agentcad::occt

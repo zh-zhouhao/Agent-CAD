@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 #include <limits>
-#include <pythonoda/core/geometry.h>
+#include <agentcad/core/geometry.h>
 
-namespace pythonoda
+namespace agentcad
 {
 TEST(PlanarGeometry, AcceptsFiniteXYAndRejectsDegenerateLengths)
 {
@@ -29,4 +29,4 @@ TEST(PlanarGeometry, RejectsNonFiniteDataAndOverflow)
     EXPECT_THROW(validatePlanar(Line{{-Limits::max(), 0}, {Limits::max(), 0}}), std::invalid_argument);
     EXPECT_THROW(validatePlanar(Circle{{0, 0}, Limits::infinity()}), std::invalid_argument);
 }
-} // namespace pythonoda
+} // namespace agentcad

@@ -1,9 +1,9 @@
 #pragma once
 #include "scripting/script_controller.h"
-#include <pythonoda/assistant/agent_protocol.h>
-#include <pythonoda/assistant/chat_client.h>
+#include <agentcad/assistant/agent_protocol.h>
+#include <agentcad/assistant/chat_client.h>
 
-namespace pythonoda
+namespace agentcad
 {
 // 一次任务只绑定一张图和一个版本，网络等待期间不打开事务、不持有 Python 代理。
 class AssistantWorkflow final
@@ -70,4 +70,4 @@ private:
     bool overlay_ = false;
     bool chatOnly_ = false;
 };
-} // namespace pythonoda
+} // namespace agentcad

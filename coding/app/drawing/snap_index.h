@@ -1,10 +1,10 @@
 #pragma once
 #include <QString>
-#include <pythonoda/core/snap_index.h>
-#include <pythonoda/oda/viewport.h>
+#include <agentcad/core/snap_index.h>
+#include <agentcad/occt/viewport.h>
 
-namespace pythonoda
+namespace agentcad
 {
 QString snapLabel(SnapKind kind);
-double snapTolerance(oda::Viewport &view, QPointF logicalPixel, double pixelRatio);
-} // namespace pythonoda
+double snapTolerance(occt::Viewport &view, QPointF logicalPixel, double pixelRatio);
+} // namespace agentcad

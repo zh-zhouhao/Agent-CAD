@@ -2,7 +2,7 @@
 #include <QPainter>
 #include <cmath>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 namespace
 {
@@ -67,4 +67,4 @@ void paintDraftingGuides(QPainter &p, QSize size, QPointF origin, QPointF xAxis,
     p.drawRect(QRectF(-3, -3, 6, 6));
     p.restore();
 }
-} // namespace pythonoda::ui
+} // namespace agentcad::ui

@@ -1,8 +1,8 @@
 #include <cmath>
-#include <pythonoda/commands/input.h>
+#include <agentcad/commands/input.h>
 #include <stdexcept>
 
-namespace pythonoda::input
+namespace agentcad::input
 {
 double number(const QString &text)
 {
@@ -50,13 +50,13 @@ std::optional<ViewAngles> viewPreset(const QString &name)
     return {};
 }
 
-std::optional<oda::Edit> modeling(const QStringList &parts, const std::set<Handle> &selection, const std::wstring &layer)
+std::optional<Edit> modeling(const QStringList &parts, const std::set<Handle> &selection, const std::wstring &layer)
 {
     const auto op = parts.value(0).toUpper();
     auto create = [&](Primitive shape)
     {
         bounds(shape);
-        return oda::AddSolid{shape, layer};
+        return AddSolid{shape, layer};
     };
     if (op == "BOX" && parts.size() == 5)
         return create(Box{spatialPoint(parts[1]), number(parts[2]), number(parts[3]), number(parts[4])});
@@ -71,7 +71,7 @@ std::optional<oda::Edit> modeling(const QStringList &parts, const std::set<Handl
         const auto a = spatialPoint(parts[1]), b = spatialPoint(parts[2]);
         const auto degrees = number(parts[3]);
         rotationAxis(a, b, degrees);
-        return oda::RotateSolid{*selection.begin(), a, b, degrees};
+        return RotateSolid{*selection.begin(), a, b, degrees};
     }
     if (op == "EXTRUDE")
     {
@@ -79,7 +79,7 @@ std::optional<oda::Edit> modeling(const QStringList &parts, const std::set<Handl
             throw std::invalid_argument("先选一个圆或闭合多段线，再输入 EXTRUDE 高度");
         const auto h = number(parts[1]);
         validateExtrusion(h);
-        return oda::ExtrudeProfile{*selection.begin(), h, layer};
+        return ExtrudeProfile{*selection.begin(), h, layer};
     }
     if (op == "UNION" || op == "SUBTRACT" || op == "INTERSECT")
     {
@@ -97,11 +97,11 @@ std::optional<oda::Edit> modeling(const QStringList &parts, const std::set<Handl
         const auto target = handle(1), tool = handle(2);
         if (target == tool)
             throw std::invalid_argument("主体和工具体必须不同");
-        using Kind = oda::BooleanKind;
-        return oda::CombineSolids{target, tool, op == "UNION" ? Kind::Unite : op == "INTERSECT" ? Kind::Intersect : Kind::Subtract};
+        using Kind = BooleanKind;
+        return CombineSolids{target, tool, op == "UNION" ? Kind::Unite : op == "INTERSECT" ? Kind::Intersect : Kind::Subtract};
     }
     if (op == "BOX" || op == "CYLINDER" || op == "SPHERE")
         throw std::invalid_argument("用法 BOX x,y,z 长 宽 高，CYLINDER x,y,z 半径 高，SPHERE x,y,z 半径");
     return {};
 }
-} // namespace pythonoda::input
+} // namespace agentcad::input

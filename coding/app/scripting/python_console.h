@@ -3,7 +3,7 @@
 #include <QStackedWidget>
 #include <unordered_map>
 
-namespace pythonoda
+namespace agentcad
 {
 class Canvas;
 class ScriptController;
@@ -24,4 +24,4 @@ private:
     QWidget *empty_;
     std::unordered_map<Canvas *, ConsolePage *> pages_;
 };
-} // namespace pythonoda
+} // namespace agentcad

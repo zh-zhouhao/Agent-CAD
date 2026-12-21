@@ -11,7 +11,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QFormLayout;
 
-namespace pythonoda
+namespace agentcad
 {
 class Workspace;
 
@@ -51,4 +51,4 @@ private:
     QFormLayout *parameters_, *targets_;
     QPlainTextEdit *preview_;
 };
-} // namespace pythonoda
+} // namespace agentcad

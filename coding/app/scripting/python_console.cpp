@@ -12,7 +12,7 @@
 #include <QVBoxLayout>
 #include <functional>
 
-namespace pythonoda
+namespace agentcad
 {
 using ui::configureCode;
 
@@ -344,4 +344,4 @@ void PythonConsole::focusInput()
     if (currentWidget() != empty_)
         static_cast<ConsolePage *>(currentWidget())->focusInput();
 }
-} // namespace pythonoda
+} // namespace agentcad

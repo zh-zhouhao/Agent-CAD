@@ -16,7 +16,7 @@
 #include <QTabBar>
 #include <QTabWidget>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -248,4 +248,4 @@ void Workspace::resetDockLayout()
     else
         log("无法重置工作区，请从视图菜单重新打开所需面板");
 }
-} // namespace pythonoda
+} // namespace agentcad

@@ -1,9 +1,9 @@
 #pragma once
 #include <QPainter>
-#include <pythonoda/core/spatial.h>
+#include <agentcad/core/spatial.h>
 #include <vector>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 // 投影和命中共用逻辑像素坐标。只有画布向内核请求渲染时才需要乘设备像素比。
 class ViewCube
@@ -26,4 +26,4 @@ private:
     std::vector<Face> faces_;
     QRectF iso_, top_;
 };
-} // namespace pythonoda::ui
+} // namespace agentcad::ui

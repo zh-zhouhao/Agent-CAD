@@ -6,10 +6,10 @@
 #include <QWidget>
 #include <functional>
 #include <optional>
-#include <pythonoda/commands/session.h>
-#include <pythonoda/oda/viewport.h>
+#include <agentcad/commands/session.h>
+#include <agentcad/occt/viewport.h>
 
-namespace pythonoda
+namespace agentcad
 {
 class Canvas final : public QWidget
 {
@@ -39,17 +39,17 @@ public:
         Insert,
         Polar
     };
-    explicit Canvas(std::unique_ptr<oda::Drawing> drawing, QString name, bool recovered = false);
+    explicit Canvas(std::unique_ptr<occt::Document> drawing, QString name, bool recovered = false);
     std::unique_ptr<RecoverySlot> recovery;
     Session session;
-    oda::Viewport view;
+    occt::Viewport view;
     QString title;
     // 文件另存时名称和路径会变化，控制台会话始终绑定当前打开的这一份文档。
     const QString consoleId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 
     QString path() const
     {
-        return QString::fromStdWString(session.drawing().path().native());
+        return QString::fromStdWString(session.document().path().native());
     }
 
     std::function<void()> changed;
@@ -63,7 +63,7 @@ public:
     std::function<void(QString)> note;
     std::function<void(QString)> coordinates;
     std::function<void(QString)> typeCommand;
-    std::function<std::vector<EntityInfo>(const oda::Edit &)> previewCurve;
+    std::function<std::vector<EntityInfo>(const Edit &)> previewCurve;
     void activate(Tool tool);
     void setSnapping(bool enabled);
     void setOrtho(bool enabled);
@@ -113,12 +113,12 @@ private:
     bool draftingDialog(const QString &token);
     void blockManager();
     Handle pickLine(Point3d point, bool skipBoundaries);
-    std::vector<oda::Edit> lineEdits(Point3d point);
+    std::vector<Edit> lineEdits(Point3d point);
     Dimension dimensionAt(Point3d point) const;
     std::optional<Handle> filletFirst_;
     std::optional<double> filletRadius_;
     TextLabel label_;
-    oda::InsertBlock insert_;
+    InsertBlock insert_;
     int polarCount_ = 0;
     double polarDegrees_ = 360;
     void report(const std::exception &e);
@@ -126,7 +126,7 @@ private:
     void acceptPoint(Point3d point, std::optional<double> value = {});
     void finishPolyline(bool closed);
     void finishEdit();
-    oda::Edit curveAt(Point3d point);
+    Edit curveAt(Point3d point);
     void updateCurvePreview();
     void clearCurvePreview();
     QTimer previewTimer_;
@@ -160,4 +160,4 @@ private:
     bool hidden_ = false, shaded_ = false;
     bool initial_ = true;
 };
-} // namespace pythonoda
+} // namespace agentcad

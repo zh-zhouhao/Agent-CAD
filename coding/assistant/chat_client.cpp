@@ -4,10 +4,10 @@
 #include <QNetworkReply>
 #include <QSslSocket>
 #include <QTimer>
-#include <pythonoda/assistant/chat_client.h>
+#include <agentcad/assistant/chat_client.h>
 #include <stdexcept>
 
-namespace pythonoda::assistant
+namespace agentcad::assistant
 {
 bool validEndpoint(const QUrl &url)
 {
@@ -144,4 +144,4 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
                 callback(error.isEmpty() ? reply->readAll() : QByteArray{}, error);
             });
 }
-} // namespace pythonoda::assistant
+} // namespace agentcad::assistant

@@ -1,7 +1,7 @@
 #include "assistant/workflow.h"
 #include <QJsonDocument>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -305,4 +305,4 @@ void AssistantWorkflow::confirm()
         finish("未能提交本次操作。\n" + diagnosis(error));
     }
 }
-} // namespace pythonoda
+} // namespace agentcad

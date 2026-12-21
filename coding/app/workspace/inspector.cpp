@@ -15,7 +15,7 @@
 #include <QTableWidget>
 #include <cmath>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -130,7 +130,7 @@ void Workspace::sync()
     {
         entry("文档", page->title);
         entry("状态", session.modified() ? "有未保存修改" : page->path().isEmpty() ? "新图" : "无未保存修改");
-        entry("保存", session.drawing().hasWorkingFile() ? "工作图 · 自动备份" : "另存为新图");
+        entry("保存", session.document().hasWorkingFile() ? "工作图 · 自动备份" : "另存为新图");
         return;
     }
     const auto id = *session.selection().begin();
@@ -138,7 +138,7 @@ void Workspace::sync()
     const bool writable = item.planar() && !model.layers.at(item.layer).locked;
     auto editPoint = [&](const QString &op, Point3d p)
     { return writable ? op + " " + QString::number(p.x, 'g', 17) + "," + QString::number(p.y, 'g', 17) : QString(); };
-    entry("类型", displayName(item.type));
+    entry("类型", displayName(item.type()));
     entry("句柄", QString::fromStdString(formatHandle(id)));
     entry("图层", displayName(item.layer));
     if (const auto *solid = std::get_if<SolidInfo>(&item.geometry))
@@ -220,4 +220,4 @@ void Workspace::sync()
     }
 }
 
-} // namespace pythonoda
+} // namespace agentcad

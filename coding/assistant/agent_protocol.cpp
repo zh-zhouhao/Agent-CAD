@@ -1,10 +1,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <cmath>
-#include <pythonoda/assistant/agent_protocol.h>
+#include <agentcad/assistant/agent_protocol.h>
 #include <stdexcept>
 
-namespace pythonoda::assistant
+namespace agentcad::assistant
 {
 Api apiForEndpoint(const QUrl &url)
 {
@@ -265,4 +265,4 @@ Decision parse(Stage stage, const QByteArray &body)
         decision.arguments = toolArguments(intent, content.value("args").toObject());
     return decision;
 }
-} // namespace pythonoda::assistant
+} // namespace agentcad::assistant

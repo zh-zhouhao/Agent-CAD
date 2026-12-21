@@ -2,7 +2,7 @@
 #include <QGuiApplication>
 #include <gtest/gtest.h>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 namespace
 {
@@ -49,7 +49,7 @@ TEST(ViewCube, PaintAndHitTestAgreeAtHighDpi)
             ASSERT_TRUE(image.copy(QRect(2 * (canvas.width() - 144), 0, 288, 356)).save("orientation.png"));
     }
 }
-} // namespace pythonoda::ui
+} // namespace agentcad::ui
 
 int main(int argc, char **argv)
 {

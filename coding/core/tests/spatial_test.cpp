@@ -1,9 +1,9 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
-#include <pythonoda/core/model_snapshot.h>
+#include <agentcad/core/model_snapshot.h>
 
-namespace pythonoda
+namespace agentcad
 {
 TEST(Spatial, WorldPlacement)
 {
@@ -63,7 +63,7 @@ TEST(Spatial, SolidRoundtripChecksBoundsAndVolume)
     auto &e = model.entities[42];
     e.geometry = SolidInfo{bounds(Box{{}, 2, 3, 4}), 24};
     EXPECT_FALSE(e.planar());
-    EXPECT_EQ(e.scriptType(), L"3DSOLID");
+    EXPECT_EQ(e.type(), L"3DSOLID");
     auto copy = model;
     auto &solid = std::get<SolidInfo>(copy.entities[42].geometry);
     EXPECT_TRUE(firstDifference(model, copy).empty());
@@ -73,4 +73,4 @@ TEST(Spatial, SolidRoundtripChecksBoundsAndVolume)
     solid.extents->maximum.z = 5;
     EXPECT_FALSE(firstDifference(model, copy).empty());
 }
-} // namespace pythonoda
+} // namespace agentcad

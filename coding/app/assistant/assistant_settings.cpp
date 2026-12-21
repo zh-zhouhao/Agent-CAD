@@ -14,7 +14,7 @@
 #include <QVBoxLayout>
 #include <stdexcept>
 
-namespace pythonoda
+namespace agentcad
 {
 using namespace assistant_ui;
 
@@ -392,4 +392,4 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     layout->addStretch();
     return config;
 }
-} // namespace pythonoda
+} // namespace agentcad

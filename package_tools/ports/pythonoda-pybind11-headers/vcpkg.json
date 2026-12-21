@@ -1,6 +1,0 @@
-{
-  "name": "pythonoda-pybind11-headers",
-  "version": "3.0.0",
-  "description": "Pinned pybind11 headers for the separately managed CPython runtime",
-  "license": "BSD-3-Clause"
-}

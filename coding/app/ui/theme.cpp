@@ -6,7 +6,7 @@
 #include <QProxyStyle>
 #include <QStyleOption>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 namespace
 {
@@ -138,4 +138,4 @@ QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; }
 QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
 )qss");
 }
-} // namespace pythonoda::ui
+} // namespace agentcad::ui

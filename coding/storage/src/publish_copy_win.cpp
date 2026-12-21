@@ -1,4 +1,4 @@
-#include <pythonoda/storage/publish_copy.h>
+#include <agentcad/storage/publish_copy.h>
 
 #include <QDir>
 #include <QFileInfo>
@@ -6,7 +6,7 @@
 #include <QUuid>
 #include <Windows.h>
 
-namespace pythonoda::storage
+namespace agentcad::storage
 {
 // 校验期间阻止新写入。允许系统在发布阶段切换文件名。
 class PublicationGuard
@@ -25,7 +25,7 @@ namespace
 {
 void flushStaged(const QString &path)
 {
-    // writeFile 成功只表明 SDK 的写入结束。先要求系统刷新暂存文件，失败时绝不进入替换步骤。
+    // 写入器关闭文件后要求系统刷新暂存数据，失败时绝不进入替换步骤。
     const auto name = QDir::toNativeSeparators(path).toStdWString();
     const HANDLE file = CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
@@ -58,9 +58,8 @@ Publication publish(const QString &destination, const DrawingStep &write, const 
                     FileFormat format)
 {
     const QFileInfo target(destination);
-    // 调用方指定格式。用扩展名猜编码会让错误的写入器把私有工程发布成 DWG。
-    const auto suffix = format == FileFormat::Dwg                                  ? QStringLiteral("dwg")
-                        : format == FileFormat::Project                            ? QStringLiteral("agcad")
+    // 以写入器声明的格式约束名称，避免把原生工程当作交换文件发布。
+    const auto suffix = format == FileFormat::Project                            ? QStringLiteral("agcad")
                         : target.suffix().compare("stp", Qt::CaseInsensitive) == 0 ? QStringLiteral("stp")
                                                                                    : QStringLiteral("step");
     if (destination.contains(QChar::Null) || target.suffix().compare(suffix, Qt::CaseInsensitive) != 0 ||
@@ -71,7 +70,7 @@ Publication publish(const QString &destination, const DrawingStep &write, const 
     if (baseline)
         checkLocalFile(target.absoluteFilePath());
 
-    // 让 SDK 只接触同卷的独立工作目录。失败时随作用域回收本次写入及 SDK 产生的辅助文件。
+    // 在同卷独立目录写入并重开校验，失败时自动清理临时文件。
     QTemporaryDir staging(target.absoluteDir().filePath(QStringLiteral(".agent-cad-XXXXXX")));
     if (!staging.isValid())
         throw PublishError("无法创建暂存目录，请检查写入权限和磁盘空间。");
@@ -136,4 +135,4 @@ Publication publishWorkingDrawing(const QString &destination, const DrawingStep 
 {
     return publish(destination, write, verify, true, baseline, format);
 }
-} // namespace pythonoda::storage
+} // namespace agentcad::storage

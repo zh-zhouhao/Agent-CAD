@@ -4,13 +4,13 @@
 #include <QThread>
 #include <algorithm>
 
-namespace pythonoda
+namespace agentcad
 {
 ScriptController::ScriptController() : library_(QCoreApplication::applicationDirPath() + "/cad_python.dll")
 {
     // 只从应用目录加载配套引擎和 SDK。启动自检与正常开图必须经过同一初始化过程。
     library_.setLoadHints(QLibrary::PreventUnloadHint);
-    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV7"));
+    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV8"));
     if (!create)
         throw std::runtime_error(("无法加载 cad_python.dll，请检查宿主版本及 CPython 3.13 运行库。\n" + library_.errorString()).toStdString());
 
@@ -102,7 +102,7 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                                  snaps.reset();
                                  return session.setGeometry(ids, field, value);
                              },
-                             session.drawing().hasWorkingFile(),
+                             session.document().hasWorkingFile(),
                              [&](const std::string &name)
                              {
                                  orientation = input::viewPreset(QString::fromStdString(name));
@@ -115,7 +115,7 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                                      snaps.emplace(session.model());
                                  return snaps->nearest(point, tolerance, base);
                              },
-                             [&](Handle first, Handle second) { return session.drawing().interferes(first, second); }};
+                             [&](Handle first, Handle second) { return session.document().interferes(first, second); }};
     QString output;
     try
     {
@@ -140,4 +140,4 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
         canvas.refresh(fit);
     return output;
 }
-} // namespace pythonoda
+} // namespace agentcad

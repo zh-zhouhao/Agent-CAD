@@ -1,4 +1,4 @@
-#include <pythonoda/storage/drawing_source.h>
+#include <agentcad/storage/drawing_source.h>
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -6,7 +6,7 @@
 #include <Windows.h>
 #include <algorithm>
 
-namespace pythonoda::storage
+namespace agentcad::storage
 {
 namespace
 {
@@ -31,10 +31,8 @@ bool hasVersionTag(const QByteArray &tag, FileFormat format)
 {
     if (format == FileFormat::Project)
         return tag == projectSignature;
-    if (format == FileFormat::Step)
-        return tag == "ISO-10";
-    // 仅筛查 AC 加四位数字的候选文件，不在这里推断 SDK 支持的 DWG 年代。
-    return tag.size() == 6 && tag.startsWith("AC") && std::all_of(tag.cbegin() + 2, tag.cend(), [](char c) { return c >= '0' && c <= '9'; });
+    // 在解析模型前先做文件头筛选。STEP 全文由 STEPControl_Reader 读取并校验。
+    return format == FileFormat::Step && tag == "ISO-10";
 }
 } // namespace
 
@@ -112,4 +110,4 @@ const DrawingFingerprint &DrawingSource::fingerprint() const noexcept
 {
     return fingerprint_;
 }
-} // namespace pythonoda::storage
+} // namespace agentcad::storage

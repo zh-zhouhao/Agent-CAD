@@ -1,7 +1,7 @@
 #pragma once
 #include <QIcon>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 enum class Glyph
 {
@@ -64,4 +64,4 @@ enum class Glyph
 };
 
 QIcon icon(Glyph glyph);
-} // namespace pythonoda::ui
+} // namespace agentcad::ui

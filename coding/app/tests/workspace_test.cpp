@@ -28,7 +28,7 @@
 #include <cstdio>
 #include <gtest/gtest.h>
 
-namespace pythonoda
+namespace agentcad
 {
 TEST(DesktopStartup, PreservesExistingWorkspaceAndRecoveryAcrossRename)
 {
@@ -57,8 +57,7 @@ TEST(DesktopStartup, PreservesExistingWorkspaceAndRecoveryAcrossRename)
 
 TEST(Workspace, DraftingSolidMenusAndPlanarTools)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.resize(1450, 920);
     window.addDrawing();
@@ -122,8 +121,7 @@ TEST(Workspace, DraftingSolidMenusAndPlanarTools)
 
 TEST(Workspace, KeepsToolbarInSyncWithCommandsAndDocumentSwitches)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.resize(920, 620);
     auto item = [&](const char *id) { return window.findChild<QAction *>(QString("action.") + id); };
@@ -219,9 +217,8 @@ TEST(Workspace, RestoresDockTabsAndRecoversFromInvalidLayout)
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
     const auto prefs = dir.filePath("ui.ini");
-    oda::Runtime runtime;
     {
-        Workspace window(runtime, dir.path());
+        Workspace window(dir.path());
         window.setAttribute(Qt::WA_DontShowOnScreen);
         window.loadPreferences(prefs);
         window.addDrawing();
@@ -253,7 +250,7 @@ TEST(Workspace, RestoresDockTabsAndRecoversFromInvalidLayout)
         EXPECT_TRUE(window.close());
     }
     {
-        Workspace window(runtime, dir.path());
+        Workspace window(dir.path());
         window.setAttribute(Qt::WA_DontShowOnScreen);
         window.loadPreferences(prefs);
         window.addDrawing();
@@ -279,7 +276,7 @@ TEST(Workspace, RestoresDockTabsAndRecoversFromInvalidLayout)
         EXPECT_TRUE(window.current()->ready());
     }
     QSettings(prefs, QSettings::IniFormat).setValue("dockLayout", QByteArray("<?xml invalid"));
-    Workspace recovered(runtime, dir.path());
+    Workspace recovered(dir.path());
     recovered.setAttribute(Qt::WA_DontShowOnScreen);
     recovered.loadPreferences(prefs);
     recovered.addDrawing();
@@ -294,8 +291,7 @@ TEST(Workspace, RestoresDockTabsAndRecoversFromInvalidLayout)
 
 TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     window.show();
@@ -354,7 +350,7 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     enter("UNDO");
     QTemporaryDir output(QDir::currentPath() + "/roundtrip-XXXXXX");
     ASSERT_TRUE(output.isValid());
-    const auto file = output.filePath("四孔板" CAD_FILE_EXT);
+    const auto file = output.filePath("四孔板.agcad");
     page->session.saveCopy(file.toStdWString());
     window.addDrawing(file);
     QApplication::processEvents();
@@ -366,7 +362,7 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
     tabs->setCurrentIndex(0);
     EXPECT_EQ(window.current(), page);
     EXPECT_EQ(page->session.selection().size(), 1u);
-    EXPECT_THROW(window.addDrawing(output.filePath("missing" CAD_FILE_EXT)), std::runtime_error);
+    EXPECT_THROW(window.addDrawing(output.filePath("missing.agcad")), std::runtime_error);
     EXPECT_EQ(window.current(), page);
     output.setAutoRemove(false);
 }
@@ -374,12 +370,11 @@ TEST(Workspace, ExercisesCommandInputSelectionCopyAndDocumentSwitch)
 TEST(Workspace, SavesActiveWorkingFileAndRefreshesDirtyMark)
 {
     QTemporaryDir dir;
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     auto &page = *window.current();
-    const auto file = dir.filePath("工作图" CAD_FILE_EXT);
+    const auto file = dir.filePath("工作图.agcad");
     page.session.saveAs(file.toStdWString());
     page.execute("LINE 0,0 12,12");
     auto *tabs = window.findChild<QTabWidget *>("documents");
@@ -390,14 +385,14 @@ TEST(Workspace, SavesActiveWorkingFileAndRefreshesDirtyMark)
     EXPECT_FALSE(page.session.modified());
     EXPECT_FALSE(tabs->tabText(0).endsWith('*'));
     EXPECT_EQ(tabs->tabToolTip(0), file);
-    EXPECT_EQ(oda::Drawing::open(runtime, file.toStdWString())->snapshot().entities.size(), 1u);
+    EXPECT_EQ(occt::Document::open(file.toStdWString())->snapshot().entities.size(), 1u);
     page.execute("UNDO");
     EXPECT_TRUE(page.session.modified());
     page.execute("REDO");
     EXPECT_FALSE(page.session.modified());
 }
 
-TEST(Workspace, RecoversAfterAbruptExitAndFallsBackFromCorruptLatestDwg)
+TEST(Workspace, RecoversAfterAbruptExitAndFallsBackFromCorruptLatestProject)
 {
     QTemporaryDir root;
     ASSERT_TRUE(root.isValid());
@@ -417,8 +412,7 @@ TEST(Workspace, RecoversAfterAbruptExitAndFallsBackFromCorruptLatestDwg)
     ASSERT_TRUE(newest.open(QIODevice::WriteOnly | QIODevice::Truncate));
     newest.write("broken");
     newest.close();
-    oda::Runtime runtime;
-    Workspace window(runtime, root.path());
+    Workspace window(root.path());
     window.restore(pending.first().key);
     auto &canvas = *window.current();
     EXPECT_TRUE(canvas.session.modified());
@@ -429,8 +423,8 @@ TEST(Workspace, RecoversAfterAbruptExitAndFallsBackFromCorruptLatestDwg)
     canvas.execute("CIRCLE 10,10 2");
     canvas.execute("UNDO");
     EXPECT_TRUE(canvas.session.modified());
-    canvas.session.saveAs(root.filePath("恢复结果" CAD_FILE_EXT).toStdWString());
-    EXPECT_EQ(oda::Drawing::open(runtime, canvas.session.drawing().path())->snapshot().entities.size(), 2u);
+    canvas.session.saveAs(root.filePath("恢复结果.agcad").toStdWString());
+    EXPECT_EQ(occt::Document::open(canvas.session.document().path())->snapshot().entities.size(), 2u);
     window.checkpoint();
     EXPECT_FALSE(canvas.recovery);
     EXPECT_TRUE(RecoverySlot::pending(root.path()).empty());
@@ -439,8 +433,7 @@ TEST(Workspace, RecoversAfterAbruptExitAndFallsBackFromCorruptLatestDwg)
 TEST(Workspace, CheckpointsOnlyNewCommittedStatesAndKeepsOtherDocumentsIndependent)
 {
     QTemporaryDir root;
-    oda::Runtime runtime;
-    Workspace window(runtime, root.path());
+    Workspace window(root.path());
     window.addDrawing();
     auto *a = window.current();
     a->session.runCommand(
@@ -464,8 +457,7 @@ TEST(Workspace, CheckpointsOnlyNewCommittedStatesAndKeepsOtherDocumentsIndepende
 
 TEST(Workspace, FiltersAndTogglesSelectedLayer)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.addDrawing();
     auto *canvas = window.current();
     auto *filter = window.findChild<QLineEdit *>("layerFilter");
@@ -492,8 +484,7 @@ TEST(Workspace, FiltersAndTogglesSelectedLayer)
 
 TEST(Workspace, SnapsExactCoordinatesCombinesKeyboardWithMouseAndCancelsPreview)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     window.show();
@@ -550,8 +541,7 @@ TEST(Workspace, SnapsExactCoordinatesCombinesKeyboardWithMouseAndCancelsPreview)
 
 TEST(Workspace, DraftingToolsAcceptMouseAndKeyboardWithoutPartialWrites)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.resize(1420, 860);
     window.addDrawing();
@@ -675,8 +665,7 @@ TEST(Workspace, DraftingToolsAcceptMouseAndKeyboardWithoutPartialWrites)
 
 TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.resize(1550, 930);
     window.addDrawing();
@@ -750,16 +739,15 @@ TEST(Workspace, DraftingAnnotationsAndBlockPlacement)
     QApplication::processEvents();
     EXPECT_TRUE(window.grab().save("engineering-drawing.png"));
     QTemporaryDir dir;
-    auto path = dir.filePath("标注图" CAD_FILE_EXT).toStdWString();
+    auto path = dir.filePath("标注图.agcad").toStdWString();
     s.saveCopy(path);
-    auto doc = oda::Drawing::open(runtime, path);
+    auto doc = occt::Document::open(path);
     EXPECT_EQ(firstDifference(s.model(), doc->snapshot()), "");
 }
 
 TEST(Workspace, DraftingPickExtendFilletAndArray)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     window.show();
@@ -808,8 +796,7 @@ TEST(Workspace, DraftingPickExtendFilletAndArray)
 
 TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     window.show();
@@ -849,10 +836,9 @@ TEST(Workspace, DraftingTrimPicksOnlyTargetAndUndoesInOneStep)
 TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
 {
     QTemporaryDir dir;
-    const auto file = dir.filePath("图 & 1" CAD_FILE_EXT);
+    const auto file = dir.filePath("图 & 1.agcad");
     const auto prefs = dir.filePath("workspace.ini");
-    oda::Runtime runtime;
-    oda::Drawing::create(runtime)->saveCopy(file.toStdWString());
+    std::make_unique<occt::Document>()->saveCopy(file.toStdWString());
     auto snap = [](Workspace &window) -> QAction *
     {
         for (auto *a : window.findChildren<QAction *>())
@@ -861,7 +847,7 @@ TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
         return nullptr;
     };
     {
-        Workspace window(runtime, dir.path());
+        Workspace window(dir.path());
         window.loadPreferences(prefs);
         window.addDrawing(file);
         auto *first = window.current();
@@ -875,7 +861,7 @@ TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
         window.findChild<QAction *>("action.grid")->setChecked(false);
         ASSERT_TRUE(window.close());
     }
-    Workspace next(runtime, dir.path());
+    Workspace next(dir.path());
     next.loadPreferences(prefs);
     ASSERT_TRUE(snap(next));
     EXPECT_FALSE(snap(next)->isChecked());
@@ -896,8 +882,7 @@ TEST(Workspace, RecentFilesReopenOnceAndSettingsRoundTrip)
 TEST(Workspace, CancellingExitPreservesRecoveryForEarlierDiscardChoices)
 {
     QTemporaryDir dir;
-    oda::Runtime runtime;
-    Workspace window(runtime, dir.path());
+    Workspace window(dir.path());
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     auto *first = window.current();
@@ -931,19 +916,18 @@ TEST(Workspace, CancellingExitPreservesRecoveryForEarlierDiscardChoices)
     EXPECT_FALSE(QFile::exists(path));
     EXPECT_TRUE(RecoverySlot::pending(dir.path()).empty());
 }
-} // namespace pythonoda
+} // namespace agentcad
 
 int main(int argc, char **argv)
 {
-    pythonoda::ui::enableHighDpi();
+    agentcad::ui::enableHighDpi();
     QApplication app(argc, argv);
     QApplication::setApplicationName(CAD_PRODUCT_NAME);
-    pythonoda::ui::configureDesktop(app);
+    agentcad::ui::configureDesktop(app);
     // 只在测试程序的专用子进程模拟断电式退出，不关闭桌面上的真实 CAD 实例。
     if (app.arguments().size() == 3 && app.arguments().at(1) == "--write-recovery-fixture")
     {
-        pythonoda::oda::Runtime runtime;
-        pythonoda::Workspace window(runtime, app.arguments().at(2));
+        agentcad::Workspace window(app.arguments().at(2));
         window.addDrawing();
         for (int i = 1; i <= 3; ++i)
         {

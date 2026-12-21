@@ -1,7 +1,7 @@
 #include "spatial_overlay.h"
 #include <cmath>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 void paintSpatialAxes(QPainter &p, QSize canvas, ViewAngles angles)
 {
@@ -36,4 +36,4 @@ void paintSolidBounds(QPainter &p, const Bounds3d &bounds, const std::function<Q
                 p.drawLine(vertices[i], vertices[i | axis]);
     p.restore();
 }
-} // namespace pythonoda::ui
+} // namespace agentcad::ui

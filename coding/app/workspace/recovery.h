@@ -3,9 +3,9 @@
 #include <QDir>
 #include <QLockFile>
 #include <optional>
-#include <pythonoda/commands/session.h>
+#include <agentcad/commands/session.h>
 
-namespace pythonoda
+namespace agentcad
 {
 struct RecoveryEntry
 {
@@ -31,4 +31,4 @@ private:
     QLockFile lock_;
     std::optional<std::size_t> revision_;
 };
-} // namespace pythonoda
+} // namespace agentcad

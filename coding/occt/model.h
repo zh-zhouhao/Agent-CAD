@@ -1,27 +1,11 @@
 #pragma once
 #include <Standard_Failure.hxx>
 #include <TopoDS_Shape.hxx>
-#include <pythonoda/oda/drawing.h>
-#include <pythonoda/storage/publish_copy.h>
+#include <agentcad/occt/document.h>
+#include <QString>
 #include <thread>
 
-namespace pythonoda::oda
-{
-namespace detail
-{
-struct RuntimeState
-{
-    const std::thread::id owner = std::this_thread::get_id();
-
-    void check() const
-    {
-        if (owner != std::this_thread::get_id())
-            throw std::logic_error("请在文档所属线程操作模型");
-    }
-};
-} // namespace detail
-
-namespace occt
+namespace agentcad::occt
 {
 // 原生形体与二维元数据一起进入历史版本。所有建模操作只生成新拓扑，旧版本与当前版本可安全共享未改动的 TShape。
 struct Model
@@ -66,30 +50,17 @@ Model readProject(const QString &path, Handle &next);
 void writeProject(const QString &path, const Model &model, Handle next);
 Model readStep(const QString &path, Handle &next);
 void writeStep(const QString &path, const Model &model);
-} // namespace occt
 
-struct Drawing::Impl
+// 发布后的场景不可变。多个视口可读取同一版本，文件句柄与历史只归文档所有。
+struct Scene
 {
-    std::shared_ptr<detail::RuntimeState> runtime;
-    std::shared_ptr<occt::Model> model = std::make_shared<occt::Model>();
-    std::vector<std::shared_ptr<occt::Model>> past, future;
-    // 句柄不随撤销回退，防止旧 Python 代理指向另一条分支的新对象。
-    Handle next = 2;
-    bool grouping = false, dirty = false, rejected = false;
-    std::unique_ptr<storage::DrawingSource> source;
-    QString workingPath;
-    storage::DrawingFingerprint baseline{};
+    const std::thread::id owner = std::this_thread::get_id();
+    std::shared_ptr<const Model> model = std::make_shared<Model>();
 
     void check() const
     {
-        runtime->check();
-    }
-
-    void idle() const
-    {
-        check();
-        if (grouping)
-            throw std::logic_error("请先完成当前命令");
+        if (owner != std::this_thread::get_id())
+            throw std::logic_error("请在文档所属线程操作模型");
     }
 };
-} // namespace pythonoda::oda
+} // namespace agentcad::occt

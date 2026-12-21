@@ -8,16 +8,16 @@
 #include <QSaveFile>
 #include <QUuid>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
 QStringList snapshots(const QDir &folder)
 {
     // 清单只是展示信息。恢复路径始终由受控目录内的实际文件产生，不执行清单提供的任意路径。
-    static const QRegularExpression pattern("^r[0-9]{12}\\" CAD_FILE_EXT "$");
+    static const QRegularExpression pattern("^r[0-9]{12}\\.agcad$");
     QStringList paths;
-    for (const auto &file : folder.entryInfoList({"r*" CAD_FILE_EXT}, QDir::Files | QDir::NoSymLinks, QDir::Name | QDir::Reversed))
+    for (const auto &file : folder.entryInfoList({"r*.agcad"}, QDir::Files | QDir::NoSymLinks, QDir::Name | QDir::Reversed))
         if (pattern.match(file.fileName()).hasMatch())
             paths.append(file.absoluteFilePath());
     return paths;
@@ -87,11 +87,11 @@ bool RecoverySlot::checkpoint(Session &session, const QString &name)
     const auto previous = snapshots(folder_);
     const auto seq = previous.isEmpty() ? 1 : QFileInfo(previous.front()).baseName().mid(1).toLongLong() + 1;
     QSaveFile info(folder_.filePath("source.json"));
-    const auto json = QJsonDocument(QJsonObject{{"title", name}, {"source", QString::fromStdWString(session.drawing().path().native())}}).toJson();
+    const auto json = QJsonDocument(QJsonObject{{"title", name}, {"source", QString::fromStdWString(session.document().path().native())}}).toJson();
     if (!info.open(QIODevice::WriteOnly) || info.write(json) != json.size() || !info.commit())
         throw std::runtime_error("无法写入恢复信息");
     // 先完整写入新工程 并独立重开校验，再轮换旧版本。失败时上一份仍可恢复。
-    session.saveCopy(folder_.filePath(QString("r%1" CAD_FILE_EXT).arg(seq, 12, 10, QLatin1Char('0'))).toStdWString());
+    session.saveCopy(folder_.filePath(QString("r%1.agcad").arg(seq, 12, 10, QLatin1Char('0'))).toStdWString());
     revision_ = session.revision();
     for (int i = 1; i < previous.size(); ++i)
         if (!QFile::remove(previous.at(i)))
@@ -113,4 +113,4 @@ bool RecoverySlot::discard()
     QDir().rmdir(folder_.absolutePath());
     return true;
 }
-} // namespace pythonoda
+} // namespace agentcad

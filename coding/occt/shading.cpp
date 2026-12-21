@@ -9,7 +9,7 @@
 #include <cmath>
 #include <limits>
 
-namespace pythonoda::oda::occt
+namespace agentcad::occt
 {
 namespace
 {
@@ -49,7 +49,7 @@ std::set<Handle> SurfaceRenderer::hits(QRect pixels) const
     return ids;
 }
 
-void SurfaceRenderer::updateMesh(const std::shared_ptr<Model> &model)
+void SurfaceRenderer::updateMesh(const std::shared_ptr<const Model> &model)
 {
     if (cached_.lock() == model)
         return;
@@ -94,7 +94,7 @@ void SurfaceRenderer::updateMesh(const std::shared_ptr<Model> &model)
     cached_ = model;
 }
 
-void SurfaceRenderer::draw(QImage &image, const std::shared_ptr<Model> &model, ViewAngles angles, const QTransform &screen)
+void SurfaceRenderer::draw(QImage &image, const std::shared_ptr<const Model> &model, ViewAngles angles, const QTransform &screen)
 {
     invalidate();
     updateMesh(model);
@@ -144,4 +144,4 @@ void SurfaceRenderer::draw(QImage &image, const std::shared_ptr<Model> &model, V
     }
     size_ = image.size();
 }
-} // namespace pythonoda::oda::occt
+} // namespace agentcad::occt

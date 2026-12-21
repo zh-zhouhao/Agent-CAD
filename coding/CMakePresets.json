@@ -32,14 +32,6 @@
       }
     },
     {
-      "name": "vs2022-x64-cad-debug",
-      "inherits": "vs2022-x64-debug",
-      "cacheVariables": {
-        "PYTHONODA_CAD_DEBUG": "ON",
-        "PYTHONODA_WITH_ODA": "OFF"
-      }
-    },
-    {
       "name": "vs2022-x64-release",
       "inherits": "vs2022-x64",
       "cacheVariables": {
@@ -52,21 +44,9 @@
       "cacheVariables": {
         "CMAKE_CONFIGURATION_TYPES": "RelWithDebInfo"
       }
-    },
-    {
-      "name": "vs2022-x64-oda-release",
-      "inherits": "vs2022-x64-release",
-      "cacheVariables": {
-        "PYTHONODA_WITH_ODA": "ON"
-      }
     }
   ],
   "buildPresets": [
-    {
-      "name": "vs2022-x64-cad-debug",
-      "configurePreset": "vs2022-x64-cad-debug",
-      "configuration": "Debug"
-    },
     {
       "name": "vs2022-x64-debug",
       "configurePreset": "vs2022-x64-debug",
@@ -81,22 +61,9 @@
       "name": "vs2022-x64-relwithdebinfo",
       "configurePreset": "vs2022-x64-relwithdebinfo",
       "configuration": "RelWithDebInfo"
-    },
-    {
-      "name": "vs2022-x64-oda-release",
-      "configurePreset": "vs2022-x64-oda-release",
-      "configuration": "Release"
     }
   ],
   "testPresets": [
-    {
-      "name": "vs2022-x64-cad-debug",
-      "configurePreset": "vs2022-x64-cad-debug",
-      "configuration": "Debug",
-      "filter": { "include": { "name": "^(Desktop[.]|OdaProcess[.])" } },
-      "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" }
-    },
     {
       "name": "vs2022-x64-debug",
       "configurePreset": "vs2022-x64-debug",
@@ -123,17 +90,6 @@
       "name": "vs2022-x64-relwithdebinfo",
       "configurePreset": "vs2022-x64-relwithdebinfo",
       "configuration": "RelWithDebInfo",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
-    },
-    {
-      "name": "vs2022-x64-oda-release",
-      "configurePreset": "vs2022-x64-oda-release",
-      "configuration": "Release",
       "output": {
         "outputOnFailure": true
       },

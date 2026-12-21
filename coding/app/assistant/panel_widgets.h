@@ -2,7 +2,7 @@
 #include <QLabel>
 #include <QPushButton>
 
-namespace pythonoda::assistant_ui
+namespace agentcad::assistant_ui
 {
 inline QLabel *label(const QString &text)
 {
@@ -19,4 +19,4 @@ inline QPushButton *button(const QString &name, const QString &title)
     item->setObjectName("ai." + name);
     return item;
 }
-} // namespace pythonoda::assistant_ui
+} // namespace agentcad::assistant_ui

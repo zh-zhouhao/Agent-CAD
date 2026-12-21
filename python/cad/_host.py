@@ -1,4 +1,4 @@
-"""由 C++ 适配层调用。只加载用户明确选择的本地可信脚本与清单。"""
+"""由宿主内嵌的 Python 引擎调用。只加载用户明确选择的本地可信脚本与清单。"""
 from contextlib import redirect_stdout, redirect_stderr
 import inspect
 import io

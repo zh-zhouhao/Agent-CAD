@@ -1,10 +1,10 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <pythonoda/commands/drafting.h>
+#include <agentcad/commands/drafting.h>
 #include <stdexcept>
 
-namespace pythonoda::drafting
+namespace agentcad::drafting
 {
 namespace
 {
@@ -94,7 +94,7 @@ Batch mirror(const Handles &ids, Point3d a, Point3d b)
         throw std::invalid_argument("请先选择镜像对象");
     Batch result;
     for (auto id : ids)
-        result.push_back(oda::MirrorEntity{id, a, b});
+        result.push_back(MirrorEntity{id, a, b});
     return result;
 }
 
@@ -109,7 +109,7 @@ Batch rectangular(const Handles &ids, int rows, int columns, double dx, double d
         for (int c = 0; c < columns; ++c)
             if (r || c)
                 for (auto id : ids)
-                    result.push_back(oda::CopyEntity{id, {dx * c, dy * r}});
+                    result.push_back(CopyEntity{id, {dx * c, dy * r}});
     return result;
 }
 
@@ -124,7 +124,7 @@ Batch polar(const Handles &ids, Point3d base, int count, double degrees)
     Batch result;
     for (int i = 1; i < count; ++i)
         for (auto id : ids)
-            result.push_back(oda::CopyEntity{id, {}, base, i * step});
+            result.push_back(CopyEntity{id, {}, base, i * step});
     return result;
 }
 
@@ -200,7 +200,7 @@ Batch extend(const ModelSnapshot &model, Handle target, const Handles &edges, Po
         throw std::invalid_argument("延伸方向上没有可用边界");
     origin = shift(origin, u, best);
     validatePlanar(source);
-    return {oda::SetGeometry{target, source}};
+    return {SetGeometry{target, source}};
 }
 
 Batch fillet(const ModelSnapshot &model, Handle a, Point3d pickA, Handle b, Point3d pickB, double radius)
@@ -239,7 +239,7 @@ Batch fillet(const ModelSnapshot &model, Handle a, Point3d pickA, Handle b, Poin
         {
             nearEnd = point;
             validatePlanar(l);
-            result.push_back(oda::SetGeometry{id, l});
+            result.push_back(SetGeometry{id, l});
         }
         return point;
     };
@@ -252,8 +252,8 @@ Batch fillet(const ModelSnapshot &model, Handle a, Point3d pickA, Handle b, Poin
             std::swap(start, end);
         Arc arc{center, radius, positiveAngle(std::atan2(start.y, start.x)), pi - 2 * half};
         validatePlanar(arc);
-        result.push_back(oda::AddArc{arc, model.entities.at(a).layer});
+        result.push_back(AddArc{arc, model.entities.at(a).layer});
     }
     return result;
 }
-} // namespace pythonoda::drafting
+} // namespace agentcad::drafting

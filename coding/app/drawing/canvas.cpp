@@ -8,23 +8,21 @@
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
-#include <pythonoda/commands/drafting.h>
+#include <agentcad/commands/drafting.h>
 
-namespace pythonoda
+namespace agentcad
 {
-Canvas::Canvas(std::unique_ptr<oda::Drawing> drawing, QString name, bool recovered)
-    : session(std::move(drawing), recovered), view(session.drawing()), title(std::move(name))
+Canvas::Canvas(std::unique_ptr<occt::Document> drawing, QString name, bool recovered)
+    : session(std::move(drawing), recovered), view(session.document()), title(std::move(name))
 {
     // 新图保持俯视。含三维实体的图纸默认从等轴测方向观察。
     for (const auto &[id, item] : session.model().entities)
         if (std::holds_alternative<SolidInfo>(item.geometry) && session.model().visible(id))
         {
             angles_ = ViewAngles::isometric();
-#ifdef AGENT_OCCT
             // 旋转和点选默认使用带深度的实体表面。二维工具仍会切换到俯视线框。
             hidden_ = shaded_ = true;
             view.setShaded(true);
-#endif
             break;
         }
     setMinimumSize(250, 180);
@@ -239,7 +237,7 @@ void Canvas::finishEdit()
 
 void Canvas::finishPolyline(bool closed)
 {
-    session.apply({oda::AddPolyline{Polyline{points_, closed}, session.layer()}});
+    session.apply({AddPolyline{Polyline{points_, closed}, session.layer()}});
     finishEdit();
 }
 
@@ -260,9 +258,9 @@ void Canvas::updateCurvePreview()
             for (const auto &op : lineEdits(*preview_))
             {
                 EntityInfo item;
-                if (auto *v = std::get_if<oda::SetGeometry>(&op))
+                if (auto *v = std::get_if<SetGeometry>(&op))
                     item.geometry = std::get<Line>(v->geometry);
-                else if (auto *arc = std::get_if<oda::AddArc>(&op))
+                else if (auto *arc = std::get_if<AddArc>(&op))
                     item.geometry = arc->arc;
                 resultPreview_.push_back(std::move(item));
             }
@@ -280,7 +278,7 @@ void Canvas::updateCurvePreview()
     {
         const auto op = curveAt(*preview_);
         resultPreview_ = previewCurve(op);
-        if (auto *trim = std::get_if<oda::TrimEntity>(&op))
+        if (auto *trim = std::get_if<TrimEntity>(&op))
             trimTarget_ = trim->handle;
     }
     catch (const std::exception &)
@@ -291,14 +289,14 @@ void Canvas::updateCurvePreview()
     update();
 }
 
-oda::Edit Canvas::curveAt(Point3d point)
+Edit Canvas::curveAt(Point3d point)
 {
     const auto &boundaries = session.selection();
     if (tool_ == Tool::Offset)
     {
         if (!offset_ || boundaries.size() != 1)
             throw std::invalid_argument("请选择一条曲线并先输入正的偏移距离");
-        return oda::OffsetEntity{*boundaries.begin(), *offset_, point};
+        return OffsetEntity{*boundaries.begin(), *offset_, point};
     }
     const auto pixel = view.project(point);
     const auto radius = QPointF(4, 4) * devicePixelRatioF();
@@ -313,7 +311,7 @@ oda::Edit Canvas::curveAt(Point3d point)
     }
     if (!target)
         throw std::invalid_argument("请点选边界以外的目标曲线");
-    return oda::TrimEntity{*target, {boundaries.begin(), boundaries.end()}, point};
+    return TrimEntity{*target, {boundaries.begin(), boundaries.end()}, point};
 }
 
 Handle Canvas::pickLine(Point3d point, bool skipBoundaries)
@@ -335,7 +333,7 @@ Handle Canvas::pickLine(Point3d point, bool skipBoundaries)
     return *target;
 }
 
-std::vector<oda::Edit> Canvas::lineEdits(Point3d point)
+std::vector<Edit> Canvas::lineEdits(Point3d point)
 {
     auto &ids = session.selection();
     if (tool_ == Tool::Extend)
@@ -376,10 +374,10 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
     if (tool_ == Tool::Text)
     {
         label_.position = point;
-        session.apply({oda::AddText{label_, session.layer()}});
+        session.apply({AddText{label_, session.layer()}});
     }
     else if (tool_ == Tool::Block)
-        session.apply({oda::DefineBlock{insert_.name, point, {ids.begin(), ids.end()}}});
+        session.apply({DefineBlock{insert_.name, point, {ids.begin(), ids.end()}}});
     else if (tool_ == Tool::Insert)
     {
         insert_.position = point;
@@ -389,7 +387,7 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
     else if (tool_ == Tool::Polar)
         session.apply(drafting::polar({ids.begin(), ids.end()}, point, polarCount_, polarDegrees_));
     else if (tool_ == Tool::DimRadius || tool_ == Tool::DimDiameter)
-        session.apply({oda::AddDimension{dimensionAt(point), session.layer()}});
+        session.apply({AddDimension{dimensionAt(point), session.layer()}});
     else if (tool_ == Tool::Extend || tool_ == Tool::Fillet)
     {
         if (tool_ == Tool::Fillet && !filletFirst_)
@@ -429,21 +427,21 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
         switch (tool_)
         {
         case Tool::Line:
-            session.apply({oda::AddLine{{base, point}, session.layer()}});
+            session.apply({AddLine{{base, point}, session.layer()}});
             break;
         case Tool::Circle:
-            session.apply({oda::AddCircle{{base, value.value_or(std::hypot(dx, dy))}, session.layer()}});
+            session.apply({AddCircle{{base, value.value_or(std::hypot(dx, dy))}, session.layer()}});
             break;
         case Tool::Arc:
-            session.apply({oda::AddArc{threePointArc(base, points_[1], point), session.layer()}});
+            session.apply({AddArc{threePointArc(base, points_[1], point), session.layer()}});
             break;
         case Tool::Rectangle:
-            session.apply({oda::AddPolyline{rectangle(base, point), session.layer()}});
+            session.apply({AddPolyline{rectangle(base, point), session.layer()}});
             break;
         case Tool::DimHorizontal:
         case Tool::DimVertical:
         case Tool::DimAligned:
-            session.apply({oda::AddDimension{dimensionAt(point), session.layer()}});
+            session.apply({AddDimension{dimensionAt(point), session.layer()}});
             break;
         case Tool::Mirror:
             session.apply(drafting::mirror({ids.begin(), ids.end()}, base, point));
@@ -454,12 +452,12 @@ void Canvas::acceptPoint(Point3d point, std::optional<double> value)
             if (!value)
                 validatePlanar(Line{base, point});
             const auto angle = value.value_or(std::atan2(dy, dx) * 180 / pi);
-            std::vector<oda::Edit> batch;
+            std::vector<Edit> batch;
             for (auto id : ids)
                 if (tool_ == Tool::Copy)
-                    batch.push_back(oda::CopyEntity{id, {dx, dy, 0}});
+                    batch.push_back(CopyEntity{id, {dx, dy, 0}});
                 else if (std::remainder(angle, 360.0) != 0)
-                    batch.push_back(oda::RotateEntity{id, base, angle});
+                    batch.push_back(RotateEntity{id, base, angle});
             session.apply(batch);
             break;
         }
@@ -529,11 +527,9 @@ void Canvas::locateAssistantPreview()
 
 void Canvas::setView(ViewAngles angles, bool fit, bool hidden)
 {
-#ifdef AGENT_OCCT
     if (!hidden)
         shaded_ = false;
     view.setShaded(shaded_);
-#endif
     view.orient(angles, hidden);
     angles_ = angles;
     hidden_ = hidden;
@@ -590,7 +586,6 @@ void Canvas::execute(const QString &command)
         setView(*angles, true, hidden_);
         return;
     }
-#ifdef AGENT_OCCT
     if (token == "SHADE")
     {
         cancelPreview();
@@ -598,7 +593,6 @@ void Canvas::execute(const QString &command)
         setView(angles_, false, true);
         return;
     }
-#endif
     if (token == "HIDE" || token == "WIREFRAME")
     {
         cancelPreview();
@@ -613,7 +607,7 @@ void Canvas::execute(const QString &command)
         if (ids.size() != 2)
             throw std::invalid_argument("请按住 Shift 选择两个三维实体再检查干涉");
         const auto first = *ids.begin(), second = *ids.rbegin();
-        const bool overlap = session.drawing().interferes(first, second);
+        const bool overlap = session.document().interferes(first, second);
         if (note)
             note(QString("干涉检查  %1 和 %2    %3")
                      .arg(QString::fromStdString(formatHandle(first)), QString::fromStdString(formatHandle(second)),
@@ -1189,4 +1183,4 @@ void Canvas::keyPressEvent(QKeyEvent *e)
     }
     QWidget::keyPressEvent(e);
 }
-} // namespace pythonoda
+} // namespace agentcad

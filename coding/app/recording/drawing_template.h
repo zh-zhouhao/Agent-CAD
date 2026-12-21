@@ -1,9 +1,9 @@
 #pragma once
 #include <QJsonArray>
 #include <QJsonObject>
-#include <pythonoda/commands/session.h>
+#include <agentcad/commands/session.h>
 
-namespace pythonoda
+namespace agentcad
 {
 class ScriptController;
 class Canvas;
@@ -50,4 +50,4 @@ private:
     QJsonObject values_, preview_;
     bool validated_ = false;
 };
-} // namespace pythonoda
+} // namespace agentcad

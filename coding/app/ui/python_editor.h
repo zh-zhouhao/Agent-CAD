@@ -2,7 +2,7 @@
 #include <QPlainTextEdit>
 #include <functional>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 void configureCode(QPlainTextEdit *edit);
 
@@ -34,4 +34,4 @@ private:
     void layoutNumbers();
     QWidget *numbers_;
 };
-} // namespace pythonoda::ui
+} // namespace agentcad::ui

@@ -1,12 +1,13 @@
 #include "model.h"
 #include <BinTools.hxx>
+#include <agentcad/storage/drawing_source.h>
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QFile>
 #include <set>
 #include <sstream>
 
-namespace pythonoda::oda::occt
+namespace agentcad::occt
 {
 namespace
 {
@@ -249,7 +250,6 @@ struct Reader
         default:
             require(false);
         }
-        e.type = e.scriptType();
         validate(e);
         return e;
     }
@@ -341,4 +341,4 @@ Model readProject(const QString &path, Handle &next)
     next = r.next;
     return model;
 }
-} // namespace pythonoda::oda::occt
+} // namespace agentcad::occt

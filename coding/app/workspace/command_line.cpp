@@ -5,7 +5,7 @@
 #include <QScrollBar>
 #include <QStatusBar>
 
-namespace pythonoda
+namespace agentcad
 {
 void Workspace::log(const QString &text)
 {
@@ -71,4 +71,4 @@ void Workspace::command(const QString &line)
     }
 }
 
-} // namespace pythonoda
+} // namespace agentcad

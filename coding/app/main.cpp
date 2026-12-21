@@ -9,16 +9,15 @@
 
 int main(int argc, char **argv)
 {
-    pythonoda::ui::enableHighDpi();
+    agentcad::ui::enableHighDpi();
     QApplication app(argc, argv);
     QApplication::setApplicationName(CAD_PRODUCT_NAME);
-    pythonoda::ui::configureDesktop(app);
+    agentcad::ui::configureDesktop(app);
     const bool check = app.arguments().value(1) == "--check-startup";
     try
     {
-        pythonoda::oda::Runtime runtime;
-        const auto profile = pythonoda::workspaceProfile(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
-        pythonoda::Workspace window(runtime, profile.filePath("recovery"));
+        const auto profile = agentcad::workspaceProfile(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
+        agentcad::Workspace window(profile.filePath("recovery"));
         // 初次启动为标题栏和任务栏留出空间。已有工作区由 restoreGeometry 按显示器恢复。
         if (const auto *screen = app.primaryScreen())
             window.resize(window.size().boundedTo(screen->availableGeometry().size() - QSize(32, 64)));

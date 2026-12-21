@@ -3,7 +3,7 @@
 #include <QPainter>
 #include <QPainterPath>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 namespace
 {
@@ -444,4 +444,4 @@ QIcon icon(Glyph glyph)
 {
     return QIcon(new GlyphEngine(glyph));
 }
-} // namespace pythonoda::ui
+} // namespace agentcad::ui

@@ -2,19 +2,18 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
-#include <pythonoda/oda/viewport.h>
-#include <pythonoda/storage/drawing_source.h>
-#include <pythonoda/storage/publish_copy.h>
+#include <agentcad/occt/viewport.h>
+#include <agentcad/storage/drawing_source.h>
+#include <agentcad/storage/publish_copy.h>
 
-namespace pythonoda::oda
+namespace agentcad::occt
 {
 namespace
 {
 TEST(OcctProject, ExchangesThroughHolesAndDistinctBodiesWithoutChangingProject)
 {
     QTemporaryDir dir;
-    Runtime runtime;
-    auto doc = Drawing::create(runtime);
+    auto doc = std::make_unique<Document>();
     const auto ids = doc->apply({AddSolid{Box{{}, 120, 80, 10}, L"0"}, AddSolid{Cylinder{{12, 12, -1}, 4, 12}, L"0"},
                                  AddSolid{Sphere{{150, 0, 0}, 5}, L"0"}, AddText{{{2, 3}, L"只在工程中", 3}, L"0"}});
     doc->apply({CombineSolids{ids[0], ids[1], BooleanKind::Subtract}});
@@ -27,7 +26,7 @@ TEST(OcctProject, ExchangesThroughHolesAndDistinctBodiesWithoutChangingProject)
     EXPECT_THROW(doc->saveCopy(step), storage::PublishError);
     EXPECT_EQ(doc->path(), std::filesystem::path(path));
     EXPECT_EQ(firstDifference(saved, doc->snapshot()), "");
-    auto copy = Drawing::open(runtime, step);
+    auto copy = Document::open(step);
     EXPECT_FALSE(copy->hasWorkingFile());
     auto m = copy->snapshot();
     ASSERT_EQ(m.entities.size(), 2u);
@@ -47,17 +46,16 @@ TEST(OcctProject, ExchangesThroughHolesAndDistinctBodiesWithoutChangingProject)
     const auto probes = copy->apply({AddSolid{Cylinder{{12, 12, -1}, 3.99, 12}, L"0"}, AddSolid{Cylinder{{60, 40, -1}, 3.99, 12}, L"0"}});
     EXPECT_FALSE(copy->interferes(plate, probes[0]));
     EXPECT_TRUE(copy->interferes(plate, probes[1]));
-    auto again = Drawing::open(runtime, path);
+    auto again = Document::open(path);
     EXPECT_EQ(firstDifference(saved, again->snapshot()), "");
 }
 
 TEST(OcctProject, RefusesWrongExtensionDamagedAndTruncatedFiles)
 {
     QTemporaryDir dir;
-    Runtime runtime;
-    auto d = Drawing::create(runtime);
+    auto d = std::make_unique<Document>();
     d->apply({AddLine{{{0, 0}, {3, 4}}, L"0"}});
-    EXPECT_THROW(d->saveAs(dir.filePath("误用.dwg").toStdWString()), storage::PublishError);
+    EXPECT_THROW(d->saveAs(dir.filePath("误用.txt").toStdWString()), storage::PublishError);
     EXPECT_THROW(d->saveCopy(dir.filePath("仅二维.step").toStdWString()), std::invalid_argument);
     EXPECT_TRUE(QDir(dir.path()).entryList(QDir::Files).empty());
     const auto file = dir.filePath("手柄.agcad");
@@ -67,23 +65,22 @@ TEST(OcctProject, RefusesWrongExtensionDamagedAndTruncatedFiles)
     ASSERT_TRUE(f.seek(45));
     ASSERT_EQ(f.write("!"), 1);
     f.close();
-    EXPECT_THROW(Drawing::open(runtime, file.toStdWString()), std::runtime_error);
+    EXPECT_THROW(Document::open(file.toStdWString()), std::runtime_error);
     ASSERT_TRUE(f.open(QIODevice::ReadWrite));
     ASSERT_TRUE(f.resize(37));
     f.close();
-    EXPECT_THROW(Drawing::open(runtime, file.toStdWString()), std::runtime_error);
+    EXPECT_THROW(Document::open(file.toStdWString()), std::runtime_error);
 }
 
 TEST(OcctProject, HiddenLineAndBlockGeometrySurviveReload)
 {
     QTemporaryDir dir;
-    Runtime runtime;
-    auto doc = Drawing::create(runtime);
+    auto doc = std::make_unique<Document>();
     auto line = doc->apply({AddLine{{{1, 1}, {20, 1}}, L"0"}}).front();
     doc->apply({DefineBlock{L"基准", {1, 1}, {line}}, EraseEntity{line}, InsertBlock{L"基准", {80, 0}, 2, pi / 2, L"0"}});
     const auto parts = doc->apply({AddSolid{Box{{}, 40, 30, 10}, L"0"}, AddSolid{Cylinder{{10, 10, -1}, 3, 12}, L"0"}});
     doc->apply({CombineSolids{parts[0], parts[1], BooleanKind::Subtract}});
-    auto frame = [](Drawing &d, bool hide)
+    auto frame = [](Document &d, bool hide)
     {
         Viewport view(d);
         view.resize(800, 600);
@@ -97,14 +94,13 @@ TEST(OcctProject, HiddenLineAndBlockGeometrySurviveReload)
     EXPECT_FALSE(visible == frame(*doc, false));
     const auto file = dir.filePath("重开.agcad").toStdWString();
     doc->saveCopy(file);
-    auto copy = Drawing::open(runtime, file);
+    auto copy = Document::open(file);
     EXPECT_TRUE(visible == frame(*copy, true));
 }
 
 TEST(OcctProject, CircleCenterIsAValidOffsetSide)
 {
-    Runtime runtime;
-    auto doc = Drawing::create(runtime);
+    auto doc = std::make_unique<Document>();
     const auto id = doc->apply({AddCircle{{{15, 8}, 5}, L"0"}}).front();
     auto preview = doc->previewCurve(OffsetEntity{id, 2, Point3d{15, 8}});
     ASSERT_EQ(preview.size(), 1u);
@@ -114,8 +110,7 @@ TEST(OcctProject, CircleCenterIsAValidOffsetSide)
 
 TEST(OcctProject, ShadedSelectionLooksThroughHolesAndRespectsDepth)
 {
-    Runtime runtime;
-    auto doc = Drawing::create(runtime);
+    auto doc = std::make_unique<Document>();
     auto ids = doc->apply(
         {AddSolid{Box{{}, 100, 100, 10}, L"0"}, AddSolid{Cylinder{{50, 50, -1}, 15, 12}, L"0"}, AddSolid{Box{{0, 0, -10}, 100, 100, 5}, L"0"}});
     doc->apply({CombineSolids{ids[0], ids[1], BooleanKind::Subtract}});
@@ -142,8 +137,7 @@ TEST(OcctProject, ShadedSelectionLooksThroughHolesAndRespectsDepth)
 
 TEST(OcctProject, TouchingIsNotInterferenceAndRolledBackIdsAreNotReused)
 {
-    Runtime runtime;
-    auto doc = Drawing::create(runtime);
+    auto doc = std::make_unique<Document>();
     auto ids = doc->apply({AddSolid{Box{{}, 4, 5, 1}, L"0"}, AddSolid{Box{{0, 0, 1}, 4, 5, 1}, L"0"}});
     EXPECT_FALSE(doc->interferes(ids[0], ids[1]));
     auto before = doc->snapshot();
@@ -155,4 +149,4 @@ TEST(OcctProject, TouchingIsNotInterferenceAndRolledBackIdsAreNotReused)
     EXPECT_FALSE(doc->redo());
 }
 } // namespace
-} // namespace pythonoda::oda
+} // namespace agentcad::occt

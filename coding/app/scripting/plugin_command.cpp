@@ -12,7 +12,7 @@
 #include <QScrollArea>
 #include <QVBoxLayout>
 
-namespace pythonoda
+namespace agentcad
 {
 // 将交互放在宿主事务之前。用户取消不会执行插件，也不会打断正在输入的绘图命令。
 bool Workspace::runPlugin(const QString &name)
@@ -105,4 +105,4 @@ bool Workspace::runPlugin(const QString &name)
         log(output);
     return true;
 }
-} // namespace pythonoda
+} // namespace agentcad

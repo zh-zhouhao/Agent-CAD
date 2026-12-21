@@ -5,12 +5,12 @@
 #include <array>
 #include <set>
 
-namespace pythonoda::oda::occt
+namespace agentcad::occt
 {
 class SurfaceRenderer
 {
 public:
-    void draw(QImage &image, const std::shared_ptr<Model> &model, ViewAngles angles, const QTransform &screen);
+    void draw(QImage &image, const std::shared_ptr<const Model> &model, ViewAngles angles, const QTransform &screen);
     void invalidate();
     std::set<Handle> hits(QRect pixels) const;
 
@@ -28,9 +28,9 @@ private:
     };
 
     std::vector<Triangle> mesh_;
-    std::weak_ptr<Model> cached_;
+    std::weak_ptr<const Model> cached_;
     QSize size_;
     std::vector<Handle> owners_;
-    void updateMesh(const std::shared_ptr<Model> &model);
+    void updateMesh(const std::shared_ptr<const Model> &model);
 };
-} // namespace pythonoda::oda::occt
+} // namespace agentcad::occt

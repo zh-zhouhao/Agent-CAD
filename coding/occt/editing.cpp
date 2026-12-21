@@ -3,7 +3,7 @@
 #include <cmath>
 #include <set>
 
-namespace pythonoda::oda::occt
+namespace agentcad::occt
 {
 namespace
 {
@@ -16,8 +16,7 @@ template <class M> auto named(M &items, const std::wstring &name)
 
 template <class T> EntityInfo entity(T value, const std::wstring &layer)
 {
-    EntityInfo e{L"", layer, std::move(value)};
-    e.type = e.scriptType();
+    EntityInfo e{layer, std::move(value)};
     validate(e);
     return e;
 }
@@ -100,7 +99,7 @@ void validateName(const std::wstring &name)
 
 void validate(const EntityInfo &e)
 {
-    if (e.type != e.scriptType() || (!e.planar() && !std::holds_alternative<SolidInfo>(e.geometry)))
+    if (!e.planar() && !std::holds_alternative<SolidInfo>(e.geometry))
         throw std::invalid_argument("不支持该图元或法向");
     std::visit(
         [](const auto &v)
@@ -396,4 +395,4 @@ std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
     }
     return ids;
 }
-} // namespace pythonoda::oda::occt
+} // namespace agentcad::occt

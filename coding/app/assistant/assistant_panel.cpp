@@ -14,7 +14,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
-namespace pythonoda
+namespace agentcad
 {
 using namespace assistant_ui;
 using State = AssistantWorkflow::State;
@@ -350,4 +350,4 @@ void AssistantPanel::focusTask()
     tabs_->setCurrentIndex(0);
     task_->setFocus();
 }
-} // namespace pythonoda
+} // namespace agentcad

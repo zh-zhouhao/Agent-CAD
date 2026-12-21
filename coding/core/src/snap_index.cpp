@@ -1,9 +1,9 @@
 #include <algorithm>
 #include <cmath>
-#include <pythonoda/core/snap_index.h>
+#include <agentcad/core/snap_index.h>
 #include <stdexcept>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -230,4 +230,4 @@ std::optional<SnapHit> SnapIndex::nearest(Point3d cursor, double tolerance, std:
         }
     return result;
 }
-} // namespace pythonoda
+} // namespace agentcad

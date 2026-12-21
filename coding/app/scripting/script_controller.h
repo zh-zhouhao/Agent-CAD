@@ -3,7 +3,7 @@
 #include "drawing/canvas.h"
 #include <QLibrary>
 
-namespace pythonoda
+namespace agentcad
 {
 class ScriptController final
 {
@@ -28,4 +28,4 @@ private:
     scripts::Engine *engine_ = nullptr;
     std::vector<scripts::Plugin> plugins_;
 };
-} // namespace pythonoda
+} // namespace agentcad

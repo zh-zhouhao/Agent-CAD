@@ -1,8 +1,9 @@
 add_library(cad_core STATIC
-    include/pythonoda/core/snap_index.h src/snap_index.cpp
-    include/pythonoda/core/spatial.h src/spatial.cpp
-    include/pythonoda/core/geometry.h src/geometry.cpp
-    include/pythonoda/core/model_snapshot.h src/model_snapshot.cpp)
+    include/agentcad/core/edit.h
+    include/agentcad/core/snap_index.h src/snap_index.cpp
+    include/agentcad/core/spatial.h src/spatial.cpp
+    include/agentcad/core/geometry.h src/geometry.cpp
+    include/agentcad/core/model_snapshot.h src/model_snapshot.cpp)
 add_library(Agent-CAD::Core ALIAS cad_core)
 target_include_directories(cad_core PUBLIC include)
 target_link_libraries(cad_core PRIVATE absl::strings)

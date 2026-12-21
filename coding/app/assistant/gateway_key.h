@@ -2,7 +2,7 @@
 #include <QByteArray>
 #include <QString>
 
-namespace pythonoda
+namespace agentcad
 {
 // 按工作区配置文件和实际请求地址隔离，只访问本程序自己的通用凭据。
 class GatewayKey final
@@ -24,4 +24,4 @@ private:
     QString target(const QString &endpoint) const;
     QByteArray profile_;
 };
-} // namespace pythonoda
+} // namespace agentcad

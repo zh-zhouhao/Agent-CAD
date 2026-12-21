@@ -1,11 +1,11 @@
-#include <pythonoda/storage/drawing_source.h>
+#include <agentcad/storage/drawing_source.h>
 
 #include <QCryptographicHash>
 #include <QFile>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
 
-namespace pythonoda::storage
+namespace agentcad::storage
 {
 namespace
 {
@@ -13,7 +13,7 @@ class DrawingSourceTest : public ::testing::Test
 {
 protected:
     QTemporaryDir directory;
-    const QString path = directory.filePath(QStringLiteral("样图 A.dwg"));
+    const QString path = directory.filePath(QStringLiteral("样图 A.agcad"));
 
     void SetUp() override
     {
@@ -28,16 +28,16 @@ protected:
     }
 };
 
-// 测试数据只覆盖文件层。无效的模型内容绝不能充当 DWG 读写通过的证据。
+// 测试数据只覆盖文件层。无效的模型内容绝不能充当 工程读写通过的证据。
 TEST_F(DrawingSourceTest, StreamsLargeUnicodePathWithoutLosingTheTail)
 {
-    QByteArray data("AC1032");
+    QByteArray data("AGCAD1");
     data.append(QByteArray(2 * 1024 * 1024 + 3, '\0')).append("tail");
     writeBytes(data);
     auto opened = DrawingSource::open(path);
     ASSERT_EQ(opened.index(), 0u);
     const auto &info = std::get<0>(opened)->fingerprint();
-    EXPECT_EQ(info.signature, "AC1032");
+    EXPECT_EQ(info.signature, "AGCAD1");
     EXPECT_EQ(info.byteCount, data.size());
     EXPECT_EQ(info.sha256, QCryptographicHash::hash(data, QCryptographicHash::Sha256));
 }
@@ -51,16 +51,16 @@ TEST_F(DrawingSourceTest, RejectsMissingAndEmptyPathsWithoutCreatingFiles)
 
 TEST_F(DrawingSourceTest, RejectsTruncatedOrUnrelatedContentAndReleasesHandle)
 {
-    writeBytes("AC1032");
+    writeBytes("AGCAD1");
     EXPECT_EQ(std::get<SourceFailure>(DrawingSource::open(path)).code, SourceError::Truncated);
-    writeBytes("AC10x2 invalid");
+    writeBytes("AGCAx1 invalid");
     EXPECT_EQ(std::get<SourceFailure>(DrawingSource::open(path)).code, SourceError::InvalidSignature);
     EXPECT_TRUE(QFile::remove(path));
 }
 
 TEST_F(DrawingSourceTest, AllowsReadersAndBlocksWritesUntilTheLastReaderLeaves)
 {
-    writeBytes("AC1032input");
+    writeBytes("AGCAD1input");
     QFile writer(path);
     {
         auto first = DrawingSource::open(path);
@@ -76,7 +76,7 @@ TEST_F(DrawingSourceTest, AllowsReadersAndBlocksWritesUntilTheLastReaderLeaves)
 
 TEST_F(DrawingSourceTest, ReportsSharingViolationWhenAnotherWriterIsActive)
 {
-    writeBytes("AC1032input");
+    writeBytes("AGCAD1input");
     QFile writer(path);
     ASSERT_TRUE(writer.open(QIODevice::ReadWrite));
     const auto result = DrawingSource::open(path);
@@ -85,4 +85,4 @@ TEST_F(DrawingSourceTest, ReportsSharingViolationWhenAnotherWriterIsActive)
     EXPECT_NE(std::get<SourceFailure>(result).nativeError, 0u);
 }
 } // namespace
-} // namespace pythonoda::storage
+} // namespace agentcad::storage

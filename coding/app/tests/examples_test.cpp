@@ -11,27 +11,15 @@
 #include <QTimer>
 #include <gtest/gtest.h>
 
-namespace pythonoda
+namespace agentcad
 {
 // 测试直接运行交付的 .py 和 plugin.json。每个用例都有独立的空白图纸和插件注册表。
 class PythonExamples : public ::testing::Test
 {
 protected:
-    inline static std::unique_ptr<oda::Runtime> runtime;
-
-    static void SetUpTestSuite()
-    {
-        runtime = std::make_unique<oda::Runtime>();
-    }
-
-    static void TearDownTestSuite()
-    {
-        runtime.reset();
-    }
-
-    Workspace window{*runtime};
+    Workspace window;
     Canvas *page = nullptr;
-    const QString root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT);
+    const QString root = QString::fromWCharArray(AGENTCAD_TEST_SCRIPT_ROOT);
 
     void SetUp() override
     {
@@ -73,21 +61,20 @@ protected:
         page->session.select(ids, false, false);
     }
 
-    void checkDrawing(const QString &name, const std::function<void(oda::Drawing &)> &verify = {})
+    void checkDrawing(const QString &name, const std::function<void(occt::Document &)> &verify = {})
     {
         auto &session = page->session;
         QTemporaryDir output(QDir::currentPath() + "/example-XXXXXX");
         ASSERT_TRUE(output.isValid());
-        const auto path = output.filePath(name + CAD_FILE_EXT).toStdWString();
+        const auto path = output.filePath(name + ".agcad").toStdWString();
         session.saveCopy(path);
-        auto reopened = oda::Drawing::open(*runtime, path);
+        auto reopened = occt::Document::open(path);
         EXPECT_EQ(firstDifference(session.model(), reopened->snapshot()), "");
-#ifdef AGENT_OCCT
         if (name == "mounting_plate_3d")
         {
             const auto step = output.filePath(name + ".step").toStdWString();
             session.saveCopy(step);
-            auto exchange = oda::Drawing::open(*runtime, step);
+            auto exchange = occt::Document::open(step);
             auto data = exchange->snapshot();
             ASSERT_EQ(data.entities.size(), 1u);
             const auto &plate = std::get<SolidInfo>(data.entities.begin()->second.geometry);
@@ -96,7 +83,6 @@ protected:
             if (verify)
                 verify(*exchange);
         }
-#endif
         if (verify)
             verify(*reopened);
         output.setAutoRemove(false);
@@ -121,16 +107,14 @@ assert plate.type == "3DSOLID" and not plate.planar
 assert abs(plate.bounds3d[1][2] - 10) < 1e-6
 assert plate.volume is None or abs(plate.volume - (96000 - 640 * __import__("math").pi)) < 1e-4
 )PY");
-#ifdef AGENT_OCCT
     const auto revision = s.revision();
     page->execute("SHADE");
     ASSERT_TRUE(page->ready());
     ASSERT_TRUE(page->grab().save("occt-shaded.png"));
     ASSERT_TRUE(window.findChild<QAction *>("action.step")->isEnabled());
     EXPECT_EQ(revision, s.revision());
-#endif
     checkDrawing("mounting_plate_3d",
-                 [](oda::Drawing &reopened)
+                 [](occt::Document &reopened)
                  {
                      // 仅在重开后的内存副本上放入探针，不保存。没有质量属性时仍可核对每个通孔。
                      const auto model = reopened.snapshot();
@@ -138,7 +122,7 @@ assert plate.volume is None or abs(plate.volume - (96000 - 640 * __import__("mat
                      const auto plate = model.entities.begin()->first;
                      auto probe = [&](double x, double y)
                      {
-                         const auto tool = reopened.apply({oda::AddSolid{Cylinder{{x, y, -1}, 3.9, 12}, L"0"}}).front();
+                         const auto tool = reopened.apply({AddSolid{Cylinder{{x, y, -1}, 3.9, 12}, L"0"}}).front();
                          return reopened.interferes(plate, tool);
                      };
                      EXPECT_TRUE(probe(60, 40));
@@ -272,7 +256,7 @@ TEST_F(PythonExamples, HoleCommandsFilterACompleteFlangeAndUndoWithoutChangingTh
     load("hole_tools");
     ASSERT_TRUE(window.scripts.registered("CENTERMARKS"));
     ASSERT_TRUE(window.scripts.registered("HOLETABLE"));
-    window.scripts.manage("disable", "pythonoda.hole_tools");
+    window.scripts.manage("disable", "agentcad.hole_tools");
     EXPECT_FALSE(window.scripts.registered("CENTERMARKS"));
     EXPECT_FALSE(window.scripts.registered("HOLETABLE"));
     EXPECT_TRUE(window.scripts.registered("FLANGE"));
@@ -422,4 +406,4 @@ assert labels["B10"] == (9280,3170)
     page->execute("UNDO");
     EXPECT_FALSE(s.canUndo());
 }
-} // namespace pythonoda
+} // namespace agentcad

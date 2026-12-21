@@ -21,7 +21,7 @@
 #include <QToolBar>
 #include <gtest/gtest.h>
 
-namespace pythonoda
+namespace agentcad
 {
 TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
 {
@@ -79,8 +79,7 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
 
 TEST(PythonHost, DimensionedPlateExampleReopensWithNativeAnnotations)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.resize(1550, 930);
     window.addDrawing();
@@ -89,13 +88,13 @@ TEST(PythonHost, DimensionedPlateExampleReopensWithNativeAnnotations)
     auto *page = window.current();
     auto &s = page->session;
     const auto original = s.model();
-    const auto script = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT) + "/examples/dimensioned_plate.py";
+    const auto script = QString::fromWCharArray(AGENTCAD_TEST_SCRIPT_ROOT) + "/examples/dimensioned_plate.py";
     window.scripts.execute(*page, "script", script);
     ASSERT_EQ(s.model().entities.size(), 9u);
     ASSERT_EQ(s.model().blocks.at(L"安装孔_D12").references, 3);
     QTemporaryDir dir(QDir::currentPath() + "/dimensioned-XXXXXX");
     ASSERT_TRUE(dir.isValid());
-    const auto path = dir.filePath("标注安装板" CAD_FILE_EXT);
+    const auto path = dir.filePath("标注安装板.agcad");
     s.saveCopy(path.toStdWString());
     window.addDrawing(path);
     QApplication::processEvents();
@@ -109,8 +108,7 @@ TEST(PythonHost, DimensionedPlateExampleReopensWithNativeAnnotations)
 
 TEST(PythonHost, EngineeringCommandsShareHistoryAndRetainBlockReferences)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     window.show();
@@ -156,8 +154,7 @@ with doc.transaction("工程制图"):
 
 TEST(PythonHost, ConsoleSharesNamesOnlyInsideOneDrawingAndRollsBackEachSubmission)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     window.show();
@@ -241,8 +238,7 @@ void dropText(QPlainTextEdit *edit, const QString &source)
 
 TEST(PythonHost, ConsoleWindowSeparatesCadHistoryAndRunsPastedBlocksOnlyOnRequest)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     auto *docks = testDocks(window);
     window.addDrawing();
     window.show();
@@ -334,8 +330,7 @@ TEST(PythonHost, ConsoleWindowSeparatesCadHistoryAndRunsPastedBlocksOnlyOnReques
 
 TEST(PythonHost, ConsolePastesPartAndRunsExistingFilesOnTheSameDrawing)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     auto *docks = testDocks(window);
     window.addDrawing();
     window.show();
@@ -367,7 +362,7 @@ cad.ops.execute("ZOOM_EXTENTS")
     ASSERT_EQ(session.model().entities.size(), 2u) << output->toPlainText().toStdString();
     for (const auto &entry : session.model().entities)
         EXPECT_EQ(entry.second.layer, L"零件");
-    const auto root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT);
+    const auto root = QString::fromWCharArray(AGENTCAD_TEST_SCRIPT_ROOT);
     static_cast<PythonConsole *>(dock->widget())->runFile(root + "/examples/inspect_current.py");
     EXPECT_TRUE(output->toPlainText().contains("模型空间"));
     EXPECT_TRUE(output->toPlainText().contains("'CIRCLE': 1"));
@@ -376,9 +371,9 @@ cad.ops.execute("ZOOM_EXTENTS")
     EXPECT_EQ(window.scripts.console(*window.current(), "len(doc.model_space)", false), "2\n");
     QTemporaryDir temp(QDir::currentPath() + "/console-XXXXXX");
     ASSERT_TRUE(temp.isValid());
-    const auto file = temp.filePath("控制台绘制零件" CAD_FILE_EXT).toStdWString();
+    const auto file = temp.filePath("控制台绘制零件.agcad").toStdWString();
     session.saveCopy(file);
-    EXPECT_EQ(firstDifference(session.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
+    EXPECT_EQ(firstDifference(session.model(), occt::Document::open(file)->snapshot()), "");
     temp.setAutoRemove(false);
     window.current()->execute("UNDO");
     EXPECT_EQ(firstDifference(initial, session.model()), "");
@@ -390,9 +385,8 @@ TEST(PythonHost, ConsoleKeepsDraftsPerTabUntilDrawingClosesAndRestoresOnlyLayout
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
     const auto path = dir.filePath("ui.ini");
-    oda::Runtime runtime;
     {
-        Workspace window(runtime);
+        Workspace window;
         auto *docks = testDocks(window);
         window.loadPreferences(path);
         window.show();
@@ -440,7 +434,7 @@ TEST(PythonHost, ConsoleKeepsDraftsPerTabUntilDrawingClosesAndRestoresOnlyLayout
         EXPECT_TRUE(window.close());
     }
     {
-        Workspace window(runtime);
+        Workspace window;
         auto *docks = testDocks(window);
         window.loadPreferences(path);
         window.addDrawing();
@@ -460,8 +454,7 @@ TEST(PythonHost, ConsoleKeepsDraftsPerTabUntilDrawingClosesAndRestoresOnlyLayout
 
 TEST(PythonHost, DraftingCommandsShareTheLiveDatabaseAndUndoBoundary)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.resize(1440, 850);
     window.addDrawing();
@@ -481,13 +474,13 @@ TEST(PythonHost, DraftingCommandsShareTheLiveDatabaseAndUndoBoundary)
         file.close();
         return scripts.execute(*page, "script", file.fileName());
     };
-    const auto root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT);
+    const auto root = QString::fromWCharArray(AGENTCAD_TEST_SCRIPT_ROOT);
     ASSERT_NO_THROW(scripts.execute(*page, "script", root + "/examples/drafting_tools.py"));
     ASSERT_EQ(s.model().entities.size(), 16u);
     EXPECT_TRUE(window.grab().save("drafting-python.png"));
-    const auto file = dir.filePath("长圆孔安装板" CAD_FILE_EXT).toStdWString();
+    const auto file = dir.filePath("长圆孔安装板.agcad").toStdWString();
     s.saveCopy(file);
-    EXPECT_EQ(firstDifference(s.model(), oda::Drawing::open(runtime, file)->snapshot()), "");
+    EXPECT_EQ(firstDifference(s.model(), occt::Document::open(file)->snapshot()), "");
     dir.setAutoRemove(false);
     page->execute("UNDO");
     EXPECT_EQ(firstDifference(s.model(), original), "");
@@ -542,8 +535,7 @@ except ValueError:
 
 TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
 {
-    oda::Runtime runtime;
-    Workspace window(runtime);
+    Workspace window;
     window.setAttribute(Qt::WA_DontShowOnScreen);
     window.addDrawing();
     window.show();
@@ -552,7 +544,7 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
     auto *page = window.current();
     auto &session = page->session;
     const auto original = session.model();
-    const auto root = QString::fromWCharArray(PYTHONODA_TEST_SCRIPT_ROOT);
+    const auto root = QString::fromWCharArray(AGENTCAD_TEST_SCRIPT_ROOT);
     const auto plate = root + "/plugins/plate/plugin.json";
     const auto holes = root + "/plugins/holes/plugin.json";
     QTemporaryDir temp;
@@ -599,9 +591,9 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
     ASSERT_TRUE(window.grab().save("python-workspace.png"));
     QTemporaryDir output(QDir::currentPath() + "/python-plate-XXXXXX");
     ASSERT_TRUE(output.isValid());
-    auto drawing = output.filePath("Python四孔板" CAD_FILE_EXT);
+    auto drawing = output.filePath("Python四孔板.agcad");
     session.saveCopy(drawing.toStdWString());
-    auto reopened = oda::Drawing::open(runtime, drawing.toStdWString());
+    auto reopened = occt::Document::open(drawing.toStdWString());
     EXPECT_EQ(firstDifference(session.model(), reopened->snapshot()), "");
     reopened.reset();
     output.setAutoRemove(false);
@@ -609,7 +601,7 @@ TEST(PythonHost, RunsScriptsAndPluginsOnTheLiveDocument)
     EXPECT_EQ(firstDifference(original, session.model()), "");
     EXPECT_FALSE(session.modified());
 
-    scripts.manage("disable", "pythonoda.plate");
+    scripts.manage("disable", "agentcad.plate");
     EXPECT_FALSE(scripts.registered("PLATE"));
     EXPECT_TRUE(scripts.registered("MOVE_HOLES"));
     scripts.manage("load", plate);
@@ -710,14 +702,14 @@ except ValueError:
     const auto unlocked = session.model();
     EXPECT_TRUE(resize().contains("实际修改 2 个"));
     EXPECT_TRUE(resize().contains("实际修改 0 个"));
-    auto working = temp.filePath("孔径校验" CAD_FILE_EXT);
+    auto working = temp.filePath("孔径校验.agcad");
     session.saveAs(working.toStdWString());
     EXPECT_EQ(run("import cad\ndoc = cad.context.active_document\nassert doc.has_working_file\nprint(doc.path)"), working);
-    EXPECT_EQ(firstDifference(session.model(), oda::Drawing::open(runtime, working.toStdWString())->snapshot()), "");
+    EXPECT_EQ(firstDifference(session.model(), occt::Document::open(working.toStdWString())->snapshot()), "");
     enter("UNDO");
     EXPECT_EQ(firstDifference(unlocked, session.model()), "");
     EXPECT_TRUE(session.modified());
     enter("REDO");
     EXPECT_FALSE(session.modified());
 }
-} // namespace pythonoda
+} // namespace agentcad

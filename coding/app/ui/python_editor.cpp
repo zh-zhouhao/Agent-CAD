@@ -6,7 +6,7 @@
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
 
-namespace pythonoda::ui
+namespace agentcad::ui
 {
 namespace
 {
@@ -218,4 +218,4 @@ void PythonEditor::keyPressEvent(QKeyEvent *event)
     QPlainTextEdit::keyPressEvent(event);
 }
 
-} // namespace pythonoda::ui
+} // namespace agentcad::ui

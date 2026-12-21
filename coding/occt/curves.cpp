@@ -4,7 +4,7 @@
 #include <cmath>
 #include <limits>
 
-namespace pythonoda::oda::occt
+namespace agentcad::occt
 {
 namespace
 {
@@ -290,7 +290,6 @@ std::vector<EntityInfo> Model::curves(const Edit &change) const
             path.points.push_back(point(source.at(b)));
             piece.geometry = std::move(path);
         }
-        piece.type = piece.scriptType();
         validate(piece);
         result.push_back(std::move(piece));
     };
@@ -309,4 +308,4 @@ std::vector<EntityInfo> Model::curves(const Edit &change) const
     }
     return result;
 }
-} // namespace pythonoda::oda::occt
+} // namespace agentcad::occt

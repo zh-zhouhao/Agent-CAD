@@ -17,7 +17,7 @@
 #include <QTextCursor>
 #include <QVBoxLayout>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -458,7 +458,7 @@ void RecordingWindow::updateTargets()
         for (const auto handle : selection_)
         {
             const auto &entity = bound_->session.model().entities.at(handle);
-            if (QString::fromStdWString(entity.scriptType()) == kinds.at(i))
+            if (QString::fromStdWString(entity.type()) == kinds.at(i))
                 box->addItem(identifyTarget(handle, entity), index);
             ++index;
         }
@@ -522,7 +522,7 @@ void RecordingWindow::updateButtons()
     {
         QStringList selected, expected;
         for (const auto id : selection_)
-            selected.append(QString::fromStdWString(bound_->session.model().entities.at(id).scriptType()));
+            selected.append(QString::fromStdWString(bound_->session.model().entities.at(id).type()));
         for (const auto &kind : product_->targets())
             expected.append(kind.toString());
         selected.sort();
@@ -586,4 +586,4 @@ void RecordingWindow::publish()
     load_->setToolTip("加载刚发布的插件   " + manifest_);
     report("已发布，点击「加载插件」启用   " + QDir::toNativeSeparators(manifest_));
 }
-} // namespace pythonoda
+} // namespace agentcad

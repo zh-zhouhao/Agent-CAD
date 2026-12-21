@@ -1,6 +1,6 @@
 add_library(drawing_storage STATIC
-    include/pythonoda/storage/drawing_source.h
-    include/pythonoda/storage/publish_copy.h
+    include/agentcad/storage/drawing_source.h
+    include/agentcad/storage/publish_copy.h
     src/publish_copy_win.cpp
     src/drawing_source_win.cpp)
 add_library(Agent-CAD::Storage ALIAS drawing_storage)

@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include <pythonoda/core/snap_index.h>
+#include <agentcad/core/snap_index.h>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -15,9 +15,9 @@ ModelSnapshot scene()
 TEST(SnapIndex, FiniteSegmentsAndFootRespectVisibility)
 {
     auto m = scene();
-    m.entities[1] = {L"LINE", L"0", Line{{-4, 2}, {12, 2}}};
-    m.entities[2] = {L"LINE", L"0", Line{{0, -1}, {6, 5}}};
-    m.entities[3] = {L"LINE", L"0", Line{{8, 3}, {8, 6}}};
+    m.entities[1] = {L"0", Line{{-4, 2}, {12, 2}}};
+    m.entities[2] = {L"0", Line{{0, -1}, {6, 5}}};
+    m.entities[3] = {L"0", Line{{8, 3}, {8, 6}}};
     SnapIndex index(m);
     auto check = [&](Point3d p, SnapKind k, std::optional<Point3d> b = {})
     {
@@ -41,9 +41,9 @@ TEST(SnapIndex, FiniteSegmentsAndFootRespectVisibility)
 TEST(SnapIndex, CircularCrossingsAreClippedToArcSweep)
 {
     auto m = scene();
-    m.entities[1] = {L"ARC", L"0", Arc{{0, 0}, 5, 0, pi}};
-    m.entities[2] = {L"CIRCLE", L"0", Circle{{6, 0}, 5}};
-    m.entities[3] = {L"LINE", L"0", Line{{-3, -8}, {-3, 9}}};
+    m.entities[1] = {L"0", Arc{{0, 0}, 5, 0, pi}};
+    m.entities[2] = {L"0", Circle{{6, 0}, 5}};
+    m.entities[3] = {L"0", Line{{-3, -8}, {-3, 9}}};
     SnapIndex index(m);
     for (double x : {-3.0, 3.0})
     {
@@ -61,11 +61,11 @@ TEST(SnapIndex, CircularCrossingsAreClippedToArcSweep)
 TEST(SnapIndex, ClosedPathAndOrthoUseModelCoordinates)
 {
     auto m = scene();
-    m.entities[1] = {L"POLYLINE", L"0", rectangle({1e8, 10}, {1e8 + 10, 20})};
+    m.entities[1] = {L"0", rectangle({1e8, 10}, {1e8 + 10, 20})};
     EXPECT_EQ(SnapIndex(m).nearest({1e8, 15}, 0.001).value().kind, SnapKind::Midpoint);
     EXPECT_EQ(orthogonal({1, 2}, {8, 3}).y, 2);
     EXPECT_EQ(orthogonal({1, 2}, {3, 8}).x, 1);
     EXPECT_THROW(orthogonal({1, 2}, {3, 8, 1}), std::invalid_argument);
 }
 } // namespace
-} // namespace pythonoda
+} // namespace agentcad

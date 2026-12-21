@@ -2,9 +2,9 @@
 #include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <cmath>
-#include <pythonoda/core/model_snapshot.h>
+#include <agentcad/core/model_snapshot.h>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -75,7 +75,6 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
             return false;
         return !s->volume || std::abs(*s->volume - *o.volume) <= distanceTolerance * std::max(std::abs(*s->volume), std::abs(*o.volume));
     }
-    // 未解析实体只比较类型、句柄和所属图层。
     return true;
 }
 } // namespace
@@ -93,7 +92,7 @@ double Dimension::measurement() const
     return std::hypot(dx, dy) * (kind == DimensionKind::Diameter ? 2 : 1);
 }
 
-std::wstring EntityInfo::scriptType() const
+std::wstring EntityInfo::type() const
 {
     if (std::holds_alternative<Line>(geometry))
         return L"LINE";
@@ -111,7 +110,7 @@ std::wstring EntityInfo::scriptType() const
         return L"INSERT";
     if (std::holds_alternative<SolidInfo>(geometry))
         return L"3DSOLID";
-    return type;
+    return {};
 }
 
 bool EntityInfo::planar() const
@@ -149,7 +148,7 @@ bool ModelSnapshot::visible(Handle handle) const
 std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &actual)
 {
     if (expected.insertionUnits != actual.insertionUnits)
-        return "Drawing units changed";
+        return "Document units changed";
     if (expected.currentLayer != actual.currentLayer)
         return "Current layer changed";
     if (expected.layers.size() != actual.layers.size())
@@ -180,11 +179,11 @@ std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &
         if (found == actual.entities.end())
             return absl::StrCat("Missing entity 0x", formatHandle(handle));
         const auto &other = found->second;
-        if (entity.type != other.type || entity.layer != other.layer || entity.visible != other.visible)
+        if (entity.geometry.index() != other.geometry.index() || entity.layer != other.layer || entity.visible != other.visible)
             return absl::StrCat("Type, layer or visibility changed for entity 0x", formatHandle(handle));
         if (!sameGeometry(entity, other))
             return absl::StrCat("Geometry changed for entity 0x", formatHandle(handle));
     }
     return {};
 }
-} // namespace pythonoda
+} // namespace agentcad

@@ -1,9 +1,9 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
-#include <pythonoda/storage/publish_copy.h>
+#include <agentcad/storage/publish_copy.h>
 
-namespace pythonoda::storage
+namespace agentcad::storage
 {
 namespace
 {
@@ -14,7 +14,7 @@ void writeBytes(const QString &path)
     ASSERT_EQ(file.write("content"), 7);
 }
 
-TEST(PublishCopy, NativeProjectsNeverPassDwgValidation)
+TEST(PublishCopy, NativeProjectAndStepCannotBeInterchanged)
 {
     QTemporaryDir dir;
     const auto file = dir.filePath("板.agcad");
@@ -25,18 +25,18 @@ TEST(PublishCopy, NativeProjectsNeverPassDwgValidation)
         ASSERT_EQ(output.write("AGCAD1data"), 10);
     };
     const auto verify = [](const QString &) {};
-    EXPECT_THROW(publishNewDrawing(dir.filePath("板.dwg"), write, verify, FileFormat::Project), PublishError);
-    EXPECT_THROW(publishNewDrawing(file, write, verify), PublishError);
+    EXPECT_THROW(publishNewDrawing(dir.filePath("板.step"), write, verify, FileFormat::Project), PublishError);
+    EXPECT_THROW(publishNewDrawing(file, write, verify, FileFormat::Step), PublishError);
     publishWorkingDrawing(file, write, verify, nullptr, FileFormat::Project);
     EXPECT_EQ(DrawingSource::open(file, FileFormat::Project).index(), 0u);
-    EXPECT_EQ(std::get<SourceFailure>(DrawingSource::open(file)).code, SourceError::InvalidSignature);
+    EXPECT_EQ(std::get<SourceFailure>(DrawingSource::open(file, FileFormat::Step)).code, SourceError::InvalidSignature);
 }
 
 TEST(PublishCopy, VerifiesClosedFileBeforeItBecomesVisible)
 {
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    const auto target = dir.filePath(QStringLiteral("副本 A.DWG"));
+    const auto target = dir.filePath(QStringLiteral("副本 A.AGCAD"));
     publishNewDrawing(target, writeBytes,
                       [&](const QString &path)
                       {
@@ -52,7 +52,7 @@ TEST(PublishCopy, RejectsConcurrentCreationWithoutChangingWinner)
 {
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    const auto target = dir.filePath(QStringLiteral("race.dwg"));
+    const auto target = dir.filePath(QStringLiteral("race.agcad"));
     const auto race = [&](const QString &)
     {
         QFile file(target);
@@ -70,7 +70,7 @@ TEST(PublishCopy, CleansStagingOnWriteOrVerificationFailure)
 {
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    const auto target = dir.filePath(QStringLiteral("bad.dwg"));
+    const auto target = dir.filePath(QStringLiteral("bad.agcad"));
     auto fail = [](const QString &) { throw std::logic_error("rejected"); };
     EXPECT_THROW(publishNewDrawing(target, fail, fail), std::logic_error);
     EXPECT_THROW(publishNewDrawing(target, writeBytes, fail), std::logic_error);
@@ -100,50 +100,50 @@ TEST(PublishWorking, MidWriteFailureAndVerificationErrorNeverReplaceWorkingFile)
 {
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    const auto file = dir.filePath("不可丢失.dwg");
+    const auto file = dir.filePath("不可丢失.agcad");
     const auto verify = [](const QString &) {};
-    const auto saved = publishWorkingDrawing(file, writer("AC1032source"), verify, nullptr);
+    const auto saved = publishWorkingDrawing(file, writer("AGCAD1source"), verify, nullptr);
     auto failWrite = [](const QString &path)
     {
-        writer("AC1032partial")(path);
+        writer("AGCAD1partial")(path);
         throw PublishError("simulated disk full", 112);
     };
     const auto failCheck = [](const QString &) { throw std::runtime_error("model mismatch"); };
     EXPECT_THROW(publishWorkingDrawing(file, failWrite, verify, &saved.baseline), PublishError);
-    EXPECT_THROW(publishWorkingDrawing(file, writer("AC1032wrong"), failCheck, &saved.baseline), std::runtime_error);
-    EXPECT_EQ(contents(file), "AC1032source");
+    EXPECT_THROW(publishWorkingDrawing(file, writer("AGCAD1wrong"), failCheck, &saved.baseline), std::runtime_error);
+    EXPECT_EQ(contents(file), "AGCAD1source");
     EXPECT_EQ(QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden).size(), 1);
-    const auto updated = publishWorkingDrawing(file, writer("AC1032next"), verify, &saved.baseline);
-    EXPECT_EQ(contents(updated.backup), "AC1032source");
+    const auto updated = publishWorkingDrawing(file, writer("AGCAD1next"), verify, &saved.baseline);
+    EXPECT_EQ(contents(updated.backup), "AGCAD1source");
 }
 
 TEST(PublishWorking, BacksUpExactBytesAndRejectsStaleRevision)
 {
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    const auto file = dir.filePath("部件.dwg");
+    const auto file = dir.filePath("部件.agcad");
     auto verify = [](const QString &) {};
-    const auto first = publishWorkingDrawing(file, writer("AC1032old"), verify, nullptr);
+    const auto first = publishWorkingDrawing(file, writer("AGCAD1old"), verify, nullptr);
     EXPECT_TRUE(first.backup.isEmpty());
-    auto second = publishWorkingDrawing(file, writer("AC1032new"), verify, &first.baseline);
-    EXPECT_EQ(contents(second.backup), "AC1032old");
-    EXPECT_EQ(contents(file), "AC1032new");
-    EXPECT_THROW(publishWorkingDrawing(file, writer("AC1032bad"), verify, &first.baseline), PublishError);
-    EXPECT_EQ(contents(file), "AC1032new");
-    auto third = publishWorkingDrawing(file, writer("AC1032third"), verify, &second.baseline);
-    EXPECT_EQ(contents(third.backup), "AC1032new");
-    EXPECT_EQ(contents(second.backup), "AC1032old");
+    auto second = publishWorkingDrawing(file, writer("AGCAD1new"), verify, &first.baseline);
+    EXPECT_EQ(contents(second.backup), "AGCAD1old");
+    EXPECT_EQ(contents(file), "AGCAD1new");
+    EXPECT_THROW(publishWorkingDrawing(file, writer("AGCAD1bad"), verify, &first.baseline), PublishError);
+    EXPECT_EQ(contents(file), "AGCAD1new");
+    auto third = publishWorkingDrawing(file, writer("AGCAD1third"), verify, &second.baseline);
+    EXPECT_EQ(contents(third.backup), "AGCAD1new");
+    EXPECT_EQ(contents(second.backup), "AGCAD1old");
 }
 
 TEST(PublishWorking, RefusesConcurrentEditSameByteReplacementAndReadOnly)
 {
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
-    const auto file = dir.filePath("safe.dwg");
-    const auto write = writer("AC1032test");
+    const auto file = dir.filePath("safe.agcad");
+    const auto write = writer("AGCAD1test");
     auto verify = [](const QString &) {};
     const auto initial = publishWorkingDrawing(file, write, verify, nullptr);
-    auto attempt = [&](DrawingStep step) { publishWorkingDrawing(file, writer("AC1032overwrite"), step, &initial.baseline); };
+    auto attempt = [&](DrawingStep step) { publishWorkingDrawing(file, writer("AGCAD1overwrite"), step, &initial.baseline); };
     ASSERT_TRUE(QFile::setPermissions(file, QFile::ReadOwner));
     EXPECT_THROW(attempt(verify), PublishError);
     ASSERT_TRUE(QFile::setPermissions(file, QFile::ReadOwner | QFile::WriteOwner));
@@ -151,7 +151,7 @@ TEST(PublishWorking, RefusesConcurrentEditSameByteReplacementAndReadOnly)
         auto reader = DrawingSource::open(file);
         ASSERT_TRUE(std::holds_alternative<std::unique_ptr<DrawingSource>>(reader));
         EXPECT_THROW(attempt(verify), PublishError);
-        EXPECT_EQ(contents(file), "AC1032test");
+        EXPECT_EQ(contents(file), "AGCAD1test");
     }
     auto race = [&](const QString &)
     {
@@ -160,11 +160,11 @@ TEST(PublishWorking, RefusesConcurrentEditSameByteReplacementAndReadOnly)
         ASSERT_EQ(other.write("external"), 8);
     };
     EXPECT_THROW(attempt(race), PublishError);
-    EXPECT_EQ(contents(file), "AC1032testexternal");
+    EXPECT_EQ(contents(file), "AGCAD1testexternal");
     ASSERT_TRUE(QFile::rename(file, file + ".moved"));
     write(file);
     EXPECT_THROW(attempt(verify), PublishError);
-    EXPECT_EQ(contents(file), "AC1032test");
+    EXPECT_EQ(contents(file), "AGCAD1test");
 }
 } // namespace
-} // namespace pythonoda::storage
+} // namespace agentcad::storage

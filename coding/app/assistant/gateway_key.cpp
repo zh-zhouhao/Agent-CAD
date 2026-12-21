@@ -4,10 +4,10 @@
 #include <QFileInfo>
 #include <Windows.h>
 #include <memory>
-#include <pythonoda/assistant/chat_client.h>
+#include <agentcad/assistant/chat_client.h>
 #include <wincred.h>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -100,4 +100,4 @@ bool GatewayKey::forget(const QString &endpoint) const
     const auto name = target(endpoint).toStdWString();
     return !name.empty() && (CredDeleteW(name.c_str(), CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND);
 }
-} // namespace pythonoda
+} // namespace agentcad

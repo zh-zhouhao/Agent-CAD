@@ -1,9 +1,9 @@
-#include <pythonoda/core/geometry.h>
+#include <agentcad/core/geometry.h>
 
 #include <cmath>
 #include <stdexcept>
 
-namespace pythonoda
+namespace agentcad
 {
 namespace
 {
@@ -109,4 +109,4 @@ Point3d orthogonal(Point3d base, Point3d point)
         point.x = base.x;
     return point;
 }
-} // namespace pythonoda
+} // namespace agentcad
