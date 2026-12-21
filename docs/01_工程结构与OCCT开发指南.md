@@ -20,7 +20,7 @@
 | `python/examples`、`python/plugins` | 直接运行的脚本和可加载的命令插件 | [案例清单](08_Python插件与脚本案例.md) |
 | `tools/project_audit` | 检查工程文件头和原件字节摘要 | [命令行入口](../tools/project_audit/main.cpp) |
 
-自定义端口与三元组统一在 `package_tools/vcpkg-overlay` 子模块中维护。`pybind11-headers` 来自该仓库的 `codex/pybind11-headers` 分支。主工程锁定具体提交，构建时无须手动切换子模块分支。后续更新端口时，先在子模块提交并推送，再在主工程提交子模块引用。
+自定义端口与三元组统一在 `package_tools/vcpkg-overlay` 子模块中维护。Agent-CAD 使用该仓库的 `agent-cad` 分支维护 `pybind11-headers` 等端口。主工程锁定具体提交，构建时无须手动切换子模块分支。后续更新端口时，先在子模块提交并推送，再在主工程提交子模块引用。
 
 `3rd`、`build` 是本机依赖和生成目录。Git 跟踪清单、安装脚本与源码。`cad_occt` 私有链接 OCCT 工具库，公开头文件只暴露文档和视口操作。`cad_drafting` 与 `cad_python` 使用核心编辑类型，脚本端无需加载建模头文件。
 
