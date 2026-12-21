@@ -75,6 +75,13 @@ struct RotateSolid
     double degrees;
 };
 
+// 沿世界坐标轴缩放，基点取执行时实体包围盒中心。回放不依赖原始绝对位置。
+struct ScaleSolid
+{
+    Handle handle;
+    Vector3d factors;
+};
+
 struct CombineSolids
 {
     Handle target, tool;
@@ -194,5 +201,5 @@ struct DeleteBlock
 
 using Edit = std::variant<CreateLayer, AddLine, AddCircle, AddArc, AddPolyline, ChangeLayer, MoveEntity, CopyEntity, RotateEntity, OffsetEntity,
                           TrimEntity, EraseEntity, SetLayerFlag, SetGeometry, AddText, SetText, AddDimension, DefineBlock, InsertBlock, RenameBlock,
-                          DeleteBlock, MirrorEntity, AddSolid, ExtrudeProfile, CombineSolids, RotateSolid>;
+                          DeleteBlock, MirrorEntity, AddSolid, ExtrudeProfile, CombineSolids, RotateSolid, ScaleSolid>;
 } // namespace agentcad

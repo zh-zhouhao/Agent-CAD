@@ -1,7 +1,7 @@
 #pragma once
-#include <functional>
-#include <agentcad/core/snap_index.h>
 #include <agentcad/core/edit.h>
+#include <agentcad/core/snap_index.h>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -46,6 +46,6 @@ protected:
     ~Engine() = default;
 };
 
-// V8 的实体快照以几何变体为唯一类型来源。跨 DLL 的数据布局变动必须同步更新工厂符号。
+// V9 的 Edit 变体包含三维缩放操作。跨 DLL 的数据布局变动必须同步更新工厂符号。
 using CreateEngine = Engine *(*)(const std::wstring &packageRoot);
 } // namespace agentcad::scripts

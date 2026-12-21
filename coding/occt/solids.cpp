@@ -3,6 +3,7 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_GTransform.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
@@ -22,6 +23,7 @@
 #include <TopoDS_Wire.hxx>
 #include <cmath>
 #include <gp_Circ.hxx>
+#include <gp_GTrsf.hxx>
 
 namespace agentcad::occt
 {
@@ -37,7 +39,8 @@ double volume(const TopoDS_Shape &shape)
     if (shape.IsNull() || !TopExp_Explorer(shape, TopAbs_SOLID).More())
         return 0;
     GProp_GProps props;
-    BRepGProp::VolumeProperties(shape, props, true);
+    // 非等比缩放会把部分解析曲面变成样条。固定阶积分会漏算椭圆孔体积，因此使用自适应积分。
+    BRepGProp::VolumeProperties(shape, props, 1e-10, true);
     return props.Mass();
 }
 
@@ -135,6 +138,29 @@ TopoDS_Shape combine(const TopoDS_Shape &a, const TopoDS_Shape &b, BooleanKind k
     default:
         throw std::invalid_argument("未知布尔运算");
     }
+}
+
+TopoDS_Shape scaleSolid(const TopoDS_Shape &s, const Bounds3d &box, Vector3d k)
+{
+    validateScale(k);
+    const auto center = box.center();
+    const auto size = box.size();
+    // 在进入 OCCT 前排除低于建模精度或超出数值范围的目标尺寸。
+    bounds(Box{center, size.x * k.x, size.y * k.y, size.z * k.z});
+    if (k.x == k.y && k.x == k.z)
+    {
+        gp_Trsf scale;
+        scale.SetScale(point(center), k.x);
+        return BRepBuilderAPI_Transform(s, scale, true).Shape();
+    }
+    // 世界坐标变换 p' = C + K(p-C)。非等比变换可能更改曲面类型，始终复制，保留原有撤销版本。
+    const gp_Mat matrix(k.x, 0, 0, 0, k.y, 0, 0, 0, k.z);
+    const gp_XYZ translation(center.x * (1 - k.x), center.y * (1 - k.y), center.z * (1 - k.z));
+    validateDisplacement({translation.X(), translation.Y(), translation.Z()});
+    BRepBuilderAPI_GTransform result(s, gp_GTrsf(matrix, translation), true);
+    if (!result.IsDone())
+        throw std::runtime_error("三维缩放失败，请检查尺寸与模型公差");
+    return result.Shape();
 }
 
 TopoDS_Shape rotate(const TopoDS_Shape &s, Point3d a, Point3d b, double degrees)

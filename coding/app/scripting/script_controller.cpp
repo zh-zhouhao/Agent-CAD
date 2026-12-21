@@ -10,7 +10,7 @@ ScriptController::ScriptController() : library_(QCoreApplication::applicationDir
 {
     // 只从应用目录加载配套引擎和 SDK。启动自检与正常开图必须经过同一初始化过程。
     library_.setLoadHints(QLibrary::PreventUnloadHint);
-    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV8"));
+    auto create = reinterpret_cast<scripts::CreateEngine>(library_.resolve("createCadPythonV9"));
     if (!create)
         throw std::runtime_error(("无法加载 cad_python.dll，请检查宿主版本及 CPython 3.13 运行库。\n" + library_.errorString()).toStdString());
 

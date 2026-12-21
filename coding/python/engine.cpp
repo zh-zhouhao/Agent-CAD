@@ -1,9 +1,9 @@
 #include "bridge.h"
+#include <agentcad/commands/drafting.h>
 #include <cmath>
 #include <memory>
 #include <pybind11/embed.h>
 #include <pybind11/stl.h>
-#include <agentcad/commands/drafting.h>
 
 namespace py = pybind11;
 
@@ -174,8 +174,8 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
           { return context().edit({AddSolid{Cylinder{point(base), radius, height}, layer}}).at(0); });
     m.def("sphere", [](const XYZ &center, double radius, const std::wstring &layer)
           { return context().edit({AddSolid{Sphere{point(center), radius}, layer}}).at(0); });
-    m.def("extrude", [](Handle profile, double height, const std::wstring &layer)
-          { return context().edit({ExtrudeProfile{profile, height, layer}}).at(0); });
+    m.def("extrude",
+          [](Handle profile, double height, const std::wstring &layer) { return context().edit({ExtrudeProfile{profile, height, layer}}).at(0); });
     m.def("interferes", [](Handle first, Handle second) { return context().interferes(first, second); });
     m.def("combine",
           [](const std::string &name, Handle target, Handle tool)
@@ -186,8 +186,9 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
               const auto kind = name == "UNION" ? Kind::Unite : name == "INTERSECT" ? Kind::Intersect : Kind::Subtract;
               return context().edit({CombineSolids{target, tool, kind}}).at(0);
           });
-    m.def("rotate3d", [](Handle id, const XYZ &a, const XYZ &b, double angle)
-          { return context().edit({RotateSolid{id, point(a), point(b), angle}}).at(0); });
+    m.def("scale3d", [](Handle id, const XYZ &k) { return context().edit({ScaleSolid{id, {k[0], k[1], k[2]}}}).at(0); });
+    m.def("rotate3d",
+          [](Handle id, const XYZ &a, const XYZ &b, double angle) { return context().edit({RotateSolid{id, point(a), point(b), angle}}).at(0); });
     m.def("view", [](const std::string &name) { context().view(name); });
     m.def("arc", [](const XYZ &a, const XYZ &b, const XYZ &c, const std::wstring &layer)
           { return context().edit({AddArc{threePointArc(point(a), point(b), point(c)), layer}}).at(0); });
@@ -236,8 +237,8 @@ PYBIND11_EMBEDDED_MODULE(_cad_native, m)
                   blocks[py::cast(name)] = py::make_tuple(b.references, b.attributes);
               return blocks;
           });
-    m.def("define_block", [](const std::wstring &name, const XYZ &base, const drafting::Handles &ids)
-          { context().edit({DefineBlock{name, point(base), ids}}); });
+    m.def("define_block",
+          [](const std::wstring &name, const XYZ &base, const drafting::Handles &ids) { context().edit({DefineBlock{name, point(base), ids}}); });
     m.def("insert", [](const std::wstring &name, const XYZ &at, double scale, double angle, const std::wstring &layer)
           { return context().edit({InsertBlock{name, point(at), scale, angle * (pi / 180), layer}}).at(0); });
     m.def("rename_block", [](const std::wstring &name, const std::wstring &next) { context().edit({RenameBlock{name, next}}); });
@@ -408,7 +409,7 @@ private:
 };
 } // namespace
 
-extern "C" __declspec(dllexport) Engine *createCadPythonV8(const std::wstring &packageRoot)
+extern "C" __declspec(dllexport) Engine *createCadPythonV9(const std::wstring &packageRoot)
 {
     return new Interpreter(packageRoot);
 }

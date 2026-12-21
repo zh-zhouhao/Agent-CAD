@@ -403,6 +403,16 @@ class _Operations:
         if name in ("VISO", "VTOP", "VFRONT", "VRIGHT", "VLEFT", "VBACK", "VBOTTOM") and not params:
             _native.view(name)
             return _result([])
+        if name == "SCALE3D" and set(params) == {"target", "factors"}:
+            factors = params["factors"]
+            if not isinstance(factors, (tuple, list)):
+                factors = (factors,) * 3
+            if len(factors) != 3:
+                raise ValueError("请提供统一比例或 X、Y、Z 三个比例")
+            values = tuple(map(_number, factors))
+            if min(values) <= 0 or values == (1.0, 1.0, 1.0):
+                raise ValueError("缩放比例必须为正且不能全部为 1")
+            return _result([_native.scale3d(params["target"].id, values)])
         if name == "ROTATE3D" and set(params) == {"target", "first", "second", "angle"}:
             return _result([_native.rotate3d(params["target"].id, _point(params["first"]),
                                              _point(params["second"]), _number(params["angle"]))])

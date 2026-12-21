@@ -1,8 +1,8 @@
 #pragma once
+#include <QString>
 #include <Standard_Failure.hxx>
 #include <TopoDS_Shape.hxx>
 #include <agentcad/occt/document.h>
-#include <QString>
 #include <thread>
 
 namespace agentcad::occt
@@ -30,6 +30,7 @@ TopoDS_Shape primitive(const Primitive &shape);
 TopoDS_Shape extrude(const EntityInfo &profile, double height);
 TopoDS_Shape combine(const TopoDS_Shape &a, const TopoDS_Shape &b, BooleanKind kind);
 bool overlap(const TopoDS_Shape &a, const TopoDS_Shape &b);
+TopoDS_Shape scaleSolid(const TopoDS_Shape &s, const Bounds3d &bounds, Vector3d factors);
 TopoDS_Shape rotate(const TopoDS_Shape &s, Point3d a, Point3d b, double degrees);
 TopoDS_Shape transform(const TopoDS_Shape &s, Point3d base, double degrees, Vector3d delta);
 

@@ -10,7 +10,7 @@ TEST(PythonContract, SpatialScriptAndConsole)
 {
     QLibrary library(CAD_BINDING_PATH);
     library.setLoadHints(QLibrary::PreventUnloadHint);
-    const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV8"));
+    const auto create = reinterpret_cast<CreateEngine>(library.resolve("createCadPythonV9"));
     ASSERT_TRUE(create) << library.errorString().toStdString();
     auto close = [](Engine *engine) { engine->release(); };
     auto root = QFileInfo(CAD_BINDING_PATH).absolutePath().toStdWString() + L"/python";
@@ -127,5 +127,12 @@ scope["draw_recording"](insert_x=20, insert_y=30, length=80)
     ASSERT_TRUE(run(L"cad.ops.execute('ROTATE3D', target=b, first=(0,0,1), second=(0,2,1), angle=-45)").ok);
     ASSERT_EQ(log.size(), 20u);
     EXPECT_EQ(std::get<RotateSolid>(log.back()).degrees, -45);
+    ASSERT_TRUE(run(L"cad.ops.execute('SCALE3D', target=b, factors=(2,1,0.5))").ok);
+    EXPECT_EQ(std::get<ScaleSolid>(log.back()).factors.z, .5);
+    ASSERT_TRUE(run(L"cad.ops.execute('SCALE3D', target=b, factors=3)").ok);
+    EXPECT_EQ(std::get<ScaleSolid>(log.back()).factors.y, 3);
+    EXPECT_FALSE(run(L"cad.ops.execute('SCALE3D', target=b, factors=(0,2,3))").ok);
+    EXPECT_FALSE(run(L"cad.ops.execute('SCALE3D', target=b, factors=(1,2))").ok);
+    EXPECT_EQ(log.size(), 22u);
 }
 } // namespace agentcad::scripts

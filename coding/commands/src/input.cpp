@@ -1,5 +1,5 @@
-#include <cmath>
 #include <agentcad/commands/input.h>
+#include <cmath>
 #include <stdexcept>
 
 namespace agentcad::input
@@ -64,6 +64,24 @@ std::optional<Edit> modeling(const QStringList &parts, const std::set<Handle> &s
         return create(Cylinder{spatialPoint(parts[1]), number(parts[2]), number(parts[3])});
     if (op == "SPHERE" && parts.size() == 3)
         return create(Sphere{spatialPoint(parts[1]), number(parts[2])});
+    if (op == "SCALE3D")
+    {
+        if (selection.size() != 1 || parts.size() != 2)
+            throw std::invalid_argument("先选一个三维实体，再输入 SCALE3D 比例 或 SCALE3D sx,sy,sz");
+        const auto value = parts[1];
+        if (value.contains(',') && value.count(',') != 2)
+            throw std::invalid_argument("分别缩放需要提供 X、Y、Z 三个比例");
+        Vector3d k;
+        if (value.contains(','))
+        {
+            const auto p = spatialPoint(value);
+            k = {p.x, p.y, p.z};
+        }
+        else
+            k.x = k.y = k.z = number(value);
+        validateScale(k);
+        return ScaleSolid{*selection.begin(), k};
+    }
     if (op == "ROTATE3D")
     {
         if (selection.size() != 1 || parts.size() != 4)

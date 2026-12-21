@@ -197,6 +197,9 @@ def _operations(steps, names, transform):
                 delta = f"(*{delta}, {_number(s['dz'])!r})"
             call = f'cad.ops.execute("{op.upper()}", entities=[{target}], delta={delta})'
             lines.append(f"{name} = {call}.entity" if op == "copy" else call)
+        elif op == "scale3d":
+            factors = tuple(_number(f, True) for f in s["factors"])
+            lines.append(f'cad.ops.execute("SCALE3D", target={target}, factors={factors!r})')
         elif op == "rotate3d":
             first = f"(*{point(s['first'][:2])}, {_number(s['first'][2])!r})"
             second = f"(*{point(s['second'][:2])}, {_number(s['second'][2])!r})"

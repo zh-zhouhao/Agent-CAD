@@ -73,6 +73,7 @@ TEST_F(DrawingRecorder, ReplaysSolidOperationsWithLocalReferencesAndElevation)
     s.apply({CombineSolids{target, *s.selection().begin(), BooleanKind::Subtract}});
     s.select({target}, false, false);
     s.execute("MOVE 0,0,20");
+    s.execute("SCALE3D 1.25");
     DrawingTemplate drawing(window.scripts, s.stopRecording());
     ASSERT_EQ(drawing.parameters().size(), 4);
     window.addDrawing();

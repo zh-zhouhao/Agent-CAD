@@ -1,9 +1,9 @@
 #include <QFile>
 #include <QTemporaryDir>
-#include <future>
-#include <gtest/gtest.h>
 #include <agentcad/occt/document.h>
 #include <agentcad/storage/drawing_source.h>
+#include <future>
+#include <gtest/gtest.h>
 
 namespace agentcad::occt
 {
@@ -68,6 +68,39 @@ TEST(OcctDocument, SolidModelingRoundtripAndRollback)
     reopened->apply({SetLayerFlag{L"零件", LayerFlag::Locked, true}});
     EXPECT_TRUE(reopened->interferes(ids[1], probes[1]));
     EXPECT_THROW(reopened->apply({CombineSolids{ids[1], probes[1], BooleanKind::Subtract}}), std::invalid_argument);
+}
+
+TEST(OcctDocument, ScalesAroundWorldBoundsPreservingTopologyAndHistory)
+{
+    QTemporaryDir dir;
+    auto doc = std::make_unique<Document>();
+    const auto ids = doc->apply({AddSolid{Box{{10, 20, 30}, 40, 20, 10}, L"0"}, AddSolid{Cylinder{{30, 30, 27}, 4, 20}, L"0"}});
+    doc->apply({CombineSolids{ids[0], ids[1], BooleanKind::Subtract}});
+    const auto original = doc->snapshot();
+    const auto target = ids[0];
+    EXPECT_THROW(doc->apply({ScaleSolid{target, {0, 1, 1}}}), std::invalid_argument);
+    EXPECT_THROW(doc->apply({ScaleSolid{target, {1, 1, 1e-10}}}), std::invalid_argument);
+    EXPECT_EQ(firstDifference(original, doc->snapshot()), "");
+    doc->apply({ScaleSolid{target, {2, 1, .5}}});
+    const auto scaled = doc->snapshot();
+    const auto &body = std::get<SolidInfo>(scaled.entities.at(target).geometry);
+    ASSERT_TRUE(body.extents && body.volume);
+    EXPECT_NEAR(body.extents->center().x, 30, 1e-5);
+    EXPECT_NEAR(body.extents->center().z, 35, 1e-5);
+    EXPECT_NEAR(body.extents->size().x, 80, 1e-5);
+    EXPECT_NEAR(body.extents->size().z, 5, 1e-5);
+    EXPECT_NEAR(*body.volume, 8000 - 160 * pi, 1e-3);
+    ASSERT_TRUE(doc->undo());
+    EXPECT_EQ(firstDifference(original, doc->snapshot()), "");
+    ASSERT_TRUE(doc->redo());
+    const auto path = dir.filePath("编辑后.agcad").toStdWString();
+    doc->saveCopy(path);
+    auto reopened = Document::open(path);
+    EXPECT_EQ(firstDifference(scaled, reopened->snapshot()), "");
+    const auto probe = reopened->apply({AddSolid{Cylinder{{30, 30, 30}, 3, 10}, L"0"}}).front();
+    EXPECT_FALSE(reopened->interferes(target, probe));
+    reopened->apply({SetLayerFlag{L"0", LayerFlag::Locked, true}});
+    EXPECT_THROW(reopened->apply({ScaleSolid{target, {2, 2, 2}}}), std::invalid_argument);
 }
 
 TEST(OcctDocument, UnionAndIntersectionRespectPreviousBatchEdits)

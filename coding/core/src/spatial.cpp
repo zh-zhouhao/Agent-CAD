@@ -78,6 +78,15 @@ void validateExtrusion(double height)
     checkSize(std::abs(height));
 }
 
+void validateScale(Vector3d factors)
+{
+    for (auto value : {factors.x, factors.y, factors.z})
+        if (!std::isfinite(value) || value <= 0)
+            throw std::invalid_argument("三维缩放比例必须是正的有限数值");
+    if (factors.x == 1 && factors.y == 1 && factors.z == 1)
+        throw std::invalid_argument("缩放比例均为 1，尺寸未变化");
+}
+
 void validateDisplacement(Vector3d delta)
 {
     if (!std::isfinite(std::hypot(delta.x, delta.y, delta.z)))

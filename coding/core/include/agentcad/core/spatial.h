@@ -35,6 +35,7 @@ struct Bounds3d
 
 Bounds3d bounds(const Primitive &shape);
 void validateExtrusion(double height);
+void validateScale(Vector3d factors);
 void validateDisplacement(Vector3d delta);
 // 正角按从 first 指向 second 的轴使用右手定则。
 Vector3d rotationAxis(Point3d first, Point3d second, double degrees);

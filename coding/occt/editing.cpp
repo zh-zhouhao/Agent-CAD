@@ -251,6 +251,12 @@ std::vector<Handle> Model::edit(const std::vector<Edit> &changes, Handle &next)
                     return addSolid(primitive(op.shape), op.layer);
                 else if constexpr (std::is_same_v<T, ExtrudeProfile>)
                     return addSolid(extrude(get(op.profile, false), op.height), op.layer);
+                else if constexpr (std::is_same_v<T, ScaleSolid>)
+                {
+                    const auto &shape = solid(op.handle);
+                    const auto &box = std::get<SolidInfo>(data.entities.at(op.handle).geometry).extents;
+                    return updateSolid(op.handle, scaleSolid(shape, box.value(), op.factors));
+                }
                 else if constexpr (std::is_same_v<T, RotateSolid>)
                     return updateSolid(op.handle, rotate(solid(op.handle), op.first, op.second, op.degrees));
                 else if constexpr (std::is_same_v<T, CombineSolids>)

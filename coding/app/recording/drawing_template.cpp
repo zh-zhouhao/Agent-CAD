@@ -188,6 +188,12 @@ QJsonArray describe(const Recording &recording)
                             step["out"] = symbol(entry.result);
                         }
                     }
+                    else if constexpr (std::is_same_v<T, ScaleSolid>)
+                    {
+                        ref(edit.handle);
+                        step["op"] = "scale3d";
+                        step["factors"] = QJsonArray{edit.factors.x, edit.factors.y, edit.factors.z};
+                    }
                     else if constexpr (std::is_same_v<T, RotateSolid>)
                     {
                         ref(edit.handle);

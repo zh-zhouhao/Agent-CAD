@@ -1,7 +1,7 @@
 #include <QRegularExpression>
-#include <cmath>
 #include <agentcad/commands/drafting.h>
 #include <agentcad/commands/session.h>
+#include <cmath>
 #include <stdexcept>
 
 namespace agentcad
@@ -85,7 +85,8 @@ void Session::captureBatch(const std::vector<Edit> &batch, const std::vector<Han
                     entry.sourceType = model_.entities.at(op.profile).type();
                 else if constexpr (std::is_same_v<T, ChangeLayer> || std::is_same_v<T, MoveEntity> || std::is_same_v<T, CopyEntity> ||
                                    std::is_same_v<T, MirrorEntity> || std::is_same_v<T, SetText> || std::is_same_v<T, RotateEntity> ||
-                                   std::is_same_v<T, RotateSolid> || std::is_same_v<T, EraseEntity> || std::is_same_v<T, SetGeometry>)
+                                   std::is_same_v<T, RotateSolid> || std::is_same_v<T, ScaleSolid> || std::is_same_v<T, EraseEntity> ||
+                                   std::is_same_v<T, SetGeometry>)
                 {
                     const auto found = model_.entities.find(op.handle);
                     if (found == model_.entities.end())
@@ -248,6 +249,28 @@ std::size_t Session::setGeometry(const std::vector<Handle> &ids, GeometryField f
     return apply(batch).size();
 }
 
+void Session::editSolid(Handle id, Point3d center, Vector3d size)
+{
+    const auto *body = std::get_if<SolidInfo>(&model_.entities.at(id).geometry);
+    if (!body || !body->extents)
+        throw std::invalid_argument("请先选择一个具有有效范围的三维实体");
+    const auto origin = body->extents->center();
+    const auto old = body->extents->size();
+    const Vector3d move{center.x - origin.x, center.y - origin.y, center.z - origin.z};
+    validateDisplacement(move);
+    std::vector<Edit> edits;
+    if (size.x != old.x || size.y != old.y || size.z != old.z)
+    {
+        const Vector3d factors{size.x / old.x, size.y / old.y, size.z / old.z};
+        validateScale(factors);
+        edits.push_back(ScaleSolid{id, factors});
+    }
+    if (move.x != 0 || move.y != 0 || move.z != 0)
+        edits.push_back(MoveEntity{id, move});
+    // 缩放与定位共同构成一次属性修改，任一步失败均保留原拓扑和原位置。
+    apply(edits);
+}
+
 void Session::execute(const QString &command)
 {
     const auto input = command.trimmed();
@@ -288,7 +311,7 @@ void Session::execute(const QString &command)
         if (selection_.size() != 1)
             throw std::invalid_argument("请先选一条单行文字");
         apply({SetText{*selection_.begin(), input.section(QRegularExpression("\\s+"), 3).toStdWString(), input::number(parts[1]),
-                            input::number(parts[2]) * (pi / 180)}});
+                       input::number(parts[2]) * (pi / 180)}});
     }
     else if ((op == "DIMALIGNED" || op == "DIMLINEAR" || op == "DIMVERTICAL") && parts.size() == 4)
     {
@@ -309,7 +332,7 @@ void Session::execute(const QString &command)
         apply({DefineBlock{parts[1].toStdWString(), input::point(parts[2]), {selection_.begin(), selection_.end()}}});
     else if (op == "INSERT" && parts.size() >= 3 && parts.size() <= 5)
         apply({InsertBlock{parts[1].toStdWString(), input::point(parts[2]), parts.size() >= 4 ? input::number(parts[3]) : 1,
-                                parts.size() == 5 ? input::number(parts[4]) * (pi / 180) : 0, layer_}});
+                           parts.size() == 5 ? input::number(parts[4]) * (pi / 180) : 0, layer_}});
     else if (op == "RENAMEBLOCK" && parts.size() == 3)
         apply({RenameBlock{parts[1].toStdWString(), parts[2].toStdWString()}});
     else if (op == "DELETEBLOCK" && parts.size() == 2)

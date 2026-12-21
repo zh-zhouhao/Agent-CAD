@@ -1,8 +1,8 @@
 #pragma once
 
 #include <agentcad/commands/input.h>
-#include <optional>
 #include <agentcad/occt/document.h>
+#include <optional>
 #include <set>
 
 namespace agentcad
@@ -66,6 +66,7 @@ public:
     }
 
     std::size_t setGeometry(const std::vector<Handle> &ids, GeometryField field, const FieldValue &value);
+    void editSolid(Handle id, Point3d center, Vector3d size);
     void chooseLayer(const std::wstring &name);
     void select(const std::vector<Handle> &handles, bool extend, bool remove);
     void execute(const QString &command);
