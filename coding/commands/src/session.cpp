@@ -197,6 +197,11 @@ void Session::saveCopy(const std::filesystem::path &path) const
     document_->saveCopy(path);
 }
 
+void Session::exportStep(const std::filesystem::path &path) const
+{
+    document_->exportStep(path);
+}
+
 std::size_t Session::setGeometry(const std::vector<Handle> &ids, GeometryField field, const FieldValue &value)
 {
     using Field = GeometryField;

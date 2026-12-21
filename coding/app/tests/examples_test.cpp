@@ -73,7 +73,7 @@ protected:
         if (name == "mounting_plate_3d")
         {
             const auto step = output.filePath(name + ".step").toStdWString();
-            session.saveCopy(step);
+            session.exportStep(step);
             auto exchange = occt::Document::open(step);
             auto data = exchange->snapshot();
             ASSERT_EQ(data.entities.size(), 1u);

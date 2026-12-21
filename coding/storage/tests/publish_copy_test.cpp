@@ -27,7 +27,7 @@ TEST(PublishCopy, NativeProjectAndStepCannotBeInterchanged)
     const auto verify = [](const QString &) {};
     EXPECT_THROW(publishNewDrawing(dir.filePath("板.step"), write, verify, FileFormat::Project), PublishError);
     EXPECT_THROW(publishNewDrawing(file, write, verify, FileFormat::Step), PublishError);
-    publishWorkingDrawing(file, write, verify, nullptr, FileFormat::Project);
+    publishWorkingDrawing(file, write, verify, nullptr);
     EXPECT_EQ(DrawingSource::open(file, FileFormat::Project).index(), 0u);
     EXPECT_EQ(std::get<SourceFailure>(DrawingSource::open(file, FileFormat::Step)).code, SourceError::InvalidSignature);
 }

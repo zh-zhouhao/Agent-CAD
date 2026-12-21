@@ -22,8 +22,10 @@ TEST(OcctProject, ExchangesThroughHolesAndDistinctBodiesWithoutChangingProject)
     doc->saveAs(path);
     const auto step = dir.filePath("实体 交换.stp").toStdWString();
     EXPECT_THROW(doc->saveAs(step), std::invalid_argument);
-    doc->saveCopy(step);
-    EXPECT_THROW(doc->saveCopy(step), storage::PublishError);
+    EXPECT_THROW(doc->saveCopy(step), std::invalid_argument);
+    EXPECT_THROW(doc->exportStep(dir.filePath("误用.agcad").toStdWString()), std::invalid_argument);
+    doc->exportStep(step);
+    EXPECT_THROW(doc->exportStep(step), storage::PublishError);
     EXPECT_EQ(doc->path(), std::filesystem::path(path));
     EXPECT_EQ(firstDifference(saved, doc->snapshot()), "");
     auto copy = Document::open(step);
@@ -56,10 +58,14 @@ TEST(OcctProject, RefusesWrongExtensionDamagedAndTruncatedFiles)
     auto d = std::make_unique<Document>();
     d->apply({AddLine{{{0, 0}, {3, 4}}, L"0"}});
     EXPECT_THROW(d->saveAs(dir.filePath("误用.txt").toStdWString()), storage::PublishError);
-    EXPECT_THROW(d->saveCopy(dir.filePath("仅二维.step").toStdWString()), std::invalid_argument);
+    EXPECT_THROW(d->exportStep(dir.filePath("仅二维.step").toStdWString()), std::invalid_argument);
     EXPECT_TRUE(QDir(dir.path()).entryList(QDir::Files).empty());
     const auto file = dir.filePath("手柄.agcad");
     d->saveCopy(file.toStdWString());
+    // 有效工程改错后缀也不能直接打开。备份允许读取，但必须通过同一套工程校验。
+    const auto wrong = dir.filePath("错误.txt");
+    ASSERT_TRUE(QFile::copy(file, wrong));
+    EXPECT_THROW(Document::open(wrong.toStdWString()), std::invalid_argument);
     QFile f(file);
     ASSERT_TRUE(f.open(QIODevice::ReadWrite));
     ASSERT_TRUE(f.seek(45));
@@ -70,6 +76,9 @@ TEST(OcctProject, RefusesWrongExtensionDamagedAndTruncatedFiles)
     ASSERT_TRUE(f.resize(37));
     f.close();
     EXPECT_THROW(Document::open(file.toStdWString()), std::runtime_error);
+    const auto damaged = dir.filePath("损坏.bak");
+    ASSERT_TRUE(QFile::copy(file, damaged));
+    EXPECT_THROW(Document::open(damaged.toStdWString()), std::runtime_error);
 }
 
 TEST(OcctProject, HiddenLineAndBlockGeometrySurviveReload)

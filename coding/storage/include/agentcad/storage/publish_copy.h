@@ -18,7 +18,7 @@ public:
 
 using DrawingStep = std::function<void(const QString &)>;
 
-// 只供“保存副本”使用。写入和重开校验各自负责关闭所有文件句柄，任一阶段抛异常就取消发布。
+// 发布新工程副本或 STEP 文件，禁止覆盖已有文件。写入和重开校验各自负责关闭所有文件句柄，任一阶段抛异常就取消发布。
 void publishNewDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify, FileFormat format = FileFormat::Project);
 
 struct Publication
@@ -28,6 +28,5 @@ struct Publication
 };
 
 // 首次另存只允许创建新文件。后续保存必须带上同一会话取得的基线。
-Publication publishWorkingDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify, const DrawingFingerprint *baseline,
-                                  FileFormat format = FileFormat::Project);
+Publication publishWorkingDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify, const DrawingFingerprint *baseline);
 } // namespace agentcad::storage

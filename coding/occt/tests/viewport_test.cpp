@@ -1,9 +1,70 @@
+#include <QFile>
 #include <QLineF>
+#include <QTemporaryDir>
 #include <gtest/gtest.h>
 #include <agentcad/occt/viewport.h>
 
 namespace agentcad::occt
 {
+TEST(OcctViewport, PublishesEditsToAllViewsOnlyAfterCommit)
+{
+    Document doc;
+    Viewport first(doc), second(doc);
+    first.resize(800, 500);
+    second.resize(800, 500);
+    const auto blank = first.render();
+    ASSERT_FALSE(blank.isNull());
+    auto draw = [&]
+    {
+        doc.apply({AddCircle{{{50, 35}, 10}, L"0"}});
+        EXPECT_EQ(doc.snapshot().entities.size(), 1u);
+        EXPECT_EQ(first.render(), blank);
+        EXPECT_EQ(second.render(), blank);
+        EXPECT_TRUE(first.select({0, 0}, {799, 499}, true).empty());
+    };
+    auto abort = [&]
+    {
+        draw();
+        throw std::runtime_error("取消绘制");
+    };
+    EXPECT_THROW(doc.atomic(abort), std::runtime_error);
+    EXPECT_TRUE(doc.snapshot().entities.empty());
+    EXPECT_EQ(second.render(), blank);
+    EXPECT_FALSE(doc.undo());
+    ASSERT_TRUE(doc.atomic(draw));
+    const auto committed = first.render();
+    EXPECT_NE(committed, blank);
+    EXPECT_EQ(second.render(), committed);
+    EXPECT_EQ(second.select({0, 0}, {799, 499}, true).size(), 1u);
+    ASSERT_TRUE(doc.undo());
+    EXPECT_EQ(first.render(), blank);
+    ASSERT_TRUE(doc.redo());
+    EXPECT_EQ(second.render(), committed);
+}
+
+TEST(OcctViewport, RetainsLastSceneWithoutKeepingSourceLocked)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const auto file = dir.filePath("独立视口.agcad");
+    Document original;
+    original.apply({AddSolid{Box{{}, 20, 30, 10}, L"0"}});
+    original.saveCopy(file.toStdWString());
+    auto loaded = Document::open(file.toStdWString());
+    Viewport view(*loaded);
+    view.resize(600, 400);
+    view.fit();
+    const auto before = view.render();
+    ASSERT_FALSE(before.isNull());
+    QFile source(file);
+    EXPECT_FALSE(source.open(QIODevice::ReadWrite));
+    loaded.reset();
+    ASSERT_TRUE(source.open(QIODevice::ReadWrite));
+    source.close();
+    view.orient({}); // 强制重新投影，确保渲染不依赖已经销毁的文档。
+    EXPECT_EQ(view.render(), before);
+}
+
 TEST(OcctViewport, OrbitsAndZoomsWithoutIntersectingDrawingPlane)
 {
     auto doc = std::make_unique<Document>();

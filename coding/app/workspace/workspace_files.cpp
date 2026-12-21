@@ -244,7 +244,10 @@ bool Workspace::save(Canvas &canvas, SaveMode mode)
                 throw std::invalid_argument("请选择 .agcad 文件名");
             if (copy)
             {
-                session.saveCopy(file.toStdWString());
+                if (step)
+                    session.exportStep(file.toStdWString());
+                else
+                    session.saveCopy(file.toStdWString());
                 log(QString(step ? "已导出并校验三维实体   " : "副本已校验   ") + file + "    当前路径和修改标记保持不变");
                 return true;
             }

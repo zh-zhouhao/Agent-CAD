@@ -130,9 +130,8 @@ void publishNewDrawing(const QString &destination, const DrawingStep &write, con
     publish(destination, write, verify, false, nullptr, format);
 }
 
-Publication publishWorkingDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify, const DrawingFingerprint *baseline,
-                                  FileFormat format)
+Publication publishWorkingDrawing(const QString &destination, const DrawingStep &write, const DrawingStep &verify, const DrawingFingerprint *baseline)
 {
-    return publish(destination, write, verify, true, baseline, format);
+    return publish(destination, write, verify, true, baseline, FileFormat::Project);
 }
 } // namespace agentcad::storage

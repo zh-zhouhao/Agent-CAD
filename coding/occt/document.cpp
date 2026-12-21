@@ -230,6 +230,26 @@ void Document::saveCopy(const std::filesystem::path &file) const
     publish(file, Output::Copy);
 }
 
+void Document::exportStep(const std::filesystem::path &file) const
+{
+    state_->idle();
+    const auto dest = QString::fromStdWString(file.native());
+    if (!isStep(dest))
+        throw std::invalid_argument("导出实体请选择 .step 或 .stp 文件名");
+    const auto &model = *state_->scene->model;
+    auto write = [&](const QString &temp) { invoke([&] { writeStep(temp, model); }); };
+    auto verify = [&](const QString &temp)
+    {
+        // 装配和复合体可展开为多个实体，不能用工程对象数代替交换后的实体数。
+        Handle next = 2;
+        const auto reopened = invoke([&] { return readStep(temp, next); });
+        const double expected = totalVolume(model);
+        if (std::abs(totalVolume(reopened) - expected) > expected * 1e-5)
+            throw std::runtime_error("STEP 重开后实体总体积不符");
+    };
+    storage::publishNewDrawing(dest, write, verify, FileFormat::Step);
+}
+
 std::filesystem::path Document::save()
 {
     if (!hasWorkingFile())
@@ -242,46 +262,24 @@ std::filesystem::path Document::publish(const std::filesystem::path &file, Outpu
     auto &s = *state_;
     s.idle();
     const auto dest = QFileInfo(QString::fromStdWString(file.native())).absoluteFilePath();
-    const bool step = isStep(dest);
-    if (step && mode != Output::Copy)
-        throw std::invalid_argument("STEP 只交换实体，请保存 .agcad 工程或使用导出 STEP");
-    auto write = [&](const QString &temp)
-    {
-        invoke(
-            [&]
-            {
-                if (step)
-                    occt::writeStep(temp, *s.scene->model);
-                else
-                    occt::writeProject(temp, *s.scene->model, s.next);
-            });
-    };
+    if (isStep(dest))
+        throw std::invalid_argument("保存工程请使用 .agcad。要交换实体，请使用导出 STEP");
+    const auto &model = *s.scene->model;
+    auto write = [&](const QString &temp) { invoke([&] { writeProject(temp, model, s.next); }); };
     auto verify = [&](const QString &temp)
     {
-        invoke(
-            [&]
-            {
-                Handle next = 2;
-                if (step)
-                {
-                    auto reopened = occt::readStep(temp, next);
-                    const double expected = totalVolume(*s.scene->model);
-                    if (std::abs(totalVolume(reopened) - expected) > expected * 1e-5)
-                        throw std::runtime_error("STEP 重开后实体总体积不符");
-                    return;
-                }
-                auto reopened = occt::readProject(temp, next);
-                if (s.next != next || reopened.layerIds != s.scene->model->layerIds || !firstDifference(s.scene->model->data, reopened.data).empty() ||
-                    !sameDefinitions(*s.scene->model, reopened))
-                    throw std::runtime_error("工程重开校验失败，取消保存");
-            });
+        Handle next = 2;
+        auto reopened = invoke([&] { return readProject(temp, next); });
+        if (s.next != next || reopened.layerIds != model.layerIds || !firstDifference(model.data, reopened.data).empty() ||
+            !sameDefinitions(model, reopened))
+            throw std::runtime_error("工程重开校验失败，取消保存");
     };
     if (mode == Output::Copy)
     {
-        storage::publishNewDrawing(dest, write, verify, step ? FileFormat::Step : FileFormat::Project);
+        storage::publishNewDrawing(dest, write, verify);
         return {};
     }
-    auto published = storage::publishWorkingDrawing(dest, write, verify, mode == Output::Save ? &s.baseline : nullptr, FileFormat::Project);
+    auto published = storage::publishWorkingDrawing(dest, write, verify, mode == Output::Save ? &s.baseline : nullptr);
     s.workingPath = dest;
     s.baseline = std::move(published.baseline);
     s.source.reset();

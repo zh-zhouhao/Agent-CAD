@@ -99,7 +99,9 @@ public:
 
     void saveAs(const std::filesystem::path &path);
     std::filesystem::path save();
+    // 工程副本完整保留图层、二维图元与拓扑。STEP 仅交换三维实体，两个操作都不改变保存点。
     void saveCopy(const std::filesystem::path &path) const;
+    void exportStep(const std::filesystem::path &path) const;
 
 private:
     struct Capture
