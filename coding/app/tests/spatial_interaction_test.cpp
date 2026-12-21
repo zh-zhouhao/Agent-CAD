@@ -335,4 +335,43 @@ TEST(Workspace, DraftingModeChangesAndFocusLossCancelPendingMoves)
     EXPECT_TRUE(page.ready());
     EXPECT_EQ(page.session.revision(), revision);
 }
+
+TEST(Workspace, DraftingAxisHandlesAtStandardViewsAndCompactWidth)
+{
+    Canvas page(std::make_unique<occt::Document>(), "标准视图");
+    page.setAttribute(Qt::WA_DontShowOnScreen);
+    page.resize(360, 290);
+    page.show();
+    QApplication::processEvents();
+    page.execute("BOX 0,0,0 30 30 30");
+    auto *mode = page.findChild<QToolButton *>("mode3d");
+    ASSERT_TRUE(mode);
+    EXPECT_TRUE(mode->isVisible() && mode->isChecked());
+    EXPECT_LT(mode->parentWidget()->geometry().right(), page.width() - 136);
+    const auto id = *page.session.selection().begin();
+    const auto center = [&] { return std::get<SolidInfo>(page.session.model().entities.at(id).geometry).extents->center(); };
+    const auto ratio = page.devicePixelRatioF();
+    for (auto direction : {"VTOP", "VFRONT", "VRIGHT"})
+    {
+        page.execute(direction);
+        const auto start = (page.view.project(center()) / ratio).toPoint() + QPoint(54, 0);
+        const auto old = center();
+        drag(&page, start, start + QPoint(20, 28));
+        const auto delta = 20 * ratio / page.view.framing().scale;
+        const bool right = QString(direction) == "VRIGHT";
+        EXPECT_NEAR(center().x, old.x + (right ? 0 : delta), 1e-5);
+        EXPECT_NEAR(center().y, old.y + (right ? delta : 0), 1e-5);
+        EXPECT_NEAR(center().z, old.z, 1e-5);
+        page.execute("UNDO");
+    }
+    page.execute("VTOP");
+    const auto revision = page.session.revision();
+    const auto start = (page.view.project(center()) / ratio).toPoint() + QPoint(54, 0);
+    drag(&page, start, start + QPoint(0, 32));
+    EXPECT_EQ(page.session.revision(), revision);
+    page.resize(250, 180);
+    QApplication::processEvents();
+    EXPECT_TRUE(mode->isVisible());
+    EXPECT_LT(mode->parentWidget()->geometry().right(), page.width());
+}
 } // namespace agentcad

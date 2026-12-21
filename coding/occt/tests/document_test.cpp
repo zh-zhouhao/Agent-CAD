@@ -97,6 +97,15 @@ TEST(OcctDocument, ScalesAroundWorldBoundsPreservingTopologyAndHistory)
     doc->saveCopy(path);
     auto reopened = Document::open(path);
     EXPECT_EQ(firstDifference(scaled, reopened->snapshot()), "");
+    // 非等比变换可能产生样条曲面。STEP 交换也必须保留体积，且不能改变原工程。
+    const auto step = dir.filePath("椭圆孔.step").toStdWString();
+    reopened->exportStep(step);
+    const auto exchange = Document::open(step)->snapshot();
+    ASSERT_EQ(exchange.entities.size(), 1u);
+    const auto &result = std::get<SolidInfo>(exchange.entities.begin()->second.geometry);
+    ASSERT_TRUE(result.volume);
+    EXPECT_NEAR(*result.volume, *body.volume, .01);
+    EXPECT_EQ(firstDifference(scaled, reopened->snapshot()), "");
     const auto probe = reopened->apply({AddSolid{Cylinder{{30, 30, 30}, 3, 10}, L"0"}}).front();
     EXPECT_FALSE(reopened->interferes(target, probe));
     reopened->apply({SetLayerFlag{L"0", LayerFlag::Locked, true}});
