@@ -1,4 +1,5 @@
 #pragma once
+#include "drawing/move_gesture.h"
 #include "drawing/snap_index.h"
 #include "workspace/recovery.h"
 #include <QTimer>
@@ -196,6 +197,7 @@ private:
     };
 
     std::optional<Orbit> orbit_;
+    std::optional<MoveGesture> move_;
     void updateOrbit(QPoint position, bool preview);
     void cancelGesture();
     std::optional<std::size_t> spatialRevision_;

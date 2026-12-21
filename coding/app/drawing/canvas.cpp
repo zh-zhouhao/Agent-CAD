@@ -539,6 +539,8 @@ void Canvas::locateAssistantPreview()
 
 void Canvas::refresh(bool fit)
 {
+    if (move_)
+        cancelGesture();
     // 平移、缩放和环绕不改变图纸版本，避免每一帧重新遍历模型空间。
     if (spatialRevision_ != session.revision())
     {
@@ -576,7 +578,7 @@ void Canvas::execute(const QString &command)
 {
     const auto text = command.trimmed();
     const auto token = text.toUpper();
-    if (orbit_ || pan_ || box_)
+    if (orbit_ || pan_ || box_ || move_)
         cancelGesture();
     if (viewCommand(token))
         return;
@@ -806,6 +808,10 @@ void Canvas::paintEvent(QPaintEvent *)
         };
         p.setPen(QPen(QColor("#48d8f2"), 2));
         drawSelection();
+        if (spatial_ && !drawingTool() && !orbit_ && !pan_ && !box_)
+            MoveGesture::paintHandles(p, session, view, ratio, cursor_);
+        if (move_)
+            move_->paint(p, view, cursor_);
         if (filletFirst_ && session.model().visible(*filletFirst_))
             drawEntity(session.model().entities.at(*filletFirst_));
         if (preview_ && (tool_ == Tool::Text || tool_ == Tool::Insert || tool_ == Tool::Block || tool_ == Tool::Polar))
@@ -955,7 +961,7 @@ void Canvas::keyPressEvent(QKeyEvent *e)
 {
     if (e->key() == Qt::Key_Escape)
     {
-        if (tool_ == Tool::Select && !box_ && !orbit_ && !pan_)
+        if (tool_ == Tool::Select && !box_ && !orbit_ && !pan_ && !move_)
             session.select({}, false, false);
         activate(Tool::Select);
         if (changed)

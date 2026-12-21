@@ -81,4 +81,114 @@ TEST(Workspace, DraftingIndependentCamerasAndOrbitGestures)
     window.current()->execute("MODE3D");
     EXPECT_FALSE(page->spatialMode());
 }
+
+TEST(Workspace, DraftingSolidDragPreviewsCancelsAndCommitsOnce)
+{
+    Workspace window;
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1460, 940);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto &session = page->session;
+    page->execute("BOX 0,0,0 60 40 20");
+    const auto box = *session.selection().begin();
+    const auto revision = session.revision();
+    const auto ratio = page->devicePixelRatioF();
+    auto center = [&](Handle id) { return std::get<SolidInfo>(session.model().entities.at(id).geometry).extents->center(); };
+    auto pixel = [&](Handle id) { return (page->view.project(center(id)) / ratio).toPoint(); };
+    session.startRecording();
+    const auto start = pixel(box);
+    const auto axis = start - QPoint(0, 54);
+    const auto end = axis - QPoint(0, 45);
+    QTest::mousePress(page, Qt::LeftButton, Qt::NoModifier, axis);
+    movePointer(page, end);
+    ASSERT_TRUE(page->grab().save("solid-drag.png"));
+    EXPECT_EQ(session.revision(), revision);
+    EXPECT_EQ(session.recordedCount(), 0u);
+    QTest::keyClick(page, Qt::Key_Escape);
+    QTest::mouseRelease(page, Qt::LeftButton, Qt::NoModifier, end);
+    EXPECT_EQ(session.selection().count(box), 1u);
+    EXPECT_EQ(session.revision(), revision);
+    drag(page, axis, end);
+    const auto deltaZ = 45 * ratio / std::abs(page->view.projectVector({0, 0, 1}).y());
+    EXPECT_NEAR(center(box).x, 30, 1e-6);
+    EXPECT_NEAR(center(box).y, 20, 1e-6);
+    EXPECT_NEAR(center(box).z, 10 + deltaZ, 1e-6);
+    EXPECT_EQ(session.recordedCount(), 1u);
+    auto recording = session.stopRecording();
+    ASSERT_EQ(recording.size(), 1u);
+    EXPECT_NEAR(std::get<MoveEntity>(recording[0].edits[0].operation).delta.z, deltaZ, 1e-6);
+    page->execute("UNDO");
+    EXPECT_EQ(session.revision(), revision);
+    page->execute("REDO");
+    EXPECT_NEAR(center(box).z, 10 + deltaZ, 1e-6);
+    page->execute("VFRONT");
+    session.select({}, false, false);
+    const auto from = pixel(box);
+    const auto before = center(box);
+    drag(page, from, from + QPoint(49, 27));
+    EXPECT_EQ(session.selection().count(box), 1u);
+    EXPECT_NEAR(center(box).y, before.y, 1e-6);
+    EXPECT_EQ(pixel(box), from + QPoint(49, 27));
+    page->execute("LAYLOCK 0");
+    const auto locked = session.revision();
+    const auto pos = pixel(box);
+    drag(page, pos, pos + QPoint(50, 20));
+    EXPECT_EQ(session.revision(), locked);
+    EXPECT_EQ(pixel(box), pos);
+}
+
+TEST(Workspace, DraftingGroupDragHonorsSelectionRevisionAndPlanarTools)
+{
+    Canvas page(std::make_unique<occt::Document>(), "组移动");
+    page.setAttribute(Qt::WA_DontShowOnScreen);
+    page.resize(900, 670);
+    page.show();
+    QApplication::processEvents();
+    auto &session = page.session;
+    page.execute("BOX 0,0,0 30 30 15");
+    const auto a = *session.selection().begin();
+    page.execute("BOX 50,0,0 30 30 15");
+    const auto b = *session.selection().begin();
+    page.execute("VTOP");
+    auto pixel = [&](Point3d p) { return (page.view.project(p) / page.devicePixelRatioF()).toPoint(); };
+    const auto from = pixel({15, 15});
+    QTest::mouseClick(&page, Qt::LeftButton, Qt::ShiftModifier, from);
+    ASSERT_EQ(session.selection().size(), 2u);
+    auto before = session.model();
+    const auto delta = QPoint(25, 37);
+    session.startRecording();
+    drag(&page, from, from + delta);
+    auto log = session.stopRecording();
+    ASSERT_EQ(log.size(), 1u);
+    EXPECT_EQ(log.front().edits.size(), 2u);
+    EXPECT_EQ(session.selection().size(), 2u);
+    for (auto id : {a, b})
+    {
+        auto bounds = std::get<SolidInfo>(session.model().entities.at(id).geometry).extents;
+        EXPECT_NEAR(bounds->center().z, 7.5, 1e-6);
+        EXPECT_EQ(pixel(bounds->center()), pixel({id == a ? 15. : 65., 15}) + delta);
+    }
+    page.execute("UNDO");
+    EXPECT_EQ(firstDifference(before, session.model()), "");
+    QTest::mousePress(&page, Qt::LeftButton, Qt::NoModifier, from);
+    movePointer(&page, from + delta);
+    session.select({b}, false, false);
+    QTest::mouseRelease(&page, Qt::LeftButton, Qt::NoModifier, from + delta);
+    EXPECT_EQ(firstDifference(before, session.model()), "");
+    drag(&page, {30, 65}, {860, 635});
+    EXPECT_EQ(session.selection().size(), 2u);
+    page.execute("MODE2D");
+    page.execute("LINE 0,60 80,60");
+    page.execute("ZOOM_EXTENTS");
+    auto line = session.model().entities.rbegin()->first;
+    session.select({line}, false, false);
+    const auto mid = pixel({40, 60});
+    drag(&page, mid, mid + delta);
+    const auto edge = std::get<Line>(session.model().entities.at(line).geometry);
+    EXPECT_EQ(pixel(edge.start), pixel({0, 60}) + delta);
+    EXPECT_EQ(edge.start.z, 0);
+}
 } // namespace agentcad

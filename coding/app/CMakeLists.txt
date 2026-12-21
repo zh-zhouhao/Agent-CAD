@@ -28,6 +28,8 @@ add_library(cad_workspace STATIC
     drawing/canvas.cpp
     drawing/canvas_navigation.cpp
     drawing/canvas_pointer.cpp
+    drawing/move_gesture.h
+    drawing/move_gesture.cpp
     drawing/canvas.h
     drawing/drafting_dialogs.cpp
     drawing/snap_index.cpp

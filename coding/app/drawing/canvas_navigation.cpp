@@ -125,6 +125,7 @@ void Canvas::updateOrbit(QPoint position, bool preview)
 
 void Canvas::cancelGesture()
 {
+    move_.reset();
     box_.reset();
     pan_.reset();
     if (orbit_ && orbit_->moved)

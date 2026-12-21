@@ -22,7 +22,7 @@ void Canvas::mousePressEvent(QMouseEvent *e)
         activate(Tool::Select);
         return;
     }
-    if (!ready() || orbit_ || pan_ || box_)
+    if (!ready() || orbit_ || pan_ || box_ || move_)
         return;
     const bool middle = e->button() == Qt::MiddleButton;
     const bool left = e->button() == Qt::LeftButton;
@@ -51,7 +51,17 @@ void Canvas::mousePressEvent(QMouseEvent *e)
                 return;
             }
         }
-        box_ = cursor_;
+        try
+        {
+            if (!e->modifiers())
+                move_ = MoveGesture::begin(session, view, spatial_, cursor_, devicePixelRatioF());
+            if (!move_)
+                box_ = cursor_;
+        }
+        catch (const std::exception &error)
+        {
+            report(error);
+        }
         return;
     }
     try
@@ -80,6 +90,14 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
             updateOrbit(cursor_, true);
             return;
         }
+        if (move_)
+        {
+            move_->update(view, cursor_);
+            if (move_->moving())
+                setCursor(Qt::SizeAllCursor);
+            update();
+            return;
+        }
         if (pan_)
         {
             const auto delta = cursor_ - *pan_;
@@ -92,7 +110,7 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
         {
             if (coordinates)
                 coordinates("Alt + 左键旋转视角    中键平移    滚轮缩放");
-            if (box_)
+            if (box_ || !session.selection().empty())
                 update();
             return;
         }
@@ -156,6 +174,28 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
         setCursor(Qt::CrossCursor);
         return;
     }
+    if (e->button() == Qt::LeftButton && move_)
+    {
+        // 清除手势后再通知属性面板，避免联动刷新再次进入同一手势。
+        auto gesture = std::move(*move_);
+        move_.reset();
+        setCursor(Qt::CrossCursor);
+        try
+        {
+            const auto before = session.revision();
+            gesture.finish(session, view, e->pos());
+            if (before != session.revision())
+                refresh();
+            if (changed)
+                changed();
+        }
+        catch (const std::exception &error)
+        {
+            report(error);
+        }
+        update();
+        return;
+    }
     if (e->button() != Qt::LeftButton || !box_)
         return;
     auto a = *box_;
@@ -171,7 +211,8 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
     try
     {
         const auto ratio = devicePixelRatioF();
-        const auto ids = view.select(a * ratio, b * ratio, crossing);
+        const auto face = click ? view.surfaceAt(e->pos() * ratio) : std::nullopt;
+        const auto ids = face ? std::vector<Handle>{*face} : view.select(a * ratio, b * ratio, crossing);
         session.select(ids, e->modifiers().testFlag(Qt::ShiftModifier), e->modifiers().testFlag(Qt::ControlModifier));
         if (changed)
             changed();
@@ -185,7 +226,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
 
 void Canvas::wheelEvent(QWheelEvent *e)
 {
-    if (!ready() || orbit_ || pan_ || box_)
+    if (!ready() || orbit_ || pan_ || box_ || move_)
         return;
     try
     {
