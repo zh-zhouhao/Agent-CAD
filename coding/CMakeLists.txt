@@ -1,24 +1,15 @@
 cmake_minimum_required(VERSION 3.25)
 # vcpkg 工具链必须在第一次启用编译器之前加载，否则会混用系统 Qt。
 include(cmake/init_path.cmake)
-# 只构建 Open CASCADE。这里选择库的包来源，必须早于 vcpkg 工具链初始化。
-set(AGENT_OCCT_PROVIDER "AUTO" CACHE STRING "OCCT 依赖来源 AUTO / VCPKG / ZHPKG")
-set_property(CACHE AGENT_OCCT_PROVIDER PROPERTY STRINGS AUTO VCPKG ZHPKG)
-set(occt_kit "${ZHPKG_PREFIX}/occt-7.9.1")
-if(NOT AGENT_OCCT_PROVIDER MATCHES "^(AUTO|VCPKG|ZHPKG)$")
-    message(FATAL_ERROR "Invalid AGENT_OCCT_PROVIDER")
-endif()
-if(AGENT_OCCT_PROVIDER STREQUAL "ZHPKG" OR
-   (AGENT_OCCT_PROVIDER STREQUAL "AUTO" AND EXISTS "${occt_kit}/cmake/OpenCASCADEConfig.cmake"))
-    set(occt_prebuilt ON)
-else()
-    list(APPEND VCPKG_MANIFEST_FEATURES occt)
-endif()
 include(cmake/init_vcpkg.cmake)
 project(Agent-CAD VERSION 0.1.0 LANGUAGES CXX)
 include(cmake/init_config.cmake)
 include(CTest)
 
+# 建模模块、桌面程序和测试共用同一套导入目标与运行库路径。
+set(occt-prebuilt_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/occt-prebuilt")
+find_package(occt-prebuilt CONFIG REQUIRED NO_DEFAULT_PATH)
+message(STATUS "Agent-CAD kernel: OCCT ${occt-prebuilt_VERSION} from ${occt-prebuilt_DIR}")
 find_package(Qt5Core CONFIG REQUIRED)
 find_package(absl CONFIG REQUIRED)
 if(BUILD_TESTING)

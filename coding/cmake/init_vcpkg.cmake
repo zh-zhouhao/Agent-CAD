@@ -2,7 +2,8 @@ set(vcpkg_dir "${PKG_TOOL_PATH}/vcpkg")
 set(overlay "${PKG_TOOL_PATH}/vcpkg-overlay")
 if(NOT EXISTS "${vcpkg_dir}/.vcpkg-root" OR
    NOT EXISTS "${overlay}/triplets/${VCPKG_TRIPLET_NAME}.cmake" OR
-   NOT EXISTS "${overlay}/ports/pybind11-headers/portfile.cmake")
+   NOT EXISTS "${overlay}/ports/pybind11-headers/portfile.cmake" OR
+   NOT EXISTS "${overlay}/ports/occt-prebuilt/portfile.cmake")
     message(FATAL_ERROR "请先在仓库根目录执行 git submodule update --init --recursive")
 endif()
 if(NOT EXISTS "${vcpkg_dir}/vcpkg.exe")

@@ -12,7 +12,7 @@
       "environment": [
         {
           "name": "PATH",
-          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/bin;${workspaceFolder}/3rd/zhpkg/x64-windows-md-zh/occt-7.9.1/win64/vc14/bind;${env:PATH}"
+          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/bin;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/tools/occt-prebuilt;${env:PATH}"
         },
         {
           "name": "QT_PLUGIN_PATH",

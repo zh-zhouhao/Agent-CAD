@@ -17,8 +17,7 @@
       "cacheVariables": {
         "VCPKG_TRIPLET_NAME": "x64-windows-md-zh",
         "PKG_TOOL_PATH": "${sourceDir}/../package_tools",
-        "3RD_VCPKG_PATH": "${sourceDir}/../3rd/vcpkg",
-        "3RD_ZHPKG_PATH": "${sourceDir}/../3rd/zhpkg"
+        "3RD_VCPKG_PATH": "${sourceDir}/../3rd/vcpkg"
       },
       "environment": {
         "VCPKG_DISABLE_METRICS": "1"

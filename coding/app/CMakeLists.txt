@@ -73,8 +73,8 @@ target_compile_definitions(cad_workspace PUBLIC CAD_PRODUCT_NAME="${PROJECT_NAME
 configure_file(product.rc.in "${CMAKE_CURRENT_BINARY_DIR}/product.rc" @ONLY)
 add_executable(Agent-CAD WIN32 main.cpp "${CMAKE_CURRENT_BINARY_DIR}/product.rc")
 target_link_libraries(Agent-CAD PRIVATE cad_workspace Qt5::WinMain)
-set(runtime_dirs "${python_home}" "$<TARGET_FILE_DIR:TKernel>")
-file(GENERATE OUTPUT "$<TARGET_FILE_DIR:Agent-CAD>/kernel-home.txt" CONTENT "$<TARGET_FILE_DIR:TKernel>")
+# Qt 和 OCCT 的主 DLL 共用 triplet 的 bin，配套第三方 DLL 仅在其后查找。
+set(runtime_dirs "${OCCT_PREBUILT_RUNTIME_DIR}" "${python_home}")
 set(plugins "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<$<CONFIG:Debug>:debug/>plugins")
 set_target_properties(cad_workspace Agent-CAD PROPERTIES FOLDER "Agent-CAD/Desktop")
 set_target_properties(Agent-CAD PROPERTIES
