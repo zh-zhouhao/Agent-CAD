@@ -1,4 +1,4 @@
-# ![Agent-ODA · 可编程的二维 DWG 制图平台](docs/assets/readme/agent-oda.png)
+# ![Agent-CAD · 可编程的二维 DWG 制图平台](docs/assets/readme/agent-cad.png)
 
 <p align="center">
   <a href="#quickstart"><strong>快速上手</strong></a> ·
@@ -10,11 +10,11 @@
   <a href="#guides">文档</a>
 </p>
 
-**Agent-ODA** 是一款支持 Python 二次开发的 Windows 桌面 CAD。你可以在同一张 DWG 中手工绘图、运行脚本、检查孔位，还能把绘图过程录成 Python 模板，调好参数后发布为一条 CAD 命令。
+**Agent-CAD** 是一款支持 Python 二次开发的 Windows 桌面 CAD。你可以在同一张 DWG 中手工绘图、运行脚本、检查孔位，还能把绘图过程录成 Python 模板，调好参数后发布为一条 CAD 命令。
 
 下图用两个 Python 插件绘制八孔法兰、标记孔中心并生成孔位表。每个圆、每条中心线和表格文字都可继续编辑。
 
-![在 Agent-ODA 中输入 FLANGE 绘制法兰，框选后用 CENTERMARKS 标记八个孔，再运行 HOLETABLE 生成孔位表](docs/assets/readme/flange-workflow.gif)
+![在 Agent-CAD 中输入 FLANGE 绘制法兰，框选后用 CENTERMARKS 标记八个孔，再运行 HOLETABLE 生成孔位表](docs/assets/readme/flange-workflow.gif)
 
 > [!IMPORTANT]
 > **仓库不含 ODA Drawings C++ SDK。** 构建完整 CAD 需要自行从 [ODA 官方网站](https://www.opendesign.com/products/drawings) 获取开发包并完成授权，也可[申请官方试用](https://www.opendesign.com/free-trial)。构建还依赖两个 Git 子模块，请先核对[访问条件](#dependencies)。
@@ -185,7 +185,7 @@ $sdk = 'C:\SDK\ODA\ODAToolkit'
 .\build_tools\Start-Oda.ps1
 ```
 
-生成目录为 `build/x64-windows-md-zh/out/vs2022-x64-oda-release/`，其中包括 `Agent-ODA.sln` 和 `bin/Release/Agent-ODA.exe`。推荐使用[启动脚本](build_tools/Start-Oda.ps1)，它会校验登记的运行库并为当前进程准备 ODA、Qt 和 Python 搜索路径。
+生成目录为 `build/x64-windows-md-zh/out/vs2022-x64-oda-release/`，其中包括 `Agent-CAD.sln` 和 `bin/Release/Agent-CAD.exe`。推荐使用[启动脚本](build_tools/Start-Oda.ps1)，它会校验登记的运行库并为当前进程准备 ODA、Qt 和 Python 搜索路径。
 
 <details>
 <summary><strong>没有 ODA 时可构建哪些目标？</strong></summary>
@@ -205,7 +205,7 @@ $sdk = 'C:\SDK\ODA\ODAToolkit'
 <details>
 <summary><strong>如何用 VS Code 调试？</strong></summary>
 
-完成 SDK 登记，使用 VS Code 打开仓库根目录并安装 Microsoft C/C++ 扩展。按 **F5** 选择 **Agent-ODA · 调试 CAD**。在 [ScriptController::execute](coding/app/scripting/script_controller.cpp) 设置断点，再按 **Ctrl+Shift+R** 运行 [inspect_current.py](python/examples/inspect_current.py)。
+完成 SDK 登记，使用 VS Code 打开仓库根目录并安装 Microsoft C/C++ 扩展。按 **F5** 选择 **Agent-CAD · 调试 CAD**。在 [ScriptController::execute](coding/app/scripting/script_controller.cpp) 设置断点，再按 **Ctrl+Shift+R** 运行 [inspect_current.py](python/examples/inspect_current.py)。
 
 Debug 宿主与 `cad_python.dll` 在调试器中运行，通过本机匿名管道访问独立的 Release 进程 `oda_worker.exe`。SDK 适配层的断点不会在桌面进程中命中。使用试用包时请勿将调试器附加至加载 SDK 的进程。
 
