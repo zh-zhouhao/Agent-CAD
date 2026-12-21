@@ -60,7 +60,12 @@ QJsonObject request(const QString &model, const QString &task, Stage stage, cons
 
     // 部分兼容网关不支持 response_format。结构化动作一律在本地验证，普通文本只能展示。
     if (api == Api::Responses)
-        return {{"model", model}, {"instructions", policy}, {"input", input}, {"stream", false}, {"store", false}};
+    {
+        // 兼容要求 Responses input 为消息数组的网关。每轮仍作为一个用户消息发送，
+        // 具体的任务和本地摘要继续放在消息正文中，避免改变 Chat Completions 的内容协议。
+        const QJsonArray inputItems{QJsonObject{{"role", "user"}, {"content", input}}};
+        return {{"model", model}, {"instructions", policy}, {"input", inputItems}, {"stream", true}, {"store", false}};
+    }
     QJsonArray messages{QJsonObject{{"role", "system"}, {"content", policy}}, QJsonObject{{"role", "user"}, {"content", input}}};
     return {{"model", model}, {"messages", messages}, {"stream", false}};
 }

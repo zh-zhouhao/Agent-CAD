@@ -145,6 +145,7 @@ flowchart TD
 | 工程绘图 | [几何与编辑](docs/04_二维绘图编辑与Python接口.md) · [标注、块与阵列](docs/07_二维工程制图与Python接口.md) |
 | Python 开发 | [交互控制台](docs/05_Python交互控制台.md) · [绘图录制与模板](docs/06_绘图录制与Python模板.md) · [插件与脚本案例](docs/08_Python插件与脚本案例.md) |
 | 智能辅助 | [助手与网关](docs/09_CAD内置AI助手与知识库.md) · [知识库维护](knowledge/README.md) |
+| 运行时排查 | [线程模型与排查指南](docs/11_运行时线程模型与排查指南.md) |
 | 构建依赖 | [端口、缓存与依赖维护](package_tools/README.md) · [vcpkg 清单](package_tools/vcpkg.json) |
 
 ## 许可与第三方组件

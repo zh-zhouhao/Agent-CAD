@@ -392,12 +392,25 @@ public:
                                     return;
                                 headers.append(head);
                                 bodies.append(buffer.mid(end + 4, length));
-                                // 向测试连接发送完整 JSON 响应并关闭连接。
-                                // 参数 body 为响应正文。
-                                auto respond = [peer](const QByteArray &body)
+                                const auto request = QJsonDocument::fromJson(buffer.mid(end + 4, length)).object();
+                                const bool stream = request.value("stream").toBool();
+                                // 根据请求协议发送完整响应并关闭连接。
+                                // 参数 body 为非流式响应正文，stream 控制是否包装 Responses SSE 事件。
+                                auto respond = [peer, stream](const QByteArray &body)
                                 {
-                                    peer->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
-                                                QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                                    QByteArray response = body;
+                                    QByteArray contentType = "application/json";
+                                    if (stream)
+                                    {
+                                        const auto completed = QJsonObject{{"type", "response.completed"},
+                                                                            {"response", QJsonDocument::fromJson(body).object()}};
+                                        response = "event: response.completed\ndata: " +
+                                                   QJsonDocument(completed).toJson(QJsonDocument::Compact) + "\n\n";
+                                        contentType = "text/event-stream";
+                                    }
+                                    peer->write("HTTP/1.1 200 OK\r\nContent-Type: " + contentType +
+                                                "\r\nConnection: close\r\nContent-Length: " + QByteArray::number(response.size()) +
+                                                "\r\n\r\n" + response);
                                     peer->disconnectFromHost();
                                 };
                                 // 网站首页也可能返回 HTTP 200。旧版把首页 HTML 交给 choices 解析器。
@@ -764,7 +777,10 @@ TEST_F(CadAssistant, ConnectionTestAndChatOnlyCannotSubmitActionsOrIncludeDrawin
     for (const auto &body : gateway.bodies)
     {
         const auto json = QJsonDocument::fromJson(body).object();
-        EXPECT_TRUE(json["input"].isString());
+        EXPECT_TRUE(json["input"].isArray());
+        ASSERT_EQ(json["input"].toArray().size(), 1);
+        EXPECT_EQ(json["input"].toArray().first().toObject()["role"].toString(), "user");
+        EXPECT_TRUE(json["stream"].toBool());
         EXPECT_FALSE(json["store"].toBool(true));
         EXPECT_FALSE(json.contains("messages") || body.contains("observation") || body.contains("CIRCLE") || body.contains("螺栓孔"));
     }

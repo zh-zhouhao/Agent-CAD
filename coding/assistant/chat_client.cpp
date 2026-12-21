@@ -39,6 +39,29 @@ QUrl resolveEndpoint(const QString &address)
 
 namespace
 {
+/// 从 Responses 的 SSE 响应中提取最终 response 对象。
+/// @param body 流式响应正文。
+QByteArray completedResponse(const QByteArray &body)
+{
+    for (const auto &line : body.split('\n'))
+    {
+        const auto trimmed = line.trimmed();
+        if (!trimmed.startsWith("data:"))
+            continue;
+        const auto data = trimmed.mid(5).trimmed();
+        if (data.isEmpty() || data == "[DONE]")
+            continue;
+        QJsonParseError parseError{};
+        const auto document = QJsonDocument::fromJson(data, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isObject())
+            continue;
+        const auto event = document.object();
+        if (event.value("type").toString() == "response.completed")
+            return QJsonDocument(event.value("response").toObject()).toJson(QJsonDocument::Compact);
+    }
+    return {};
+}
+
 /// 将 HTTP 状态或 Qt 网络错误转换成可显示的本地诊断。
 /// @param status HTTP 状态码。
 /// @param code Qt 网络错误码。
@@ -109,9 +132,10 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
         throw std::invalid_argument("请核对模型名和 API 密钥");
     if (url.scheme() == "https" && !QSslSocket::supportsSsl())
         throw std::runtime_error("当前 Qt 运行库无法加载 TLS，请检查本机运行库");
+    const bool stream = payload.value("stream").toBool();
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("Accept", stream ? "text/event-stream" : "application/json");
     // 请求可能带 API 密钥。由客户端处理重定向状态，避免把请求自动发往其他地址。
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
@@ -144,13 +168,14 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
                        });
     connect(reply, &QNetworkReply::finished, this,
             // 请求结束时先确认仍是当前请求，再释放响应并把结果交回调用方。
-            [this, reply, callback = std::move(callback)]
+            [this, reply, stream, callback = std::move(callback)]
             {
                 if (reply != active_)
                     return;
                 active_.clear();
                 reply->deleteLater();
                 const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                const auto body = reply->readAll();
                 QString error;
                 if (reply->property("timeout").toBool())
                     error = "请求超时，请检查网络或模型服务";
@@ -158,8 +183,15 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
                     error = "模型响应超过 256 KiB";
                 else if (status != 200 || reply->error() != QNetworkReply::NoError)
                     error = failure(status, reply->error());
+                QByteArray response = body;
+                if (error.isEmpty() && stream)
+                {
+                    response = completedResponse(body);
+                    if (response.isEmpty())
+                        error = "流式模型响应未完成，请检查网关的 Responses SSE 支持。";
+                }
                 // 错误响应可能包含凭据或网关调试数据，不写日志、不回显原文。
-                callback(error.isEmpty() ? reply->readAll() : QByteArray{}, error);
+                callback(error.isEmpty() ? response : QByteArray{}, error);
             });
 }
 } // namespace agentcad::assistant
