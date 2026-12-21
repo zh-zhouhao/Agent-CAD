@@ -109,20 +109,14 @@ do("ZOOM_EXTENTS")
 ## 6　实现范围与排查
 
 - 限于模型空间的正 Z 法向、零高程、无厚度二维几何。多段线仅支持无宽度、无凸度的直线段。块内子实体、样条曲线、曲面和三维实体不参与本批编辑。脚本侧保持同步，选择集在脚本入口获取，对象代理在命令结束后失效。
-- `coding/app/drawing/canvas.cpp` 管理逐点输入、视口拾取、确认和取消。`coding/core/src/snap_index.cpp` 提供桌面和 Python 共用的世界坐标捕捉。界面预览与实际偏移、修剪都使用 `coding/oda/src/curve_operations.cpp` 的计算。预览不写数据库，确认时重新验证。
-- `coding/commands/src/session.cpp` 管理选集与撤销。脚本经 `coding/python/engine.cpp`、`coding/app/scripting/script_controller.cpp` 调用同一会话。脚本失败时整组数据库编辑回滚，外部文件操作不在回滚范围内。
-- 试用包需要 `OdCurveFunctions` 与 `ExEntityIntersection` 模块。换环境时按 `package_tools/zhpkg/README.md` 登记。引擎入口为 `createCadPythonV7`，宿主、DLL 和 cad 包应一起构建更新。插件清单版本仍为 1。
+- `coding/app/drawing/canvas.cpp` 管理逐点输入、视口拾取、确认和取消。`coding/core/src/snap_index.cpp` 提供桌面和 Python 共用的世界坐标捕捉。界面预览与实际偏移、修剪都使用 [曲线运算](../coding/occt/curves.cpp) 的计算。预览不提交编辑，确认时重新验证。
+- `coding/commands/src/session.cpp` 管理选集与撤销。脚本经 `coding/python/engine.cpp`、`coding/app/scripting/script_controller.cpp` 调用同一会话。脚本失败时整组文档编辑回滚，外部文件操作不在回滚范围内。
+- 宿主与嵌入式 Python 引擎使用 `createCadPythonV8`。更新时请一起构建宿主、DLL 和 `cad` 包。插件清单版本仍为 1。
 - 通过 `build_tools/cmake_configure.bat`、`cmake_build.bat`、`cmake_test.bat` 依次配置、构建和验证默认 OCCT Release。验收覆盖世界坐标捕捉、工程读写、Qt 鼠标和键盘交互、150% 缩放、嵌入式 Python、撤销重做及失败回滚。
 
-## 7　本机验收记录
+## 7　检查预览与提交是否一致
 
-以下为 2026 年 12 月 20 日在本机使用 ODA 试用包的历史记录。测试结果只覆盖以下配置和样例。
-
-| 配置 | 结果 | 验证内容 |
-| --- | --- | --- |
-| ODA Release | 27 / 27 | 真实数据库、命令、保存保护、界面、Python、启动和工具测试 |
-| 非 ODA 基础构建 | Debug、Release、RelWithDebInfo 各 22 / 22 | 几何、捕捉、存储、登记和审计工具 |
-| 桌面界面 | 常规缩放与 150% 缩放均通过 | 交互式绘图、预览、取消、选段和脚本 |
-| 安装板图纸 | 保存后回读通过 | 并通过正式启动器的 `--check-startup` 开图检查，退出码为 0，开图前后 SHA-256 一致 |
-
-本地证据目录为 `build/acceptance/2026-12-20-drafting/`。其中 `长圆孔安装板.dwg` 为脚本成图，`drafting-python.png`、`offset-preview.png`、`trim-preview.png` 为实际工作区截图，`startup.json` 记录开图前后的摘要。生成文件不纳入 Git。
+1. 画一个圆，选取圆心作为向内偏移的方向点。观察预览并按 Esc 取消，检查对象数和撤销状态。
+2. 重复偏移并确认。检查半径与预览一致，撤销一次应只移除新增的圆。
+3. 用穿过圆的直线作为修剪边界。修剪后选中保留段，核对属性面板和 Python 的 `entity.type` 均为 `ARC`。
+4. 另存 `.agcad` 并重开，核对圆弧的圆心、半径和扫角。自动化覆盖见[曲线与文档测试](../coding/occt/tests/document_test.cpp)、[视口测试](../coding/occt/tests/viewport_test.cpp)和[脚本测试](../coding/app/tests/python_cases.cpp)。

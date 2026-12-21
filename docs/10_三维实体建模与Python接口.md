@@ -1,8 +1,8 @@
 # 10　从二维轮廓到三维实体
 
-默认桌面版由 Open CASCADE (OCCT) 负责三维实体建模。二维轮廓、标注、块定义和三维实体可以保存在同一个 `.agcad` 工程中。命令栏、三维菜单、Python 和绘图录制器共用编辑事务。
+Agent-CAD 由 Open CASCADE (OCCT) 负责三维实体建模。二维轮廓、标注、块定义和三维实体可以保存在同一个 `.agcad` 工程中。命令栏、三维菜单、Python 和绘图录制器共用编辑事务。
 
-> 默认版无需 ODA 许可。要处理原生 DWG，请使用[单独构建的兼容版](../README.md#dwg)。两个版本使用独立的最近文件和恢复条目。
+> 需要保留图层、标注和块时请保存 `.agcad` 工程。只交换三维实体时，使用 **文件 → 导出 STEP 实体**。
 
 ## 1　先做一个通孔
 
@@ -16,7 +16,7 @@
 
 ## 2　命令与坐标
 
-坐标为世界坐标。默认版长度单位为毫米，体积单位为立方毫米。省略 Z 时取 0。基本体的尺寸和半径至少为 `0.000001`，拉伸高度按绝对值检查。只输入建模命令名可以打开参数窗口。
+坐标为世界坐标。长度单位为毫米，体积单位为立方毫米。省略 Z 时取 0。基本体的尺寸和半径至少为 `0.000001`，拉伸高度按绝对值检查。只输入建模命令名可以打开参数窗口。
 
 | 操作 | CAD 命令示例 | 约定 |
 | --- | --- | --- |
@@ -127,16 +127,16 @@ ctest --test-dir $out -C Release -R '^(Spatial[.]|Python[.]SpatialContract)' --o
 ctest --test-dir $out -C Release -R '^(Occt[.]|Desktop[.])' --output-on-failure
 ```
 
-第一组验证命令、兼容版的跨进程协议、导航绘制和 CPython 绑定。第二组运行 `Occt.Integration` 与桌面集成测试。四孔板脚本在同一事务内拉伸、扣孔，检查实际体积。重新打开工程和 STEP 文件后，测试往板中央放一根探针，再往四个孔内各放一根。只有板中央的探针应与板材干涉。探针只写入内存副本。
+第一组验证命令、布尔运算的操作数顺序、导航绘制和 CPython 绑定。第二组运行 `Occt.Integration` 与桌面集成测试。四孔板脚本在同一事务内拉伸、扣孔，检查实际体积。重新打开工程和 STEP 文件后，测试往板中央放一根探针，再往四个孔内各放一根。只有板中央的探针应与板材干涉。探针只写入内存副本。
 
-2026 年 12 月 21 日在 Windows x64 使用官方 OCCT 7.9.1 双配置开发包测试，Release 和 Debug 分别通过全部 35 项 CTest，包括普通及 150% 缩放的工作区测试。两种配置均通过中文路径的 `.agcad`、`.step` 启动自检。此结果未覆盖 vcpkg 从源码编译 OCCT 或需要授权的 DWG 兼容版运行测试。
+[开发指南](01_工程结构与OCCT开发指南.md)列出了两个构建配置、包来源和回归入口。
 
 | 实现位置 | 职责 |
 | --- | --- |
 | [核心几何](../coding/core/src/spatial.cpp) · [命令解析](../coding/commands/src/input.cpp) | 校验尺寸、旋转轴及视角，解析参数与十六进制句柄 |
-| [实体适配](../coding/occt/solids.cpp) · [视口](../coding/occt/viewport.cpp) | 原生建模、实体快照、正交相机和屏幕锚点缩放 |
+| [实体建模](../coding/occt/solids.cpp) · [视口](../coding/occt/viewport.cpp) | 原生建模、实体快照、正交相机和屏幕锚点缩放 |
 | [原生文件](../coding/occt/project.cpp) · [STEP](../coding/occt/step.cpp) · [交换测试](../coding/occt/tests/project_test.cpp) | 版本、长度保护、摘要、实体校验与交换 |
 | [表面显示](../coding/occt/shading.cpp) | 三角化、深度测试、实体拾取 |
 | [导航立方体](../coding/app/ui/view_cube.cpp) · [参数窗口](../coding/app/drawing/drafting_dialogs.cpp) | Qt 显示、命中检测和主体确认 |
 | [Python SDK](../python/cad/__init__.py) · [录制生成器](../python/cad/_recording.py) | 公开接口和跨图纸回放 |
-| [实体集成测试](../coding/oda/tests/drawing_test.cpp) · [脚本测试](../coding/app/tests/examples_test.cpp) | 实体范围、可用体积、事务回滚和保存重开 |
+| [实体集成测试](../coding/occt/tests/document_test.cpp) · [脚本测试](../coding/app/tests/examples_test.cpp) | 实体范围、可用体积、事务回滚和保存重开 |

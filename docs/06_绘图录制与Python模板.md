@@ -110,4 +110,4 @@ if __name__ == "__main__":
 | `coding/app/scripting/plugin_command.cpp`、`python/cad/_host.py` | 执行前采集并复核命令参数。保留既有零参数插件函数调用方式 |
 | `coding/app/tests/recording_test.cpp` | 在宿主工程中验证脚本、插件、锁层回滚、撤销、跨图匹配、鼠标绘图和高 DPI 界面 |
 
-早期 ODA 版验收材料位于 `build/acceptance/2026-12-20-recording-xy/`，包含 DWG、脚本、插件、界面截图和测试日志。构建目录可能被清理，长期保留的样例以工程里的 Python 文件和本文截图为准。
+运行 [PLATE4 示例插件](../python/plugins/recording_PLATE4/plugin.json)可复核参数窗口和执行结果。把回放结果另存为 `.agcad` 保存完整图形，模板逻辑请单独导出为脚本或插件。

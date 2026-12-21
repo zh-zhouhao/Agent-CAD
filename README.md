@@ -18,7 +18,7 @@
 ![在 Agent-CAD 中输入 FLANGE 绘制法兰，框选后用 CENTERMARKS 标记八个孔，再运行 HOLETABLE 生成孔位表](docs/assets/readme/flange-workflow.gif)
 
 > [!IMPORTANT]
-> **默认版无需安装或激活 ODA。** 工程保存为 `.agcad`，可通过 STEP 交换三维实体。原有 DWG 文件由[可选的 ODA 兼容版](#dwg)打开，需要自行获得开发包和有效授权。两个版本分别构建，目前没有 DWG 与工程文件之间的转换器。
+> **本分支只使用 Open CASCADE。** 完整工程请保存为 `.agcad`。与其他三维软件交换实体时使用 `.step` 或 `.stp`。当前不提供 DWG 读写或转换。
 >
 > 项目处于技术预览阶段。建议使用样例或副本评估。首次构建请核对[两个子模块的访问条件](#dependencies)。
 
@@ -170,8 +170,8 @@ print("对象数量", len(doc.model_space))
 | 系统与工具链 | Windows x64，Visual Studio 2022，安装“使用 C++ 的桌面开发”、MSVC v143 与 Windows SDK |
 | 构建工具 | Git、CMake 3.25 或更高版本、PowerShell 7，确保 `git`、`cmake`、`ctest`、`pwsh` 可从终端运行 |
 | Python | 常规 x64 CPython 3.13 安装，包含标准库、`python313.dll`、`Python.h` 和 `python313.lib` |
-| vcpkg | 由[项目清单](package_tools/vcpkg.json)管理 OCCT、Qt 5、Qt Advanced Docking System、Abseil、pybind11 头文件与 GoogleTest |
-| 可选 DWG 引擎 | 自行取得 ODA Drawings C++ SDK。历史验证环境为 27.10 试用版，使用 `vc16_amd64dll` 目录结构 |
+| vcpkg | 由[项目清单](package_tools/vcpkg.json)管理 Qt 5、Qt Advanced Docking System、Abseil、pybind11 头文件和 GoogleTest |
+| Open CASCADE | 使用 [zhpkg 预编译包](package_tools/zhpkg/README.md)或从相同的 vcpkg 清单构建 `opencascade` |
 
 <a name="dependencies"></a>
 
@@ -210,48 +210,25 @@ CMake 默认使用 `AGENT_OCCT_PROVIDER=AUTO`，优先选择以上已安装的�
 
 在 VS Code 打开仓库根目录，安装 Microsoft C/C++ 扩展，并确认 `python313.dll` 所在目录已加入 VS Code 进程的 `PATH`。按 **F5** 启动 **Agent-CAD · 调试 CAD (OCCT)**，默认使用 `vs2022-x64-debug`。用 [ScriptController::execute](coding/app/scripting/script_controller.cpp) 跟踪脚本入口，用 [solids.cpp](coding/occt/solids.cpp) 跟踪实际建模。其他预设见 [CMakePresets.json](coding/CMakePresets.json)。
 
-<a name="dwg"></a>
-
-### 可选的 DWG 兼容版
-
-从 [ODA Drawings](https://www.opendesign.com/products/drawings) 获取有权使用的 **C++ 开发包**。使用[试用版](https://www.opendesign.com/free-trial)时，按官方流程完成申请、下载和激活，再把下方路径换成实际安装目录。该目录下应直接包含 `Kernel`、`Drawing`、`lib` 和 `exe`。
-
-```powershell
-$sdk = 'C:\SDK\ODA\ODAToolkit'
-.\package_tools\zhpkg\Register-OdaTrial.ps1 -SdkRoot $sdk
-```
-
-[登记工具](package_tools/zhpkg/README.md) 在 `3rd/zhpkg` 生成本机配置，记录头文件、链接库和运行模块的位置及校验信息。SDK 保留在原安装目录。更换安装包时先核对来源和版本，再用 `-Replace` 更新登记。其他获授权的动态开发包请按[通用登记脚本](package_tools/zhpkg/Register-OdaDrawings.ps1)配置。
-
-```powershell
-.\build_tools\cmake_configure.bat vs2022-x64-oda-release
-.\build_tools\cmake_build.bat vs2022-x64-oda-release
-.\build_tools\cmake_test.bat vs2022-x64-oda-release
-.\build_tools\Start-Oda.ps1
-```
-
-`vs2022-x64-cad-debug` 是兼容版的调试预设，需要先生成 Release 版 `oda_worker`。ODA 授权错误只影响此兼容路径。
-
 <a name="architecture"></a>
 
 ## 工程架构
 
-Release 桌面版在一个进程内运行。Qt 负责交互，CPython 通过 pybind11 访问宿主提供的文档与命令服务。脚本、插件和助手复用同一套图纸操作，在构建时选择文档与视口实现。
+桌面程序在同一进程中运行 Qt、CPython 和 Open CASCADE。每张图有独立的命令会话和文档。脚本可读取事务中刚创建的几何，视口在事务提交后才看见新版本。一次命令失败时，原有视图和撤销记录保持不变。
 
 ```mermaid
 flowchart TD
-    UI["Qt 工作区 · CAD 命令栏"] --> Session["文档会话 · 选择集 · 事务与撤销"]
-    Scripts["Python 控制台 · 脚本 · 插件"] --> SDK["cad Python SDK · pybind11"]
-    Assistant["AI 助手 · 本地规则 · 可选模型网关"] --> Tools["工具校验 · 预览与确认"]
+    UI["Qt 工作区 · CAD 命令栏"] --> Session["Session · 选择集与命令"]
+    Scripts["控制台 · 脚本 · 插件"] --> SDK["cad · CPython · pybind11"]
+    Assistant["AI 助手 · 本地规则 · 模型网关"] --> Tools["工具校验 · 预览与确认"]
     Tools --> SDK
     SDK --> Session
-    Session --> Kernel["文档与视口接口"]
-    Kernel --> OCCT["默认 OCCT · 形体与投影"]
-    OCCT --> Native["工程 .agcad · STEP 实体"]
-    Native --> Storage
-    Kernel -.可选构建.-> ODA["ODA Drawings 适配层"]
-    ODA --> View["DWG 数据库 · 视口"]
-    ODA --> Storage["文件保护 · 保存校验 · 备份"]
+    Session --> Document["OCCT Document · 事务与撤销"]
+    Document --> Model["Model · 二维几何 · TopoDS_Shape"]
+    Document --> Scene["已提交的只读场景"]
+    Scene --> View["Viewport · 投影 · 着色 · 拾取"]
+    Document --> Project["工程 .agcad · STEP 交换"]
+    Project --> Storage["文件保护 · 重开校验 · 备份"]
     Session --> Recorder["绘图录制器"]
     Recorder --> Export["Python 源码 · 插件清单"]
 ```
@@ -260,17 +237,18 @@ flowchart TD
 | --- | --- |
 | [桌面工作区](coding/app/workspace) · [绘制交互](coding/app/drawing) | 停靠面板、命令输入、拾取、捕捉、绘制预览与异常恢复 |
 | [核心](coding/core) · [命令](coding/commands) | 几何、模型快照、文档级选择、编辑历史和同步命令 |
-| [OCCT 适配](coding/occt) · [DWG 适配](coding/oda) · [文件保护](coding/storage) | 运行时、数据库所有权、视口、原件身份检查与安全写盘 |
+| [OCCT 文档](coding/occt/document.cpp) · [建模](coding/occt/solids.cpp) · [视口](coding/occt/viewport.cpp) | 事务版本、B-Rep 实体、线框消隐和着色拾取 |
+| [工程文件](coding/occt/project.cpp) · [STEP 交换](coding/occt/step.cpp) · [文件保护](coding/storage) | 独立工程、实体导入导出、原件身份与安全写盘 |
 | [Python 绑定](coding/python) · [公开接口](python/cad) | 解释器、对象代理、命令注册和脚本执行 |
 | [录制器](coding/app/recording) · [源码生成](python/cad/_recording.py) | 提交记录、参数提取、回放验证与插件发布 |
 | [助手界面](coding/app/assistant) · [网关与规则](coding/assistant) · [本地工具](python/cad/_assistant.py) | 多轮对话、结构化动作、知识检索与事务复核 |
-| [桌面集成测试](coding/app/tests) · [OCCT 测试](coding/occt/tests) · [共用数据库测试](coding/oda/tests) | 真实图纸读写、交互、插件、回放、模型协议与高 DPI 验证 |
+| [桌面集成测试](coding/app/tests) · [OCCT 测试](coding/occt/tests) · [命令测试](coding/commands/tests) | 真实图纸读写、交互、插件、回放、模型协议与高 DPI 验证 |
 
 ## 图纸与脚本安全
 
 - **工程使用毫米**。`.agcad` v1 保存二维图元、图层、块定义和 OCCT B-Rep 实体，重开时重新计算体积与范围。载荷上限 256 MiB，撤销历史限当前会话。仅打开来源可信的 CAD 文件。
 - **STEP 导出包括隐藏层实体。** 导入时保留实例空间位置，展开为独立实体。二维标注、图层、装配层级、材质及孤立曲面不参与交换，完整工作成果请另存为 `.agcad`。
-- **外部文件受原件保护。** 首次保存请用 **另存为** 指定新文件名。当前会话中另存到本机固定 NTFS 磁盘的工作图可以连续保存，并保留前一版备份。关闭后重新打开仍按外部原件处理。
+- **外部文件受原件保护。** 首次保存请用 **另存为** 指定新文件名。当前会话中另存到本机固定 NTFS 磁盘的工作图可以连续保存，并保留前一版备份。在打开对话框里选择 **工程备份** 可读取 `.bak`，恢复后请另存为新工程。关闭后重新打开仍按外部原件处理。
 - **保存副本**会生成独立工程，保留当前路径和修改标记。默认每 5 分钟检查未保存的变更，每张图保留两版恢复副本。恢复后请核对内容并另存。
 - **脚本和插件使用当前用户权限。** 只运行可信代码。图形事务可撤销图纸编辑，外部文件写入和网络请求不在撤销范围内。
 
@@ -283,11 +261,11 @@ flowchart TD
 Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Drawings\sample.agcad'
 ```
 
-若使用 DWG 兼容版，`dwg_audit` 还能读取 DWG 文件头并计算 SHA-256。将示例路径替换为自己的样图，先记录指纹，完成操作后再执行最后一条命令。
+`project_audit` 可以检查 `.agcad` 工程文件头并计算 SHA-256。用自己的样图替换示例路径，先记录指纹，完成操作后再执行最后一条命令。
 
 ```powershell
-$tool = '.\build\x64-windows-md-zh\out\vs2022-x64-oda-release\bin\Release\dwg_audit.exe'
-$source = 'C:\Drawings\sample.dwg'
+$tool = '.\build\x64-windows-md-zh\out\vs2022-x64-release\bin\Release\project_audit.exe'
+$source = 'C:\Drawings\sample.agcad'
 $record = & $tool $source | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw $record.error }
 
@@ -295,7 +273,7 @@ if ($LASTEXITCODE -ne 0) { throw $record.error }
 & $tool --expect $record.sha256 $source
 ```
 
-退出码 0 表示读取成功或摘要匹配，2 表示参数错误，3 表示源文件错误，4 表示摘要不同，5 表示输出失败。图形语义需另行打开 DWG 核对。
+退出码 0 表示读取成功或摘要匹配，2 表示参数错误，3 表示源文件错误，4 表示摘要不同，5 表示输出失败。摘要只能验证文件字节，几何和图层需重开工程核对。
 
 </details>
 
@@ -305,21 +283,16 @@ if ($LASTEXITCODE -ne 0) { throw $record.error }
 
 | 主题 | 进一步阅读 |
 | --- | --- |
+| 工程导览 | [目录、模块和常用操作链路](docs/01_工程结构与OCCT开发指南.md) |
 | 桌面使用 | [文件保存与恢复](docs/02_宿主操作与验证记录.md) · [工作区布局](docs/03_工程工作区操作与界面架构.md) |
 | 三维建模 | [建模命令、视图与 Python 接口](docs/10_三维实体建模与Python接口.md) · [四孔安装板](python/examples/mounting_plate_3d.py) |
 | 工程绘图 | [几何与编辑](docs/04_二维绘图编辑与Python接口.md) · [标注、块与阵列](docs/07_二维工程制图与Python接口.md) |
 | Python 开发 | [交互控制台](docs/05_Python交互控制台.md) · [绘图录制与模板](docs/06_绘图录制与Python模板.md) · [插件与脚本案例](docs/08_Python插件与脚本案例.md) |
 | 智能辅助 | [助手与网关](docs/09_CAD内置AI助手与知识库.md) · [知识库维护](knowledge/README.md) |
-| 构建依赖 | [OCCT 安装与可选 ODA 登记](package_tools/zhpkg/README.md) · [vcpkg 清单](package_tools/vcpkg.json) |
+| 构建依赖 | [OCCT 安装与包来源](package_tools/zhpkg/README.md) · [vcpkg 清单](package_tools/vcpkg.json) |
 
 ## 许可与第三方组件
 
 OCCT 使用 LGPL 2.1 及 Open CASCADE 例外条款。预编译开发包包含 `LICENSE_LGPL_21.txt` 和 `OCCT_LGPL_EXCEPTION.txt`。
 
-本仓库未附带 ODA SDK、激活器、许可文件或运行库。使用、部署和分发 ODA 及其他第三方组件前，请核对相应授权范围。仓库当前未声明独立的开源许可证。
-
-**可选 DWG 兼容版声明**
-
-This application incorporates Open Design Alliance software pursuant to a license agreement with Open Design Alliance.
-
-Open Design Alliance Copyright (C) 2002-2026 by Open Design Alliance. All rights reserved.
+部署或分发前请核对 OCCT、Qt、Python 和其他第三方组件的许可，保留相应文件。仓库当前未声明独立的开源许可证。
