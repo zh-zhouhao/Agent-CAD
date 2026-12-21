@@ -121,7 +121,18 @@ cad.ops.execute("ZOOM_EXTENTS")
 - 圆心和端点接收二维坐标或 Z 为零的三维坐标。不能用写属性绕过锁层、厚度、高程和法向检查。写入后可立即读回，句柄保持不变。
 - `cad.ops.execute("RADIUS", entities=circles, radius=6)` 按句柄去重，批量提交一次。省略 `entities` 使用入口选集，显式传空列表时零修改。列表包含非圆会拒绝整批，示例脚本提前筛出圆。数值以图纸单位计。
 - `cad.ops.execute("LAYOFF", layer="定位孔")` 隐藏图层，`LAYON` 显示，`LAYLOCK` 锁定，`LAYUNLOCK` 解锁。隐藏与冻结都会令 `visible` 为假，首版无法解冻。脚本文件和插件命令结束后，图层与实体代理失效。在同一图纸的控制台里，可在后续输入中复用仍然有效的对象。
-- 构建 `Agent-CAD` 目标会自动生成同版本的 `cad_python.dll` 并复制 `python/cad`。内部引擎入口已更新为 `createCadPythonV8`，插件清单 `api_version` 仍为 1。
+- 构建 `Agent-CAD` 目标会自动生成同版本的 `cad_python.dll` 并复制 `python/cad`。内部引擎版本见[工程开发指南](../docs/01_工程结构与OCCT开发指南.md)，插件清单 `api_version` 仍为 1。
+
+## 精确缩放三维实体
+
+先在画布选中一个实体，再在 Python 控制台运行。缩放以世界轴对齐包围盒的中心为基点，单个正数表示等比，三个正数分别对应 X、Y、Z。非等比缩放也会改变孔的形状。
+
+```python
+import cad
+
+part, = cad.context.selection
+cad.ops.execute("SCALE3D", target=part, factors=(1.2, 1.2, 1.0))
+```
 
 ## 命令和权限边界
 

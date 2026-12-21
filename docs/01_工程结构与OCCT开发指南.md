@@ -9,7 +9,7 @@
 | 目录 | 职责 | 首先阅读 |
 | --- | --- | --- |
 | `build_tools`、`coding/cmake` | 编译、运行、设置工具链和输出目录 | [预设](../coding/CMakePresets.json) · [启动脚本](../build_tools/Start-Cad.ps1) |
-| `package_tools` | vcpkg 清单、共享 overlay 与预编译端口 | [清单](../package_tools/vcpkg.json) · [安装方法](../package_tools/README.md) |
+| `package_tools` | vcpkg 清单、内置端口与共享 overlay | [清单](../package_tools/vcpkg.json) · [安装方法](../package_tools/README.md) |
 | `coding/core` | 坐标、几何约束、捕捉、编辑数据和模型快照 | [Edit](../coding/core/include/agentcad/core/edit.h) · [ModelSnapshot](../coding/core/include/agentcad/core/model_snapshot.h) |
 | `coding/occt` | 原生模型、事务历史、B-Rep、视口、工程和 STEP 编解码 | [Document](../coding/occt/document.cpp) · [Model 与 Scene](../coding/occt/model.h) |
 | `coding/storage` | Windows 文件句柄、文件指纹、同卷暂存和备份 | [打开保护](../coding/storage/src/drawing_source_win.cpp) · [安全发布](../coding/storage/src/publish_copy_win.cpp) |
@@ -20,9 +20,7 @@
 | `python/examples`、`python/plugins` | 直接运行的脚本和可加载的命令插件 | [案例清单](08_Python插件与脚本案例.md) |
 | `tools/project_audit` | 检查工程文件头和原件字节摘要 | [命令行入口](../tools/project_audit/main.cpp) |
 
-自定义端口与三元组统一在 `package_tools/vcpkg-overlay` 子模块中维护。Agent-CAD 使用该仓库的 `agent-cad` 分支维护 `occt-prebuilt`、`pybind11-headers` 等端口。主工程锁定具体提交，构建时无须手动切换子模块分支。后续更新端口时，先在子模块提交并推送，再在主工程提交子模块引用。
-
-`3rd`、`build` 是本机依赖和生成目录。Git 跟踪清单、子模块版本与源码。`cad_occt` 私有链接 `occt-prebuilt::occt-prebuilt`，公开头文件只暴露文档和视口操作。`cad_drafting` 与 `cad_python` 使用核心编辑类型，脚本端无需加载建模头文件。
+`cad_occt` 通过 vcpkg 的 `opencascade` 端口私有链接内核。`cad_drafting` 和 `cad_python` 只依赖核心编辑类型。依赖版本与维护流程见[构建指南](../package_tools/README.md)。`3rd` 和 `build` 用于本地依赖与构建产物。
 
 ## 2　每张图由谁管理
 
@@ -53,14 +51,23 @@ flowchart LR
 - 输入 `CYLINDER 30,40,-1 6 12`，再加选板材，执行 **三维 → 差集 / 切孔**。选择板材作为主体。结果应保留板材句柄，体积约为 `94 869.03 mm³`。详见[操作步骤](10_三维实体建模与Python接口.md)。
 - 切到等轴测并着色。[投影](../coding/occt/viewport.cpp)提取可见边，[着色](../coding/occt/shading.cpp)根据深度确定像素归属。点击孔中心应穿过空洞，不应命中被切去的材料。
 
-### 3.2　从 Python、录制器或助手提交
+### 3.2　从鼠标移动到事务提交
+
+| 操作 | 代码路径 | 数据变化 |
+| --- | --- | --- |
+| 切换工作模式 | [ViewBar](../coding/app/ui/view_bar.cpp) → [Canvas 导航](../coding/app/drawing/canvas_navigation.cpp) | 每张图独立保存二维和三维取景，不修改图纸 |
+| 环绕与点选 | [指针事件](../coding/app/drawing/canvas_pointer.cpp) → [Viewport](../coding/occt/viewport.cpp) | 拖动时使用网格预览，结束后重算精确轮廓与拾取缓冲 |
+| 拖动实体 | [MoveGesture](../coding/app/drawing/move_gesture.cpp) → `Session::apply` | 按下时固定目标，移动时投影预览，松开后一次提交全部 `MoveEntity` |
+| 双击编辑 | [属性窗口](../coding/app/drawing/solid_editor.cpp) → `Session::editSolid` | 依据原包围盒生成 `ScaleSolid` 和 `MoveEntity`，共同撤销或回滚 |
+
+### 3.3　从 Python、录制器或助手提交
 
 1. 用户运行脚本或粘贴多行代码。[ScriptController](../coding/app/scripting/script_controller.cpp) 绑定当前画布，把一次执行交给 `Session::runCommand`。模型写入在文档所属线程完成。
 2. `cad` 调用宿主提供的编辑回调。提交后录制器保留语义操作，[模板生成器](../python/cad/_recording.py)用局部变量替换本图句柄。失败时清理待录制操作，恢复选集与当前层。
 3. 助手读取图纸并提出方案，待确认期间不占用文档事务。确认后由[工作流](../coding/app/assistant/workflow.cpp)复核目标并调用[受支持的 Python 工具](../python/cad/_assistant.py)。见[助手使用指南](09_CAD内置AI助手与知识库.md)。
-4. 更新原生模块时同步构建 `Agent-CAD.exe`、`cad_python.dll` 和 `python/cad`。当前工厂符号为 `createCadPythonV8`，插件清单仍用 `api_version = 1`。
+4. 更新原生模块时同步构建 `Agent-CAD.exe`、`cad_python.dll` 和 `python/cad`。当前工厂符号为 `createCadPythonV9`，插件清单仍用 `api_version = 1`。
 
-### 3.3　工程保存、备份与实体交换
+### 3.4　工程保存、备份与实体交换
 
 | 目的 | 入口 | 提交前核对 |
 | --- | --- | --- |
@@ -73,40 +80,13 @@ flowchart LR
 
 ## 4　修改代码后的验证
 
-在仓库根目录打开 PowerShell 7，先按[构建指南](../README.md#build)准备依赖。以下命令分别构建和测试两个配置。
+按[构建指南](../package_tools/README.md)配置并完整构建。以下命令在仓库根目录运行，只执行相关测试。发布前再跑 Debug、Release 全量测试。
 
 ```powershell
-foreach ($config in 'release', 'debug') {
-    $preset = "vs2022-x64-$config"
-    .\build_tools\cmake_configure.bat $preset
-    if ($LASTEXITCODE) { throw "配置失败 $preset" }
-    .\build_tools\cmake_build.bat $preset
-    if ($LASTEXITCODE) { throw "编译失败 $preset" }
-    .\build_tools\cmake_test.bat $preset
-    if ($LASTEXITCODE) { throw "测试失败 $preset" }
-}
+$out = 'build/x64-windows-md-zh/out/vs2022-x64-release'
+ctest --test-dir $out -C Release -R '^(Spatial\.|Occt\.|Python\.|Desktop\.)' --output-on-failure --no-tests=error
 ```
 
-| 改动 | 优先检查 |
-| --- | --- |
-| 事务、模型、相机 | [多视口提交、回滚与文件释放](../coding/occt/tests/viewport_test.cpp) · [实体与工程重开](../coding/occt/tests/project_test.cpp) |
-| 命令、撤销和保存点 | [会话测试](../coding/commands/tests/session_test.cpp) · [空间操作数顺序](../coding/commands/tests/spatial_command_test.cpp) |
-| Python 与界面 | [脚本案例](../coding/app/tests/examples_test.cpp) · [工作区](../coding/app/tests/workspace_test.cpp) · [录制器](../coding/app/tests/recording_test.cpp) |
-| 文件保护与恢复 | [原件读取](../coding/storage/tests/drawing_source_test.cpp) · [故障与备份](../coding/storage/tests/publish_copy_test.cpp) |
-
-新增建模能力时，从 `Edit` 的输入与输出约定开始，再实现拓扑运算和失败回滚。若引入新的持久几何类型，应显式规划工程格式版本与旧工程读取测试。最后接入 CAD 命令、Python 和录制回放，分别验证锁层拒绝、撤销重做与保存重开。
-
-## 5　本机验证范围
-
-2026 年 12 月 21 日，Windows x64、MSVC v143、CPython 3.13.1。vcpkg 使用 `x64-windows-md-zh` 和项目清单安装依赖，`occt-prebuilt` 提供 OCCT 7.9.1 双配置库。
-
-| 检查项目 | Release | Debug |
-| --- | --- | --- |
-| CTest，含常规和 150% 缩放的桌面回归 | 33 / 33 | 33 / 33 |
-| 同一次启动打开中文路径下的四孔板工程、STEP、备份和较早版本工程 | 返回 0，四份原件摘要不变 | 返回 0，四份原件摘要不变 |
-| 指定不存在的工程 | 返回 2 | 返回 2 |
-| `project_audit` 与原件 SHA-256 对照 | 一致 | 一致 |
-
-检查两种配置的导入表，桌面程序使用 `TKernel`、`TKDESTEP`、`TKHLR` 等组件，`cad_python.dll` 加载 `python313.dll` 并导出 `createCadPythonV8`。独立端口测试在 Debug、Release 和 RelWithDebInfo 下完成长方体 STEP 写入与回读，体积均为 24。
-
-端口安装验证使用通过 SHA-512 校验的本机原始 ZIP，启用 `--enforce-port-checks` 后在独立前缀安装，再由主工程从 vcpkg 二进制缓存还原。两份官方归档均核对了发布资产大小和 API 分段响应，本次未完成从空下载缓存开始的全量联网测试。
+- 修改几何或事务时，检查[内核回归](../coding/occt/tests/document_test.cpp)和[工程交换](../coding/occt/tests/project_test.cpp)。
+- 修改交互时，检查[导航与拖动](../coding/app/tests/spatial_interaction_test.cpp)。`Desktop.HighDpi` 以 150% 缩放重复验证。
+- 修改跨 DLL 数据布局时，同步更新工厂符号、[绑定契约测试](../coding/python/contract_test.cpp)和宿主加载入口。修改公开命令时核对插件保留名、类型声明、录制与脚本回放。

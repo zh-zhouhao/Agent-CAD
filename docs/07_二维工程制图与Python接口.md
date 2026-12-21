@@ -84,7 +84,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 - 模板仍只提取 **插入点 X、插入点 Y、长度（W）、高度（H）**。脚本字段保持 `insert_x`、`insert_y`、`length`、`height`。有轮廓时标注线位置和说明文字不改变尺寸范围，圆半径和字高固定。普通文字内容是常量，例如录下的“W120”不会随 W 自动改写。
 - 支持回放文字、新建尺寸、镜像、阵列和块创建及插入。创建块要从绘制块成员开始录制，重放时不能与已有块同名。仅录制插入时目标图需已有对应定义。使用块、镜像、旋转、环形阵列或弧段时只提供插入点平移。
 - 延伸和圆角回放采用实际修改的直线端点和新建圆弧，不在另一张图上重新求交。块重命名与删除、偏移、修剪等无法安全转写的步骤会阻止导出，应撤销该步或分段录制。
-- C++ 几何计划由 `coding/commands/src/drafting.cpp` 生成，在 [editing.cpp](../coding/occt/editing.cpp) 中处理编辑，在 [viewport.cpp](../coding/occt/viewport.cpp) 中投影显示。宿主与 Python 共用事务及图层检查。内部 Python 引擎入口 `createCadPythonV8`，插件清单版本仍为 1。
+- C++ 几何计划由 `coding/commands/src/drafting.cpp` 生成，在 [editing.cpp](../coding/occt/editing.cpp) 中处理编辑，在 [viewport.cpp](../coding/occt/viewport.cpp) 中投影显示。宿主与 Python 共用事务及图层检查。绑定维护见[开发指南](01_工程结构与OCCT开发指南.md)。
 
 ### 工程重开验证
 

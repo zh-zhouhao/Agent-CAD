@@ -1,44 +1,45 @@
-# Agent-CAD 依赖管理
+# Agent-CAD 构建与依赖维护
 
-## 1　配置工程
+本页适用于 `main-occt`。开发环境见[根 README](../README.md#build)。下列命令从仓库根目录在 PowerShell 7 中执行。
 
-根目录的构建脚本使用 [vcpkg 清单](vcpkg.json)、[工具链初始化](../coding/cmake/init_vcpkg.cmake)和 `vcpkg-overlay` 子模块。`main-occt` 通过 `occt-prebuilt` 取得 OCCT 7.9.1。切换分支后，先在仓库根目录同步子模块，再配置预设。
+## 1　首次构建与日常开发
 
 ```powershell
 git submodule update --init --recursive
-.\build_tools\cmake_configure.bat vs2022-x64-release
-.\build_tools\cmake_build.bat vs2022-x64-release
-.\build_tools\cmake_test.bat vs2022-x64-release
+.\build_tools\cmake_configure.bat
+.\build_tools\cmake_build.bat
+.\build_tools\cmake_test.bat
 .\build_tools\Start-Cad.ps1 -Arguments @('--check-startup')
 ```
 
-调试版使用 `vs2022-x64-debug` 和 `Start-Cad.ps1 -Configuration Debug`。CMake 输出的 `Agent-CAD kernel` 应指向目标 triplet 的 `share/occt-prebuilt`。已打开的程序可能占用 DLL，更新包版本前请先保存并退出。
+脚本默认使用 `vs2022-x64-release`。启动自检返回 0 后，双击 [start_cad.bat](../build_tools/start_cad.bat)。平时修改源码后执行构建和测试即可。更新子模块、依赖清单或预设后重新配置。替换 DLL 前先保存图纸并退出正在运行的宿主。
 
-## 2　下载与离线缓存
+**调试**可用 VS Code 的 F5，确保编辑器的 `PATH` 可找到 `python313.dll`。命令行完整构建和测试 Debug 时，指定 Debug 预设即可。
 
-优先复用 vcpkg 二进制缓存。需要重新打包时，端口先检查 `3rd/vcpkg/vcpkg_downloads`，缺失的文件由 vcpkg 下载。若构建机无法联网，可从可信开发机复制下表中的四个文件到该目录，保留文件名和原始字节。其余依赖、工具和子模块也需事先缓存。
+```powershell
+$preset = 'vs2022-x64-debug'
+.\build_tools\cmake_configure.bat $preset
+.\build_tools\cmake_build.bat $preset
+.\build_tools\cmake_test.bat $preset
+.\build_tools\Start-Cad.ps1 -Configuration Debug
+```
 
-| 本机缓存文件 | 上游来源 |
+## 2　依赖从哪里来
+
+| 位置 | 作用 |
 | --- | --- |
-| `occt-prebuilt-7.9.1-sdk.zip` | [OCCT SDK 和调试库](https://github.com/Open-Cascade-SAS/OCCT/releases/download/V7_9_1/occt_vc14-64-with-debug.zip) |
-| `occt-prebuilt-7.9.1-deps.zip` | [配套第三方运行库](https://github.com/Open-Cascade-SAS/OCCT/releases/download/V7_9_1/3rdparty-vc14-64.zip) |
-| `occt-prebuilt-openvr-1.14.15-LICENSE` | [OpenVR 许可](https://raw.githubusercontent.com/ValveSoftware/openvr/v1.14.15/LICENSE) |
-| `occt-prebuilt-freetype-2.13.3-FTL.txt` | [FreeType 许可](https://raw.githubusercontent.com/freetype/freetype/VER-2-13-3/docs/FTL.TXT) |
+| [vcpkg.json](vcpkg.json) | 声明依赖和 `builtin-baseline`。当前基线解析到 `opencascade` 7.9.1，启用默认特性 |
+| `vcpkg` 子模块 | 提供工具链及内置端口。工作目录中 `ports/opencascade` 的版本可能高于清单实际使用的版本 |
+| `vcpkg-overlay` 子模块 | 维护 `x64-windows-md-zh`、Qt 5 停靠库、`pybind11-headers`。宿主链接本机 CPython 3.13 |
+| [init_vcpkg.cmake](../coding/cmake/init_vcpkg.cmake) | 初始化工具链、清单、缓存目录和 overlay。第一次配置自动引导 vcpkg |
+| [occt/CMakeLists.txt](../coding/occt/CMakeLists.txt) | 仅在 `cad_occt` 内部链接建模、消隐、网格和 STEP 组件 |
 
-端口在 `vcpkg-overlay/ports/occt-prebuilt/portfile.cmake` 中固定 SHA-512。校验失败时请重新获取原文件，尤其注意下载中断和文本换行转换。不要修改哈希来接受未知文件。两份 ZIP 直接交给端口解压。
+**无需手动下载安装 OCCT。** 配置时 vcpkg 优先还原匹配的二进制缓存，未命中时下载、校验并构建 Debug 和 Release 库。首次安装会编译数千个文件。内存紧张时，可在配置前设置 `$env:VCPKG_MAX_CONCURRENCY = '4'`。
 
-## 3　运行库与排查
+## 3　升级和排查
 
-安装前缀为 `3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh`。两个配置共用安装树，实际链接由 CMake 导入目标选择。
-
-| 前缀内路径 | 内容 |
-| --- | --- |
-| `include/occt-prebuilt` | OCCT 头文件 |
-| `bin`、`lib` | Release 与 RelWithDebInfo 对应的 DLL 和导入库 |
-| `debug/bin`、`debug/lib` | Debug 对应的 DLL 和导入库 |
-| `tools/occt-prebuilt` | 两个配置共用的 9 个第三方 DLL |
-| `share/occt-prebuilt` | CMake 配置、许可文件、STEP 与消息资源 |
-
-[启动脚本](../build_tools/Start-Cad.ps1)、VS Code 调试配置、Visual Studio 和 CTest 均将当前配置的 `bin` 排在配套运行库目录之前，避免替换 Qt 使用的 FreeType。单独复制 `Agent-CAD.exe` 无法带齐 Qt、Python 和几何内核依赖。
-
-如遇端口找不到，检查 `git submodule status` 是否与主仓库锁定的提交一致。更新端口时，在 overlay 的 `agent-cad` 分支完成独立测试并推送，再在主工程提交子模块引用。独立 STEP 测试见子模块的 `tests/occt-prebuilt`。完整环境要求见[根目录构建指南](../README.md#build)。
+- **升级 OCCT**　检查待升级基线下的端口版本及依赖，按需更新 vcpkg 子模块和 `builtin-baseline`。基线同时影响其他内置端口，提交前检查安装计划，验证两种配置、实体编辑、STEP 往返及 Python 回放。
+- **维护 overlay**　在子模块的 `agent-cad` 分支修改自定义端口，验证并推送后，在主仓库提交子模块引用。日常构建用工程锁定的提交，无需跟踪分支最新版本。
+- **找不到依赖**　用 `git submodule status` 核对版本和 SSH 访问权限。下载缓存位于 `3rd/vcpkg/vcpkg_downloads`，编译日志位于 `3rd/vcpkg/vcpkg_buildtrees/opencascade`。校验失败时核对网络与原始归档。
+- **启动缺库**　配置输出的 `Agent-CAD kernel` 应指向 `share/opencascade`。依赖安装在 `3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh`。启动脚本按配置使用 `bin` 或 `debug/bin`，并读取输出目录的 `python-home.txt`。
+- **测试失败**　查看 `build/x64-windows-md-zh/out/<预设名>/Testing/Temporary/LastTest.log`。构建产物、下载缓存和本机配置都留在本地。

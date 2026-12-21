@@ -1,5 +1,7 @@
 # 09　CAD 内置 AI 助手与知识库
 
+[示例](#examples) · [知识库](#rules) · [网关与密钥](#gateway) · [常见问题](#faq) · [开发入口](#dev)
+
 [启动 Agent-CAD](../build_tools/start_cad.bat)，按 **Ctrl+Shift+I** 或选择 **Python → AI 助手**。可以把对话窗口停靠在工作区边缘，也可以拖到第二块屏幕上。**Enter** 发送，**Shift+Enter** 换行。点首页示例可填入输入框，点 **上句** 可找回上一条输入。
 
 ![助手首页，常用问题和输入框](assets/assistant-home.png)
@@ -26,6 +28,8 @@
 
 **如何重新开始**　点 **新对话** 清除面板消息、输入、对象引用和待确认方案，保留图纸本身及画布选集。切换图纸会重置对话。图纸版本改变后，助手丢弃旧对象引用和未补全的画圆参数。
 
+<a name="examples"></a>
+
 ## 2　可直接试用的短句
 
 | 目的 | 本机输入示例 | 结果 |
@@ -51,6 +55,8 @@
 ![定位后画布显示尚未写入的圆](assets/assistant-circle-canvas.png)
 
 **适用范围**　一般编辑一次处理一个二维对象。多对象阵列、关联标注、跨单位换算和连续多步制图请使用相应 CAD 命令或已有 Python API。助手的绘图坐标为模型空间 XY 绝对坐标，Z 为零，移动和复制用相对位移。输入坐标绝对值和半径不超过 10 亿，半径须大于 `1e-9` 且在当前圆心处可表示。编辑多段线最多 2048 个顶点。宿主不会自动解锁、解冻或显示图层。
+
+<a name="rules"></a>
 
 ## 3　设置知识库并复核孔位
 
@@ -99,6 +105,8 @@
 **表格更新**复用 [HOLETABLE](../python/plugins/hole_tools/main.py) 的制表逻辑。没有旧表时，按规则指定的左上角和字高绘制新表。已有表时，要求“孔位表”层只有一张结构完整、对应同一组句柄且列宽足够的表。表内文字和边框是独立实体。若多次制表、手改表头、加入其他图元或更换了孔组，助手会停止，避免清空整层。中心线、关联标注及其他图层的内容不会随修孔更新。
 
 **确认有效期**限本次任务。切换图纸、修改选集、改变图纸版本、启动冲突的绘制命令、编辑任务与配置或取消任务，都会使未执行的方案失效。没有待写入的变更时不显示确认按钮。进入设置后无法确认，请回到对话核对最新方案。
+
+<a name="gateway"></a>
 
 ## 4　设置模型连接
 
@@ -174,6 +182,8 @@ CAD 操作要求网关正常结束并在助手消息正文中给出单个纯 JSO
 
 工程测试使用本机回环 HTTP 服务和宿主的图纸数据库，覆盖多轮对话、参数追问、对象选择、测量、事务、双协议、鉴权头、两轮检查、取消与非法动作拦截。回环测试不会调用自建模型，无法保证具体模型按要求输出绘圆动作。真实网关的证书、代理、模型行为和兼容性需按部署环境检查。
 
+<a name="faq"></a>
+
 ## 5　常见问题
 
 | 看到的现象 | 先检查什么 |
@@ -190,6 +200,8 @@ CAD 操作要求网关正常结束并在助手消息正文中给出单个纯 JSO
 | 提示“人工匹配” | 复查单位、分度圆中心、首孔角和实际孔数。先查明偏差原因，避免放大公差来消除提示 |
 | 表格需要人工核对 | 检查孔位表层是否有多张表、手工添加的实体或不同孔组。保留原件，在副本上整理后再试 |
 | 只想查看统计 | 发送“图纸概况”或“这张图有几个圆？”。孔位用“仅检查”。无需确认 |
+
+<a name="dev"></a>
 
 ## 6　开发入口与测试
 
@@ -234,21 +246,11 @@ sequenceDiagram
 | 密钥管理 | [凭据存储](../coding/app/assistant/gateway_key.cpp) | 按工作区和补全后的请求地址匹配 Windows 通用凭据。界面只显示保存状态，实际请求前才获取密钥副本 |
 | 独立 C++ 库 | [网关](../coding/assistant/chat_client.cpp)、[动作协议](../coding/assistant/agent_protocol.cpp)、[知识库](../coding/assistant/knowledge.cpp) | 只依赖 Qt Core 和 Network，不持有 CAD 文档。增加动作需要明确允许的阶段及参数约束 |
 | Python 调度 | [宿主脚本控制器](../coding/app/scripting/script_controller.cpp)、[调度器](../python/cad/_host.py) | 通过 `assistant_read`、`assistant_plan`、`assistant_apply` 三个内部入口调用同一个宿主命令机制 |
-| 几何预览 | [画布](../coding/app/drawing/canvas.cpp) | 将待确认的圆、线段或轮廓投影到当前视口，独立于捕捉、选集和撤销栈。定位时按物理像素平移和缩放 |
+| 几何预览 | [画布叠加绘制](../coding/app/drawing/canvas_paint.cpp) | 将待确认的圆、线段或轮廓投影到当前视口，独立于捕捉、选集和撤销栈。定位时按物理像素平移和缩放 |
 | 对话与几何 | [短句和追问](../python/cad/_assistant_intents.py)、[测量与二维编辑](../python/cad/_assistant_geometry.py) | Python 解析意图并读取实际对象，生成可复核的预览。几何编辑调用已有的 cad.draw、RADIUS、MOVE 和 COPY |
 | 孔位与调度 | [检查、预览及复核](../python/cad/_assistant.py)、[共享孔位表](../python/cad/hole_table.py) | 修孔使用圆心属性、`cad.ops.execute("RADIUS")` 和 `doc.transaction`。模型文本不会作为 Python 或 CAD 命令执行 |
 | 集成测试 | [助手用例](../coding/app/tests/assistant_test.cpp)、[启动自检](../coding/app/tests/python_cases.cpp) | 覆盖工程保存重开、撤销重做、部分写入回滚、选集变化、损坏表格、锁层、协议约束和网关数据范围 |
 
 增加新的检查任务时，先实现确定性的本地只读检查，定义最小统计摘要，再实现变更预览和确认后的事务复核。只有新增业务工具和对应测试通过后，才把新意图加入阶段白名单。禁止把模型回复交给 `exec`、Python 控制台或原生命令行。
 
-在已配置 SDK 的开发机上，从仓库根目录执行以下命令。完整构建准备见 [工程说明](../README.md)。
-
-```powershell
-.\build_tools\cmake_build.bat vs2022-x64-release
-.\build_tools\cmake_test.bat vs2022-x64-release
-.\build_tools\Build-CadDebug.ps1
-.\build_tools\cmake_build.bat vs2022-x64-debug
-.\build_tools\cmake_test.bat vs2022-x64-debug
-```
-
-`Desktop.Workspace` 和 `Desktop.HighDpi` 都执行 `CadAssistant.*`。测试输出在各自构建树的 `app` 和 `app/dpi150` 下，包含多轮追问、改圆确认面板、虚线预览、模型与规则页、孔位复核前后画布以及 `assistant-*/复核后.agcad`。连续运行会生成新的独立样图目录。
+按[构建指南](../package_tools/README.md)运行回归。`Desktop.Workspace` 和 `Desktop.HighDpi` 都包含 `CadAssistant.*`，默认使用本机测试服务。实际网关需单独验证。

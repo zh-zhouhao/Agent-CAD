@@ -24,6 +24,8 @@ Agent-CAD · Windows x64 · Qt 5 · 默认使用 Open CASCADE
 
 ## 3　先选择，再编辑
 
+在 **二维绘图** 中，选中图元后拖动轮廓可在 XY 平面移动。拖动中按 **Esc** 取消。框选请从空白处开始。
+
 鼠标点选或拖框选取，Shift 加选，Ctrl 移除。左向右拖框要求对象完全落入，右向左拖框也选中与框相交的对象。编辑按钮随当前选择启用。
 
 | 工具 | 鼠标和键盘操作 | 可直接执行的命令 |
@@ -109,10 +111,9 @@ do("ZOOM_EXTENTS")
 ## 6　实现范围与排查
 
 - 限于模型空间的正 Z 法向、零高程、无厚度二维几何。多段线仅支持无宽度、无凸度的直线段。块内子实体、样条曲线、曲面和三维实体不参与本批编辑。脚本侧保持同步，选择集在脚本入口获取，对象代理在命令结束后失效。
-- `coding/app/drawing/canvas.cpp` 管理逐点输入、视口拾取、确认和取消。`coding/core/src/snap_index.cpp` 提供桌面和 Python 共用的世界坐标捕捉。界面预览与实际偏移、修剪都使用 [曲线运算](../coding/occt/curves.cpp) 的计算。预览不提交编辑，确认时重新验证。
+- [二维交互](../coding/app/drawing/canvas_drafting.cpp)管理逐点输入。[指针事件](../coding/app/drawing/canvas_pointer.cpp)处理拾取、拖动和取消。`coding/core/src/snap_index.cpp` 提供桌面和 Python 共用的世界坐标捕捉。界面预览与实际偏移、修剪都使用 [曲线运算](../coding/occt/curves.cpp) 的计算。预览不提交编辑，确认时重新验证。
 - `coding/commands/src/session.cpp` 管理选集与撤销。脚本经 `coding/python/engine.cpp`、`coding/app/scripting/script_controller.cpp` 调用同一会话。脚本失败时整组文档编辑回滚，外部文件操作不在回滚范围内。
-- 宿主与嵌入式 Python 引擎使用 `createCadPythonV8`。更新时请一起构建宿主、DLL 和 `cad` 包。插件清单版本仍为 1。
-- 通过 `build_tools/cmake_configure.bat`、`cmake_build.bat`、`cmake_test.bat` 依次配置、构建和验证默认 OCCT Release。验收覆盖世界坐标捕捉、工程读写、Qt 鼠标和键盘交互、150% 缩放、嵌入式 Python、撤销重做及失败回滚。
+- [构建与回归](01_工程结构与OCCT开发指南.md)覆盖捕捉、工程读写、桌面交互和 Python 事务。
 
 ## 7　检查预览与提交是否一致
 

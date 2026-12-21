@@ -75,12 +75,4 @@ cad.ops.execute("ZOOM_EXTENTS")
 | `python/cad/_console.py`、`python/cad/_host.py` | 按图纸实例保存变量，捕获输出，保留异常位置，关闭图纸时清理 |
 | `coding/app/tests/python_cases.cpp` | `PythonHost.Console*` 覆盖窗口分离、粘贴、选区、文件脚本、切图、回滚、工程重开和布局恢复 |
 
-在工程根目录用 PowerShell 7 运行以下命令。默认的 Release 和 Debug 均在进程内使用 OCCT。
-
-```powershell
-.\build_tools\cmake_build.bat
-.\build_tools\cmake_test.bat
-.\build_tools\Build-CadDebug.ps1
-.\build_tools\cmake_build.bat vs2022-x64-debug
-.\build_tools\cmake_test.bat vs2022-x64-debug
-```
+按[构建指南](../package_tools/README.md)运行桌面测试，重点核对 `PythonHost.Console*` 的输出和撤销行为。
