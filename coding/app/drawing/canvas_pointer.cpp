@@ -16,7 +16,7 @@ void Canvas::focusOutEvent(QFocusEvent *event)
 
 void Canvas::mouseDoubleClickEvent(QMouseEvent *e)
 {
-    if (spatial_ && !drawingTool() && ready() && e->button() == Qt::LeftButton && !e->modifiers() &&
+    if (!orbit_ && !move_ && !pan_ && spatial_ && !drawingTool() && ready() && e->button() == Qt::LeftButton && !e->modifiers() &&
         ui::ViewCube(size(), angles_).commandAt(e->localPos()).isEmpty())
     {
         try
@@ -114,7 +114,7 @@ void Canvas::mouseMoveEvent(QMouseEvent *e)
         const auto ratio = devicePixelRatioF();
         if (orbit_)
         {
-            updateOrbit(cursor_, true);
+            updateOrbit(cursor_);
             return;
         }
         if (move_)
@@ -179,7 +179,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
     {
         try
         {
-            updateOrbit(e->pos(), false);
+            updateOrbit(e->pos());
             const auto gesture = *orbit_;
             orbit_.reset();
             setCursor(Qt::CrossCursor);

@@ -84,6 +84,7 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
     auto &session = canvas.session;
     bool fit = false;
     std::optional<ViewAngles> orientation;
+    std::vector<Handle> createdSolids;
     // 脚本可在同一事务内先画再捕捉。只缓存两次写入之间的模型索引。
     std::optional<SnapIndex> snaps;
     // 固定文档与选择快照。脚本只能经业务服务写入，不向解释器暴露数据库或 Qt 指针。
@@ -94,7 +95,11 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                              [&](const auto &batch)
                              {
                                  snaps.reset();
-                                 return session.apply(batch);
+                                 const auto ids = session.apply(batch);
+                                 for (std::size_t i = 0; i < batch.size(); ++i)
+                                     if (std::holds_alternative<AddSolid>(batch[i]) || std::holds_alternative<ExtrudeProfile>(batch[i]))
+                                         createdSolids.push_back(ids.at(i));
+                                 return ids;
                              },
                              [&] { fit = true; },
                              [&](const auto &ids, auto field, const auto &value)
@@ -131,11 +136,11 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
     if (canvas.changed)
         canvas.changed();
     // 仅在整条脚本提交成功后切换相机。中途异常不能留下半完成的视图操作。
-    if (orientation)
-    {
-        canvas.cancelPreview();
+    // 工具体可能在后续布尔操作中被消耗，不能因为短暂创建过实体就打断二维绘图。
+    if (std::any_of(createdSolids.begin(), createdSolids.end(), [&](Handle id) { return session.model().visible(id); }))
+        canvas.showSolids(orientation);
+    else if (orientation)
         canvas.setView(*orientation);
-    }
     else
         canvas.refresh(fit);
     return output;

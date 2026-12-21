@@ -56,6 +56,12 @@ void Canvas::switchMode(bool spatial, bool fit, std::optional<ViewAngles> preset
         toolChanged();
 }
 
+void Canvas::showSolids(std::optional<ViewAngles> preset)
+{
+    cancelPreview();
+    switchMode(true, true, preset);
+}
+
 void Canvas::setView(ViewAngles angles)
 {
     cancelPreview();
@@ -96,7 +102,7 @@ bool Canvas::showViewCube() const
     return !drawingTool() && (spatial_ || visibleSolid_);
 }
 
-void Canvas::updateOrbit(QPoint position, bool preview)
+void Canvas::updateOrbit(QPoint position)
 {
     auto &gesture = *orbit_;
     const auto delta = position - gesture.start;
@@ -116,11 +122,9 @@ void Canvas::updateOrbit(QPoint position, bool preview)
     // 以按下时的方向累计整段位移，避免丢帧及接近极点时逐帧夹角产生漂移。
     angles_ = gesture.original.orbit(-delta.x() * .008, -delta.y() * .008);
     view.orient(angles_, hidden_);
-    if (preview)
-    {
-        frame_ = view.renderOrbitPreview();
-        update();
-    }
+    // 只在绘制事件消费最新角度，让 Qt 合并高频鼠标消息。释放时丢弃待绘制的预览帧。
+    gesture.pendingFrame = true;
+    update();
 }
 
 void Canvas::cancelGesture()

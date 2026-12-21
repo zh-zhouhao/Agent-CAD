@@ -91,6 +91,7 @@ public:
 
     void refresh(bool fit = false);
     void setView(ViewAngles angles);
+    void showSolids(std::optional<ViewAngles> preset = {});
 
     bool spatialMode() const
     {
@@ -196,11 +197,12 @@ private:
         QString face;
         bool moved = false;
         bool enteredSpace = false;
+        bool pendingFrame = false;
     };
 
     std::optional<Orbit> orbit_;
     std::optional<MoveGesture> move_;
-    void updateOrbit(QPoint position, bool preview);
+    void updateOrbit(QPoint position);
     void cancelGesture();
     std::optional<std::size_t> spatialRevision_;
     bool visibleSolid_ = false;

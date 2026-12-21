@@ -25,14 +25,17 @@ add_library(cad_workspace STATIC
     workspace/workspace_files.cpp
     workspace/workspace_panels.cpp
     # drawing
+    drawing/canvas.h
     drawing/canvas.cpp
+    drawing/canvas_commands.cpp
+    drawing/canvas_drafting.cpp
     drawing/canvas_navigation.cpp
+    drawing/canvas_paint.cpp
     drawing/canvas_pointer.cpp
-    drawing/solid_editor.cpp
+    drawing/drafting_dialogs.cpp
     drawing/move_gesture.h
     drawing/move_gesture.cpp
-    drawing/canvas.h
-    drawing/drafting_dialogs.cpp
+    drawing/solid_editor.cpp
     drawing/snap_index.cpp
     drawing/snap_index.h
     # recording

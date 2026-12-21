@@ -2,6 +2,7 @@
 #include <QApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFocusEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -257,5 +258,81 @@ TEST(Workspace, DraftingDoubleClickEditsSolidDimensionsAndCenterTogether)
     EXPECT_EQ(session.revision(), revision);
     page->execute("SCALE3D 2,1,0.5");
     EXPECT_NEAR(std::get<SolidInfo>(session.model().entities.at(id).geometry).extents->size().x, 120, 1e-5);
+}
+
+TEST(PythonHost, ConsoleOnlySwitchesModeAfterCommittingVisibleSolids)
+{
+    Workspace window;
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+    window.resize(1200, 760);
+    window.addDrawing();
+    window.show();
+    QApplication::processEvents();
+    auto *page = window.current();
+    auto run = [&](QString body) { window.scripts.console(*page, "import cad\n" + body, true); };
+    EXPECT_THROW(run("cad.draw.box((0,0,0), 30, 8, 5)\nraise ValueError('cancel')"), std::runtime_error);
+    EXPECT_TRUE(page->session.model().entities.empty());
+    EXPECT_FALSE(page->spatialMode());
+    run("cad.draw.box((0,0,0), 30, 8, 5).delete()");
+    EXPECT_FALSE(page->spatialMode());
+    run("cad.draw.box((0,0,0), 30, 8, 5)");
+    EXPECT_TRUE(page->spatialMode());
+    EXPECT_FALSE(page->topView());
+    page->execute("MODE2D");
+    run("cad.draw.sphere((10,10,10), 2)\ncad.ops.execute('VTOP')");
+    EXPECT_TRUE(page->spatialMode());
+    EXPECT_TRUE(page->topView());
+}
+
+TEST(Workspace, DraftingModeChangesAndFocusLossCancelPendingMoves)
+{
+    Canvas page(std::make_unique<occt::Document>(), "交互边界");
+    page.setAttribute(Qt::WA_DontShowOnScreen);
+    page.resize(900, 600);
+    page.show();
+    QApplication::processEvents();
+    page.execute("RECT 0,0 120,80");
+    page.execute("ZOOM_EXTENTS");
+    const auto ratio = page.devicePixelRatioF();
+    const auto edge = (page.view.project({60, 0}) / ratio).toPoint();
+    QTest::mouseClick(&page, Qt::LeftButton, Qt::NoModifier, edge);
+    ASSERT_EQ(page.session.selection().size(), 1u);
+    page.execute("EXTRUDE 10");
+    ASSERT_TRUE(page.spatialMode());
+    ASSERT_EQ(page.session.model().entities.size(), 2u);
+    const auto revision = page.session.revision();
+    const auto selection = page.session.selection();
+    const auto center = page.rect().center();
+    const auto end = center + QPoint(30, 15);
+    auto start = [&]
+    {
+        QTest::mousePress(&page, Qt::LeftButton, Qt::NoModifier, center);
+        movePointer(&page, end);
+    };
+    auto release = [&]
+    {
+        QTest::mouseRelease(&page, Qt::LeftButton, Qt::NoModifier, end);
+        EXPECT_EQ(page.session.selection(), selection);
+        EXPECT_EQ(page.session.revision(), revision);
+    };
+    start();
+    QFocusEvent focus(QEvent::FocusOut);
+    QApplication::sendEvent(&page, &focus);
+    release();
+    start();
+    QTest::mouseClick(&page, Qt::RightButton, Qt::NoModifier, end);
+    release();
+    start();
+    page.execute("MODE2D");
+    release();
+    EXPECT_EQ((page.view.project({60, 0}) / ratio).toPoint(), edge);
+    page.execute("MODE3D");
+    const auto frame = page.grab().toImage();
+    QTest::mousePress(&page, Qt::LeftButton, Qt::AltModifier, center);
+    movePointer(&page, end, Qt::LeftButton, Qt::AltModifier);
+    EXPECT_NE(page.grab().toImage(), frame);
+    QTest::mouseRelease(&page, Qt::LeftButton, Qt::AltModifier, end);
+    EXPECT_TRUE(page.ready());
+    EXPECT_EQ(page.session.revision(), revision);
 }
 } // namespace agentcad
