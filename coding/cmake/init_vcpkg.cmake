@@ -1,7 +1,8 @@
 set(vcpkg_dir "${PKG_TOOL_PATH}/vcpkg")
 set(overlay "${PKG_TOOL_PATH}/vcpkg-overlay")
 if(NOT EXISTS "${vcpkg_dir}/.vcpkg-root" OR
-   NOT EXISTS "${overlay}/triplets/${VCPKG_TRIPLET_NAME}.cmake")
+   NOT EXISTS "${overlay}/triplets/${VCPKG_TRIPLET_NAME}.cmake" OR
+   NOT EXISTS "${overlay}/ports/pybind11-headers/portfile.cmake")
     message(FATAL_ERROR "请先在仓库根目录执行 git submodule update --init --recursive")
 endif()
 if(NOT EXISTS "${vcpkg_dir}/vcpkg.exe")
@@ -16,8 +17,8 @@ set(VCPKG_MANIFEST_DIR "${PKG_TOOL_PATH}" CACHE PATH "vcpkg.json 所在路径")
 # 已有构建目录可能带有共享安装树的旧缓存，必须在载入工具链前切换到本工程的安装目录。
 set(VCPKG_INSTALLED_DIR "${VCPKG_INSTALLED_ROOT}" CACHE PATH "OCCT 宿主依赖安装树" FORCE)
 set(VCPKG_OVERLAY_TRIPLETS "${overlay}/triplets" CACHE PATH "自定义 triplet")
-set(VCPKG_OVERLAY_PORTS "${overlay}/ports" CACHE PATH "自定义 ports")
-list(PREPEND VCPKG_OVERLAY_PORTS "${PKG_TOOL_PATH}/ports")
+# vcpkg 会缓存端口列表。每次从子模块路径重新赋值，让旧构建目录也能移除失效的端口路径。
+set(VCPKG_OVERLAY_PORTS "${overlay}/ports")
 set(VCPKG_INSTALL_OPTIONS
     "--x-downloads-root=${3RD_VCPKG_PATH}/vcpkg_downloads"
     "--x-buildtrees-root=${3RD_VCPKG_PATH}/vcpkg_buildtrees"

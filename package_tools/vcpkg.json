@@ -8,7 +8,7 @@
     "qt-advanced-docking-system",
     "abseil",
     "gtest",
-    "agentcad-pybind11-headers"
+    "pybind11-headers"
   ],
   "features": {
     "occt": {

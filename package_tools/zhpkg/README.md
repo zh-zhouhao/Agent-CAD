@@ -36,7 +36,7 @@ try {
 
 ## 3　定位构建和运行问题
 
-- 先按[构建指南](../../README.md#dependencies)初始化 vcpkg 和 overlay 两个子模块。主清单管理公共依赖，`package_tools/ports` 提供本地头文件端口。
+- 先按[构建指南](../../README.md#dependencies)初始化 vcpkg 和 overlay 两个子模块。主清单声明依赖，`package_tools/vcpkg-overlay/ports` 统一管理自定义端口，包括 `pybind11-headers` 和 Qt 5 停靠库。
 - 安装目录为 `3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt`。下载和二进制缓存可复用。两个配置共用安装目录，建议统一包来源，切换时依次重新配置和构建。
 - CMake 配置输出的 `Agent-CAD kernel` 指明实际包路径。构建目录中的 `bin/<配置>/kernel-home.txt` 指向对应的运行库目录。正式版和调试版请分别用 `Start-Cad.ps1 -Configuration Release` 与 `Start-Cad.ps1 -Configuration Debug` 启动。
 - `3rd` 只存放本机依赖。更新时核对归档来源、哈希、依赖及许可，并同步调整安装脚本、CMake 和调试启动配置。

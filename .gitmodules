@@ -4,3 +4,4 @@
 [submodule "package_tools/vcpkg-overlay"]
 	path = package_tools/vcpkg-overlay
 	url = git@github.com:zh-zhouhao/vcpkg-overlay.git
+	branch = codex/pybind11-headers

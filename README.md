@@ -184,7 +184,9 @@ git submodule update --init --recursive
 git submodule status
 ```
 
-[.gitmodules](.gitmodules) 使用 SSH 地址。请确认本机 Git 已配置 SSH，且账号能访问 `package_tools/vcpkg` 和 `package_tools/vcpkg-overlay` 对应的仓库。**后者可能需要额外的读取权限**，其中包含 `x64-windows-md-zh` 和 Qt 5 版停靠库的自定义端口。若提示 `Repository not found`，请先向维护者确认访问权限或获取匹配的授权镜像。仅下载主仓库 ZIP 会缺少这些内容。
+[.gitmodules](.gitmodules) 使用 SSH 地址。请确认本机 Git 已配置 SSH，且账号能访问 `package_tools/vcpkg` 和 `package_tools/vcpkg-overlay` 对应的仓库。**后者可能需要额外的读取权限**，其中包含 `x64-windows-md-zh` 三元组、Qt 5 停靠库和 `pybind11-headers` 自定义端口。若提示 `Repository not found`，请先向维护者确认访问权限或获取匹配的授权镜像。仅下载主仓库 ZIP 会缺少这些内容。
+
+`pybind11-headers` 仅提供头文件，宿主仍使用本机 CPython 3.13。切换分支后请执行 `git submodule update --init --recursive`，以检出工程锁定的端口版本。
 
 ### 3. 选择 OCCT 依赖来源
 
