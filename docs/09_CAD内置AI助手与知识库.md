@@ -1,10 +1,36 @@
 # 09　CAD 内置 AI 助手与知识库
 
-[配置网关](#gateway) · [实操](#examples) · [孔位规范](#rules) · [数据范围](#privacy) · [排查](#faq) · [开发](#dev)
+[配置网关](#gateway) · [实操](#examples) · [孔位规范](#rules) · [数据范围](#privacy) · [排查](#faq) · [开发](#dev) · [动态操作注册表](14_AI助手工具注册与源码调用链.md)
 
 按 **Ctrl+Shift+I** 打开助手。所有对话都由模型理解，包括“画圆”“再减半”这样的短句。没有网关时仍可使用原生 CAD 命令、Python 控制台和插件。助手不会在网络失败时切换到本地意图识别。
 
 <a name="gateway"></a>
+
+## 0　模块关系与调用树
+
+AI 助手只通过统一操作目录调用能力。模型没有数据库指针，修改必须经过预览、确认、事务和复核。
+
+```mermaid
+flowchart TB
+    Panel[AssistantPanel] --> Workflow[AssistantWorkflow]
+    Workflow --> Runtime[AgentRuntime + ChatClient]
+    Workflow --> Catalog[操作注册表目录]
+    Runtime --> Tool[模型工具调用]
+    Tool --> Python[python/cad/_agent_tools.py]
+    Python --> Session[宿主事务]
+    Knowledge[knowledge 规则] --> Python
+```
+
+```text
+用户问题
+└─ AssistantWorkflow::start
+   └─ AgentRuntime
+      ├─ 请求模型并携带工具目录
+      ├─ _agent_tools.execute
+      ├─ 只读查询或生成预览方案
+      └─ 用户确认后 assistant_apply
+         └─ Python SDK 写入 + OCCT/Session 复核
+```
 
 ## 1　先验证模型能否使用工具
 
@@ -37,6 +63,7 @@
 | 可以这样问 | 核对结果 |
 | --- | --- |
 | 画一个圆，圆心 (50,30)，直径 30，放在零件层 | 预览半径 15。点“定位预览”查看位置，确认后创建圆及缺少的图层 |
+| 创建一个球体，球心 50,30,20，半径 15 | 切换三维模式显示球体预览，确认后创建 `3DSOLID` 并复核空间包围盒 |
 | 把刚画的圆缩小到当前半径的一半 | 核对旧半径 15、新半径 7.5、圆心不变，再确认 |
 | 这条线多长？这个闭合轮廓的面积是多少？ | 先点选目标。圆、线段和直线段多段线可测量，闭合多段线使用代数面积绝对值 |
 | 把选中的对象向右复制 10，再把副本移到轮廓层 | 两个独立方案各需确认一次。选集始终优先，操作副本前核对目标，必要时先取消、改选副本再发指令 |
@@ -51,7 +78,7 @@
 
 - 二维编辑按当前选集、最近操作对象、唯一候选的顺序定位。目标有歧义时请单选。单次移动、复制、改层仅处理一个支持的二维对象。
 - 每次确认形成独立事务，可以用 `UNDO` 撤销。取消后续步骤不会撤回先前确认的操作。若要整批撤销修孔和制表，使用下节的合并工具。
-- 三维目前开放只读检查。助手不会执行模型给出的任意脚本、命令名或文件路径。
+- 三维助手支持实体检查和已登记的三维建模操作。助手不会执行模型给出的任意脚本、命令名或文件路径。
 
 <a name="rules"></a>
 
@@ -143,8 +170,8 @@ sequenceDiagram
 | [网关传输](../coding/assistant/chat_client.cpp) · [协议](../coding/assistant/agent_protocol.cpp) | 每次请求超时 60 秒，响应限 256 KiB。Chat 使用 `tool_calls` 与 `tool_call_id`，Responses 从完整响应或 SSE 的 `response.completed` 读取 `function_call`，按 `call_id` 回传 `function_call_output` |
 | [运行时](../coding/assistant/agent_runtime.cpp) · [注册表](../coding/assistant/tool_registry.cpp) | 管理本轮调用、权限、上限、重复提交保护、取消和确认续跑。单次参数限 8192 字节，单次返回限 12000 字节。超限回传错误，禁止切断 JSON |
 | [宿主工作流](../coding/app/assistant/workflow.cpp) · [脚本桥](../coding/app/scripting/script_controller.cpp) | 绑定图纸、修订和选集，校验预览，确认后重取版本。等待网关时不占用图纸事务。查询和规划阶段在 C++ 回调中禁止写入及视图变更 |
-| [工具目录](../python/cad/_agent_tools.py) · [几何](../python/cad/_assistant_geometry.py) · [孔位](../python/cad/_assistant.py) | `agent_catalog` 无需图纸。`agent_tool` 验证参数并生成公开结果与私有方案。`assistant_apply` 只由确认入口调用 |
+| [统一操作注册表](../python/cad/_operation_registry.py) · [工具目录](../python/cad/_agent_tools.py) · [几何](../python/cad/_assistant_geometry.py) · [孔位](../python/cad/_assistant.py) | `agent_catalog` 从统一注册表读取可调用操作。`agent_tool` 验证参数并生成公开结果与私有方案。`assistant_apply` 只由确认入口调用 |
 
-新增只读工具时，在工具目录中实现处理函数并用 `_register` 注册，声明描述、标量参数和必填字段。模型可见的数据只放在 `_result` 的第二个参数里。新增修改工具时，用 `_change` 注册，配套实现预览、确认快照重算、事务写入及回读核验。模型不能传入目标句柄、命令或快照。
+新增 SDK 能力时，先在 `cad` 中提供稳定入口并登记 `sdk.*` 来源，再由助手操作通过 `source` 关联。新增只读工具时，在工具目录中实现处理函数并用 `_register` 注册，声明描述、标量参数和必填字段。模型可见的数据只放在 `_result` 的第二个参数里。新增修改工具时，用 `_change` 注册，配套实现预览、确认快照重算、事务写入及回读核验。插件可以使用 `cad.operation` 发布自己的动态操作。模型不能传入目标句柄、命令或快照。
 
 运行[助手集成测试](../coding/app/tests/assistant_test.cpp)时使用回环模拟网关。`Desktop.Workspace` 与 `Desktop.HighDpi` 都会覆盖助手，验证调用结果回传、未授权拒绝、确认与取消、写入回滚和撤销。实际网关兼容性请使用设置页的两项测试验证。

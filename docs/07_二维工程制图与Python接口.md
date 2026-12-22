@@ -1,5 +1,28 @@
 # 07　二维工程制图与 Python 接口
 
+## 0　模块关系与调用树
+
+标注、文字、块和阵列属于二维业务能力，最终都通过命令或 Python 编辑批次进入同一模型。
+
+```mermaid
+flowchart TB
+    UI[命令栏/工具栏/属性面板] --> Drafting[二维制图命令]
+    Python[cad.draw/cad.ops] --> Drafting
+    Drafting --> Session[Session]
+    Session --> Model[二维模型与块定义]
+    Model --> Canvas[显示与选择]
+    Session --> History[事务历史]
+```
+
+```text
+尺寸/文字/块/镜像/阵列
+└─ 命令解析或 cad.ops.execute
+   └─ Session::apply
+      ├─ 校验实体和图层
+      ├─ 提交一个编辑批次
+      └─ 更新属性、选择集和录制器
+```
+
 ## 1　先试一张带标注的图
 
 1. 用 [启动器](../build_tools/start_cad.bat) 新建图纸。按 **Ctrl+Shift+R**，运行 [dimensioned_plate.py](../python/examples/dimensioned_plate.py)。

@@ -2,6 +2,31 @@
 
 第一次使用建议从 **法兰 → 中心线 → 孔位表** 开始。三条命令分别负责生成零件、处理选集和输出数据。运行前新建空白图，随时可以用 **Ctrl+Z** 撤销最近一次写入。
 
+## 0　模块关系与调用树
+
+脚本是一次性业务自动化，插件是带清单、状态和命令入口的可管理扩展。二者都在 Python 宿主事务中运行。
+
+```mermaid
+flowchart LR
+    PluginManager[插件管理器] --> Controller[ScriptController]
+    Controller --> Host[python/cad/_host.py]
+    Host --> Registry[统一操作注册表]
+    Host --> Plugin[python/plugins]
+    Plugin --> SDK[cad SDK]
+    SDK --> Session[宿主事务]
+```
+
+```text
+加载插件
+└─ PluginManager
+   └─ ScriptController::manage(load)
+      └─ _host._load
+         ├─ runpy 执行入口
+         ├─ pending 收集命令/操作
+         ├─ 原子发布注册表
+         └─ 失败时清理本批注册
+```
+
 ## 1　运行入口
 
 用 [启动器](../build_tools/start_cad.bat) 打开 Agent-CAD。案例只依赖宿主提供的 `cad` 和 Python 标准库。请在宿主里运行，普通 Python 终端无法访问当前图纸。

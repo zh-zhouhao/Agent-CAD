@@ -2,6 +2,30 @@
 
 Agent-CAD · Windows x64 · Qt 5 · 默认使用 Open CASCADE
 
+## 0　模块关系与调用树
+
+二维命令和 Python API 共用同一个 Session 编辑入口，只有交互方式不同。
+
+```mermaid
+flowchart LR
+    Command[CAD 命令] --> Session[Session]
+    Python[Python cad.draw/cad.ops] --> Bridge[pybind11 回调]
+    Bridge --> Session
+    Session --> Core[二维编辑模型]
+    Core --> View[Canvas 与捕捉索引]
+    Session --> History[撤销/重做]
+```
+
+```text
+LINE/CIRCLE/PLINE 或 Python 绘图
+└─ Canvas::execute / ScriptController::execute
+   └─ Session::runCommand
+      ├─ 参数和图层校验
+      ├─ core::Edit 批次
+      ├─ 提交或回滚
+      └─ Canvas::refresh
+```
+
 ## 1　先画一块带长圆孔的安装板
 
 双击工程下的 `build_tools/start_cad.bat`，新建空白图，按 Ctrl+Shift+R 运行 `python/examples/drafting_tools.py`。宿主内置 CPython 和 `cad` 模块。直接用普通 Python 解释器运行脚本会缺少 `_cad_native`。

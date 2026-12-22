@@ -2,6 +2,30 @@
 
 按 **Ctrl+Shift+M**，或点 **Python → 绘图录制器**。录制器把当前图纸上成功提交的编辑写成可读的 Python 脚本。想试用已有成果，可直接跳到第 3 节，加载四孔板命令。
 
+## 0　模块关系与调用树
+
+录制器记录已经提交的业务操作，模板生成器只输出可复用的 Python 源码和插件清单。
+
+```mermaid
+flowchart LR
+    Canvas[Canvas/Session] --> Recorder[录制状态]
+    Recorder --> Template[DrawingTemplate]
+    Template --> Script[Python 模板]
+    Template --> Plugin[plugin.json + main.py]
+    Script --> Host[Python 宿主]
+    Plugin --> Host
+```
+
+```text
+开始录制
+└─ RecordingWindow
+   └─ Session 提供录制步骤
+      └─ ScriptController::manage(recording_source)
+         └─ _recording.build
+            ├─ 生成 .py
+            └─ 生成插件命令
+```
+
 ## 1　录一块四孔板
 
 1. 打开一张空白图，点“开始录制”。窗口收起，主窗口底部出现红色的录制状态和步数。

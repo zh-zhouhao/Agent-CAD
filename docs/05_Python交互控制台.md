@@ -4,6 +4,30 @@
 
 ![同一张图纸中，单行设置半径，多行用这个半径画三个圆](assets/python-console.png)
 
+## 0　模块关系与调用树
+
+控制台窗口与 CAD 原生命令窗口分开，提交时仍复用同一张图和同一事务边界。
+
+```mermaid
+flowchart TB
+    Console[PythonConsole] --> Controller[ScriptController]
+    Controller --> Engine[CPython Engine]
+    Engine --> Host[python/cad/_host.py]
+    Host --> SDK[cad SDK]
+    SDK --> Context[宿主 Context 回调]
+    Context --> Session[Session 事务]
+```
+
+```text
+单行 Enter / 多行 Ctrl+Enter
+└─ PythonConsole::run
+   └─ ScriptController::console
+      └─ ScriptController::execute
+         └─ engine.run
+            └─ cad._host.dispatch
+               └─ Session::runCommand
+```
+
 ## 1　按用途选择输入位置
 
 | 想做什么 | 在哪里操作 | 如何执行 |

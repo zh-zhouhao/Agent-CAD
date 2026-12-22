@@ -1,8 +1,34 @@
 # 10　从二维轮廓到三维实体
 
-Agent-CAD 由 Open CASCADE (OCCT) 负责三维实体建模。二维轮廓、标注、块定义和三维实体可以保存在同一个 `.agcad` 工程中。命令栏、三维菜单、Python 和绘图录制器共用编辑事务。
+Agent-CAD 由 Open CASCADE (OCCT) 负责三维实体建模。二维轮廓、标注、块定义和三维实体可以保存在同一个 `.agcad` 工程中。命令栏、三维菜单、Python、AI 助手和绘图录制器共用编辑事务。Python SDK 的三维入口会登记到[统一操作注册表](14_AI助手工具注册与源码调用链.md)，助手使用同一来源生成受控预览。
 
 > 需要保留图层、标注和块时请保存 `.agcad` 工程。只交换三维实体时，使用 **文件 → 导出 STEP 实体**。
+
+## 0　模块关系与调用树
+
+三维命令、Python SDK 和 AI 预览共享 OCCT 文档与事务，视图只负责显示已提交或临时预览。
+
+```mermaid
+flowchart TB
+    Entry[CAD命令 / Python / AI] --> Session[Session]
+    Session --> Document[occt::Document]
+    Document --> Kernel[Open CASCADE B-Rep]
+    Document --> Snapshot[ModelSnapshot]
+    Snapshot --> View[Viewport]
+    Document --> IO[AGCAD / STEP]
+    PythonSDK[统一操作注册表] -.来源关联.-> Entry
+```
+
+```text
+BOX/SPHERE/EXTRUDE 或 cad.draw.sphere
+└─ ScriptController / AssistantWorkflow
+   └─ Python SDK 或命令解析
+      └─ Session::apply
+         └─ occt::Document 创建实体
+            ├─ 生成 SolidInfo 和 bounds3d
+            ├─ 更新三维视图
+            └─ 失败时回滚整批事务
+```
 
 ## 1　先做一个通孔
 
@@ -100,6 +126,16 @@ with doc.transaction("单孔板"):
     print(plate.type, plate.bounds3d, plate.volume)
 
 cad.ops.execute("VISO")
+```
+
+AI 助手也可以调用已经登记的三维操作。输入「创建一个球体，球心 50,30,20，半径 15」后，助手会调用 `plan_draw_sphere` 生成三维预览。确认后使用 `cad.draw.sphere()` 写入实体，再读取 `bounds3d` 进行复核。
+
+```text
+plan_draw_sphere
+    ↓
+cad.draw.sphere((50, 30, 20), 15, layer="零件")
+    ↓
+OCCT B-Rep 球体
 ```
 
 - `cad.draw.sphere(center, radius, layer="0")` 和 `cad.draw.extrude(profile, height, layer="0")` 返回实体对象。所有基本体支持 `layer` 参数。

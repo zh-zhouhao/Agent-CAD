@@ -4,6 +4,33 @@
 
 **当前可以独立完成简单零件的建模、测量和 STEP 交换。** 以[四孔安装板](../python/examples/mounting_plate_3d.py)为例，可以建板、切孔、检查孔径和体积，保存后继续编辑。要把其中一个孔改成沉孔、给板边倒角、让工程图跟随板长更新，还需要补齐下面的功能。
 
+## 0　模块关系与调用树
+
+路线按“交互入口 → 特征业务 → 文档参数 → OCCT 内核 → 视图/交换”推进，每个阶段都要同时补齐 Python、AI 和测试入口。
+
+```mermaid
+flowchart LR
+    UI[三维 UI/命令] --> Feature[特征业务]
+    Python[Python SDK] --> Feature
+    AI[AI 工具] --> Feature
+    Feature --> Document[文档对象与参数]
+    Document --> OCCT[OCCT 几何内核]
+    OCCT --> View[视口]
+    OCCT --> Exchange[STEP/工程文件]
+    Tests[测试] -.覆盖.-> Feature
+```
+
+```text
+新增三维能力
+└─ 需求与验收
+   ├─ core/commands 定义编辑和参数
+   ├─ occt 实现几何与复核
+   ├─ Canvas 实现预览和交互
+   ├─ Python SDK 登记公开入口
+   ├─ AI 工具关联 SDK source
+   └─ 单元/集成/桌面测试 + 文档调用树
+```
+
 ## 1　当前可以完成什么
 
 | 使用场景 | 操作与边界 |
