@@ -4,6 +4,7 @@ from math import isfinite
 
 
 def _number(value, positive=False):
+    """内部辅助函数 _number，负责完成本模块的校验或数据转换。"""
     if isinstance(value, bool) or not isinstance(value, (float, int)) or not isfinite(value):
         raise ValueError("参数需要有限数值")
     if positive and value <= 0:
@@ -12,6 +13,7 @@ def _number(value, positive=False):
 
 
 def _parameters(steps, values):
+    """内部辅助函数 _parameters，负责完成本模块的校验或数据转换。"""
     rows = []
     points = [p for step in steps if step["op"] in ("line", "circle", "polyline", "arc", "box", "cylinder", "sphere")
               for p in step["points"]]
@@ -22,6 +24,7 @@ def _parameters(steps, values):
     stretch = not any(s["op"] in ("arc", "rotate", "rotate3d", "polar", "mirror", "define_block", "insert") for s in steps)
 
     def add(key, label, original, positive=False):
+        """执行 add 操作，并返回调用方需要的结果。"""
         value = _number(values.get(key, original), positive)
         rows.append(dict(key=key, label=label, original=original, value=value, positive=positive))
 
@@ -59,6 +62,7 @@ def _external(steps):
 
 
 def _binding(roles, ambiguous, names):
+    """内部辅助函数 _binding，负责完成本模块的校验或数据转换。"""
     if not roles:
         return []
     kinds = tuple(roles.values())
@@ -90,6 +94,7 @@ def _binding(roles, ambiguous, names):
 
 
 def _transform(rows):
+    """内部辅助函数 _transform，负责完成本模块的校验或数据转换。"""
     original = {p["key"]: p["original"] for p in rows}
     if "insert_x" not in original:
         return []
@@ -108,11 +113,13 @@ def _transform(rows):
 
 
 def _operations(steps, names, transform):
+    """内部辅助函数 _operations，负责完成本模块的校验或数据转换。"""
     layers = set()
     counts = Counter()
     lines = []
 
     def point(p):
+        """执行 point 操作，并返回调用方需要的结果。"""
         return ("point" if transform else "") + repr(tuple(p))
 
     for s in steps:
@@ -223,6 +230,7 @@ def _operations(steps, names, transform):
 
 
 def build(request):
+    """根据录制请求生成可执行的 Python 模板或插件源码。"""
     steps = request["steps"]
     if not steps:
         raise ValueError("没有可回放的编辑")

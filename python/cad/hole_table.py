@@ -19,10 +19,12 @@ def make_rows(values):
 
 
 def _title(rows):
+    """内部辅助函数 _title，负责完成本模块的校验或数据转换。"""
     return f"孔位表    /    {len(rows) - 1} 孔"
 
 
 def draw(rows, x, y, height):
+    """把结构化数据绘制到当前文档中。"""
     layer = cad.context.active_document.layers.ensure(LAYER)
     if layer.locked or not layer.visible:
         raise ValueError("请先显示并解锁孔位表图层")
@@ -55,6 +57,7 @@ def changes(doc, rows):
         return None
 
     def require(condition):
+        """执行 require 操作，并返回调用方需要的结果。"""
         if not condition:
             raise ValueError("孔位表层须只有一张同一组孔的完整表，且列宽充足。请先人工核对旧表")
 
@@ -71,9 +74,11 @@ def changes(doc, rows):
     step = 2.8 * h
 
     def near(a, b):
+        """执行 near 操作，并返回调用方需要的结果。"""
         return isclose(a, b, rel_tol=0, abs_tol=1e-7)
 
     def key(point):
+        """执行 key 操作，并返回调用方需要的结果。"""
         return tuple(round(v, 6) for v in point)
 
     require(h > 0 and near(y - y0, (len(rows) + 1) * step)

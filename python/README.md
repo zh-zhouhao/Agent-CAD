@@ -24,6 +24,37 @@
 
 工具入口供宿主编排使用。脚本和插件使用公开的 `cad` API。网关配置和测试见 [CAD 内置 AI 助手与知识库](../docs/09_CAD内置AI助手与知识库.md)。
 
+## 动态操作注册表
+
+`cad.operations.catalog()` 返回 Python SDK、插件和助手的统一能力目录。`source` 表示能力来源，`category` 表示 SDK、插件或助手分类。AI 目录由同一注册表筛选生成：
+
+```python
+import cad
+
+for item in cad.operations.catalog(ai_only=True):
+    print(item["name"], item["source"], item["parameters"])
+```
+
+插件命令使用 `@cad.command`，适合 CAD 命令栏和参数对话框。需要让模型直接调用的业务能力使用 `@cad.operation`，函数接收 `context` 并返回助手约定的结果。这样 SDK 能力与 AI 工具之间通过 `source` 建立可检查的关联，避免只新增 Python 函数却遗漏模型目录。详细调用树见 [14 AI 助手工具注册与源码调用链](../docs/14_AI助手工具注册与源码调用链.md)。
+
+```python
+import cad
+
+@cad.operation(
+    "plugin_check_wall",
+    "检查当前零件的最小壁厚",
+    parameters={
+        "type": "object",
+        "properties": {"minimum": {"type": "number", "minimum": 0}},
+        "required": ["minimum"],
+        "additionalProperties": False,
+    },
+)
+def check_wall(context):
+    minimum = context["arguments"]["minimum"]
+    return {"output": {"ok": True, "data": {"minimum": minimum}}, "detail": "壁厚检查完成"}
+```
+
 ## 在图纸里直接输入
 
 选择 **Python → Python 控制台**。在 `>>>` 后输入 `r = 5` 并回车，再输入 `r * 2`，结果应为 `10`。把下方代码粘到多行编辑器，按 Ctrl+Enter 执行。

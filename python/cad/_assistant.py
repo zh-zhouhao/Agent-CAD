@@ -10,10 +10,12 @@ from . import hole_table
 
 
 def _json(value):
+    """内部辅助函数 _json，负责完成本模块的校验或数据转换。"""
     return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
 
 
 def _number(rule, key, minimum=None):
+    """内部辅助函数 _number，负责完成本模块的校验或数据转换。"""
     value = rule[key]
     if type(value) not in (float, int) or not isfinite(value) or (minimum is not None and value < minimum):
         raise ValueError(f"规则参数无效 {key}")
@@ -22,6 +24,7 @@ def _number(rule, key, minimum=None):
 
 def _inspect(doc):
     # 只把固定类别的数量交给模型。图层名、文本、句柄、坐标、文件路径均留在本地。
+    """内部辅助函数 _inspect，负责完成本模块的校验或数据转换。"""
     types = {"CIRCLE", "LINE", "POLYLINE", "ARC", "INSERT", "TEXT", "DIMENSION", "3DSOLID"}
     counts = Counter(kind if kind in types else "OTHER" for kind in (e.type for e in doc.model_space))
     summary = dict(entities=counts.total(), layers=len(tuple(doc.layers)), selected=len(cad.context.selection),
@@ -31,6 +34,7 @@ def _inspect(doc):
 
 
 def _holes(doc, rule):
+    """内部辅助函数 _holes，负责完成本模块的校验或数据转换。"""
     if rule["scope"] == "selection":
         source = cad.context.selection
     elif rule["scope"] == "layer" and rule["layer"].strip():
@@ -47,6 +51,7 @@ def _holes(doc, rule):
 
 
 def _targets(rule):
+    """内部辅助函数 _targets，负责完成本模块的校验或数据转换。"""
     if not rule["layout"]:
         return []
     n = _number(rule, "count", 3)
@@ -59,6 +64,7 @@ def _targets(rule):
 
 
 def _check(doc, rule):
+    """内部辅助函数 _check，负责完成本模块的校验或数据转换。"""
     holes = _holes(doc, rule)
     diameter = _number(rule, "diameter", 1e-6)
     tol = _number(rule, "tolerance", 0)
@@ -93,6 +99,7 @@ def _check(doc, rule):
         rows.append([str(hole.id), [x, y, d], [*new_point, new_d]])
 
     def clearance(a, b):
+        """执行 clearance 操作，并返回调用方需要的结果。"""
         return dist(a[:2], b[:2]) - (a[2] + b[2]) / 2
 
     current_gaps = bad_gaps = 0
@@ -112,6 +119,7 @@ def _check(doc, rule):
 
 
 def _plan(doc, rule, intent):
+    """内部辅助函数 _plan，负责完成本模块的校验或数据转换。"""
     if intent not in ("check", "repair", "table", "repair_table"):
         raise ValueError("未开放的助手操作")
     rows, summary, notes = _check(doc, rule)
@@ -152,6 +160,7 @@ def _plan(doc, rule, intent):
 
 
 def dispatch(action, data):
+    """根据宿主动作分派查询、规划或确认请求。"""
     doc = cad.context.active_document
     if data.get("intent") in geometry.ACTIONS:
         return geometry.dispatch(doc, action, data)

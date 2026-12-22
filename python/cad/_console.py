@@ -13,6 +13,7 @@ class _Output(io.StringIO):
     """限制单次控制台输出，避免长循环的日志淹没 UI。"""
 
     def write(self, text):
+        """执行 write 操作，并返回调用方需要的结果。"""
         remaining = 65536 - self.tell()
         if remaining > 0:
             super().write(text[:remaining])
@@ -25,6 +26,7 @@ class _Output(io.StringIO):
 
 class _Console:
     def __init__(self):
+        """初始化 _Console 的运行时状态。"""
         self.generation = object()
         self.scope = {"__name__": "__main__", "cad": cad}
         self.sources = deque()
@@ -32,6 +34,7 @@ class _Console:
 
     def remember(self, key, source):
         # 为控制台中定义的函数保留近期源码，后续异常仍能指向原输入行。
+        """保存指定控制台会话的源码历史。"""
         self.counter += 1
         name = f"<Agent-CAD {key[:8]} [{self.counter}]>"
         while len(self.sources) >= 32:
@@ -41,6 +44,7 @@ class _Console:
         return name
 
     def display(self, value):
+        """把 Python 值转换为控制台可读文本。"""
         if value is not None:
             print(repr(value))
             self.scope["_"] = value
@@ -50,6 +54,7 @@ _sessions = {}
 
 
 def forget(key):
+    """清理指定控制台会话的历史状态。"""
     session = _sessions.pop(key, None)
     if session is not None:
         for name in session.sources:
@@ -58,6 +63,7 @@ def forget(key):
 
 
 def execute(key, mode, source):
+    """执行一个已注册的 CAD 操作或宿主动作。"""
     if mode not in ("line", "block") or not key:
         raise ValueError("无效的 Python 控制台请求")
     if key not in _sessions:
