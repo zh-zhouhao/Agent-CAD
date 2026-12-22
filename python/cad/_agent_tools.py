@@ -3,31 +3,36 @@ from math import isfinite
 
 import cad
 from . import _assistant as host
+from ._operation_registry import registry as operation_registry
 from ._assistant_geometry import ToolInputError
 
 
-_TOOLS = {}
 _NUMBER = {"type": "number", "minimum": -1e9, "maximum": 1e9}
 _LAYER = {"type": "string", "minLength": 1, "maxLength": 255}
 _TARGET = {"type": "string", "enum": ["auto", "selected", "circle"],
            "description": "明确指定选集用 selected，圆用 circle。auto 优先选集，再看最近对象或唯一对象。"}
 _XY = {"x": _NUMBER, "y": _NUMBER}
+_XYZ = {"x": _NUMBER, "y": _NUMBER, "z": _NUMBER}
 _ENDS = {k: _NUMBER for k in ("x1", "y1", "x2", "y2")}
 _SIZE = {"radius": _NUMBER, "diameter": _NUMBER}
 
 
-def _register(name, description, handler, properties=None, required=(), *, plan=False):
-    if name in _TOOLS:
-        raise ToolInputError(f"助手工具重复注册 {name}")
+def _register(name, description, handler, properties=None, required=(), *, plan=False, source="assistant"):
+    """把一个助手工具注册到统一操作注册表。"""
     schema = dict(type="object", properties=properties or {}, required=list(required), additionalProperties=False)
-    _TOOLS[name] = (dict(name=name, description=description, parameters=schema, plan=plan), handler)
+    if source != "assistant" and operation_registry.get(source) is None:
+        raise ToolInputError(f"助手操作缺少 SDK 来源 {source}")
+    operation_registry.register(name, description, schema, category="assistant", source=source,
+                                ai=True, plan=plan, handler=handler)
 
 
 def catalog():
-    return [definition for definition, _ in _TOOLS.values()]
+    """返回当前可供模型调用的助手操作目录。"""
+    return operation_registry.catalog(ai_only=True)
 
 
 def _validate(schema, args):
+    """按注册表中的参数 Schema 校验模型传入的工具参数。"""
     # 与发给模型的 Schema 共用字段表。只支持下面明确实现的标量类型，拒绝嵌套参数和隐藏字段。
     fields = schema["properties"]
     if not isinstance(args, dict) or not args.keys() <= fields.keys():
@@ -50,16 +55,19 @@ def _validate(schema, args):
 
 
 def _result(detail, data, *, focus="", proposal=None):
+    """构造只包含允许字段的助手工具结果。"""
     # 输出按允许字段组装，绝不把整个领域报告（含句柄、图纸文字或 stamp）交给网关。
     return dict(output=dict(ok=True, data=data), detail=detail, focus=focus, proposal=proposal)
 
 
 def _drawing(context, args):
+    """读取当前图纸的实体、图层和选集统计。"""
     report = host._inspect(cad.context.active_document)
     return _result(report["detail"], report["summary"])
 
 
 def _describe(context, args):
+    """执行受权限控制的图纸、图层、选集或对象查询。"""
     topic, field = args["topic"], args.get("field", "")
     if ((field and topic == "layers") or (field == "圆数" and topic != "drawing")
             or (topic == "drawing" and field not in ("", "圆数"))):
@@ -79,6 +87,7 @@ def _describe(context, args):
 
 
 def _solids(context, args):
+    """读取一个或两个选中三维实体的拓扑、体积和干涉摘要。"""
     parts = cad.context.selection
     if not 1 <= len(parts) <= 2 or any(e.type != "3DSOLID" for e in parts):
         raise ToolInputError("请在三维视图选择一个或两个实体。")
@@ -99,6 +108,7 @@ def _solids(context, args):
 
 
 def _rule(context):
+    """取得设置中已选择的知识库规则，缺少规则时阻止检查。"""
     rule = context.get("rule")
     if not rule:
         raise ToolInputError("请先在设置的“知识库与规则”中选定检查规则。")
@@ -106,6 +116,7 @@ def _rule(context):
 
 
 def _rule_data(context):
+    """根据细节权限筛选可返回给模型的知识库规则字段。"""
     rule = _rule(context)
     keys = ["scope", "diameter", "tolerance", "gap", "layout"]
     if rule["layout"]:
@@ -116,18 +127,22 @@ def _rule_data(context):
 
 
 def _knowledge(context, args):
+    """返回当前知识库规则的引用和结构化摘要。"""
     rule = _rule(context)
     return _result(rule["citation"], _rule_data(context))
 
 
 def _holes(context, args):
+    """调用本机孔位检查服务，并返回规则引用和检查摘要。"""
     rule = _rule(context)
     report = host.dispatch("assistant_plan", dict(intent="check", rule=rule))
     return _result(rule["citation"] + "\n" + report["detail"], dict(report["summary"], rule=_rule_data(context)))
 
 
 def _planner(operation):
+    """为指定修改意图创建统一的预览、快照和确认提案处理器。"""
     def plan(context, args):
+        """校验操作参数，生成待确认的本地图纸修改方案。"""
         if operation == "draw_circle":
             if ("radius" in args) == ("diameter" in args):
                 raise ToolInputError("半径和直径必须且只能给出一项。")
@@ -161,14 +176,18 @@ _register("read_rule", "读取用户在知识库中选定的孔位规范和公�
 _register("check_holes", "按当前规则检查孔位、直径和净距。blocked 表示需人工处理。", _holes)
 
 # 每个操作独立声明参数，避免使用任意键值的通用命令入口。
-def _change(operation, description, properties=None, required=()):
-    _register("plan_" + operation, "预览并等待确认。" + description, _planner(operation), properties, required, plan=True)
+def _change(operation, description, properties=None, required=(), *, source="assistant"):
+    """声明一个带预览和确认阶段的助手修改操作。"""
+    _register("plan_" + operation, "预览并等待确认。" + description, _planner(operation), properties, required,
+              plan=True, source=source)
 
 
 _change("draw_circle", "绘制二维圆。x、y 为圆心，radius 和 diameter 二选一。省略图层时用 0 层。",
-        {**_XY, **_SIZE, "layer": _LAYER}, _XY)
-_change("draw_line", "按起点和终点绘制直线。", {**_ENDS, "layer": _LAYER}, _ENDS)
-_change("draw_rectangle", "按两个对角点绘制矩形。", {**_ENDS, "layer": _LAYER}, _ENDS)
+        {**_XY, **_SIZE, "layer": _LAYER}, _XY, source="sdk.draw.circle")
+_change("draw_sphere", "绘制三维球体。x、y、z 为球心，radius 为半径。省略图层时用 0 层。",
+        {**_XYZ, "radius": _NUMBER, "layer": _LAYER}, tuple(_XYZ), source="sdk.draw.sphere")
+_change("draw_line", "按起点和终点绘制直线。", {**_ENDS, "layer": _LAYER}, _ENDS, source="sdk.draw.line")
+_change("draw_rectangle", "按两个对角点绘制矩形。", {**_ENDS, "layer": _LAYER}, _ENDS, source="sdk.draw.rectangle")
 _change("resize_circle", "修改当前圆。半径、直径、半径倍数 factor、半径增量 delta 四选一。",
         {**_SIZE, "factor": _NUMBER, "delta": _NUMBER})
 _change("set_center", "修改当前圆的圆心。", _XY, _XY)
@@ -182,7 +201,11 @@ _change("repair_table", "按选定规则修正异常孔并更新孔位表，合�
 
 
 def execute(context):
-    definition, handler = _TOOLS[context["name"]]
+    """查找注册操作、校验参数并执行对应的助手或插件 handler。"""
+    definition = operation_registry.resolve(context["name"])
+    if definition is None or not definition["ai"] or definition["handler"] is None:
+        raise ToolInputError("该操作没有开放给助手")
+    handler = definition["handler"]
     args = context["arguments"]
     try:
         _validate(definition["parameters"], args)

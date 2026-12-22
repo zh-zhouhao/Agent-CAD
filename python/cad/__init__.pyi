@@ -184,8 +184,25 @@ class _CommandResult(Protocol):
 class _Operations:
     def execute(self, name: str, **params: object) -> _CommandResult: ...
 
-def command(name: str, *, parameters: dict[str, tuple[str, float, bool]] | None = ...) -> Callable[[_Command], _Command]: ...
+class OperationDefinition(TypedDict):
+    name: str
+    description: str
+    parameters: dict[str, object]
+    category: str
+    source: str
+    ai: bool
+    plan: bool
+
+class _OperationRegistry:
+    def catalog(self, *, ai_only: bool = ..., category: str | None = ..., source: str | None = ...) -> list[OperationDefinition]: ...
+    def get(self, name: str) -> OperationDefinition | None: ...
+
+def command(name: str, *, parameters: dict[str, tuple[str, float, bool]] | None = ...,
+            description: str = ...) -> Callable[[_Command], _Command]: ...
+def operation(name: str, description: str, parameters: dict[str, object] | None = ...,
+              *, ai: bool = ..., plan: bool = ...) -> Callable[[Callable[..., object]], Callable[..., object]]: ...
 context: _Context
 draw: _Draw
 ops: _Operations
 snap: _Snap
+operations: _OperationRegistry

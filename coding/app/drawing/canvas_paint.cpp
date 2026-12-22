@@ -260,6 +260,30 @@ void Canvas::paintEvent(QPaintEvent *)
                 p.drawText(QPointF(12, 68), "请在 AI 助手点击“定位预览”查看完整圆");
             }
         }
+        if (assistantSphere_)
+        {
+            const auto &sphere = *assistantSphere_;
+            const auto center = project(sphere.center);
+            const Point3d edge{sphere.center.x + sphere.radius * std::cos(angles_.azimuth),
+                               sphere.center.y + sphere.radius * std::sin(angles_.azimuth), sphere.center.z};
+            const double radius = QLineF(center, project(edge)).length();
+            const QRectF bounds(center - QPointF(radius, radius), QSizeF(2 * radius, 2 * radius));
+            const QColor green("#77ebae");
+            if (bounds.intersects(rect()) && radius <= 4.0 * std::max(width(), height()))
+            {
+                p.setPen(QPen(green, 2, Qt::DashLine));
+                p.drawEllipse(center, radius, radius);
+                p.setPen(QPen(green, 1.5));
+                p.drawLine(center - QPointF(7, 0), center + QPointF(7, 0));
+                p.drawLine(center - QPointF(0, 7), center + QPointF(0, 7));
+                p.drawText(center + QPointF(10, -10), QString("预览  球 R%1").arg(sphere.radius, 0, 'g', 10));
+            }
+            if (radius < 4 || !QRectF(rect()).contains(bounds))
+            {
+                p.setPen(green);
+                p.drawText(QPointF(12, 68), "请在 AI 助手点击“定位预览”查看完整球体");
+            }
+        }
         if (!points_.empty() && tool_ != Tool::Fillet)
         {
             p.setPen(QPen(QColor("#60d8ed"), 1.3, Qt::DashLine));

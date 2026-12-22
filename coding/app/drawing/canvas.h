@@ -99,11 +99,13 @@ public:
 
     /// 清空未完成的交互工具输入、拾取点和临时预览。
     void cancelPreview();
-    /// 更新助手预览用的圆或多段线及原半径，随后重绘。
+    /// 更新助手预览用的二维圆、三维球体或多段线及原半径，随后重绘。
     /// @param circle 可选的圆预览。
     /// @param path 多段线预览。
     /// @param originalRadius 供对比显示的原圆半径。
-    void setAssistantPreview(std::optional<Circle> circle = {}, Polyline path = {}, double originalRadius = 0);
+    /// @param sphere 可选的三维球体预览。
+    void setAssistantPreview(std::optional<Circle> circle = {}, Polyline path = {}, double originalRadius = 0,
+                             std::optional<Sphere> sphere = {});
     /// 调整取景，使当前助手方案的预览几何可见。
     void locateAssistantPreview();
 
@@ -289,6 +291,7 @@ private:
     std::optional<Point3d> preview_;
     // 与交互命令隔离。重绘、缩放和平移只改变投影，预览不进入模型、选择集或捕捉索引。
     std::optional<Circle> assistantCircle_;
+    std::optional<Sphere> assistantSphere_;
     Polyline assistantPath_;
     double assistantOriginalRadius_ = 0;
     std::optional<QPoint> box_, pan_;

@@ -16,8 +16,9 @@ ScriptController::ScriptController() : library_(QCoreApplication::applicationDir
         throw std::runtime_error(("无法加载 cad_python.dll，请检查宿主版本及 CPython 3.13 运行库。\n" + library_.errorString()).toStdString());
 
     const auto root = QCoreApplication::applicationDirPath() + "/python";
-    for (const auto *file : {"/cad/__init__.py", "/cad/_host.py", "/cad/_console.py", "/cad/_recording.py", "/cad/hole_table.py",
-                             "/cad/_assistant.py", "/cad/_assistant_geometry.py", "/cad/_agent_tools.py"})
+    for (const auto *file : {"/cad/__init__.py", "/cad/_operation_registry.py", "/cad/_host.py", "/cad/_console.py",
+                             "/cad/_recording.py", "/cad/hole_table.py", "/cad/_assistant.py", "/cad/_assistant_geometry.py",
+                             "/cad/_agent_tools.py"})
         if (!QFileInfo(root + file).isFile())
             throw std::runtime_error(("缺少宿主 Python 模块 " + root + file).toStdString());
 

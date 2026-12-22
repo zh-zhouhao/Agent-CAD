@@ -88,6 +88,10 @@ TEST(PythonContract, SpatialScriptAndConsole)
     // 参数 code 为待执行的 Python 源码。
     auto run = [&](const std::wstring &code) { return engine->run("console:block:contract", code, &host); };
     const auto console = run(LR"PY(
+sdk_names = {item["name"] for item in cad.operations.catalog()}
+assert "sdk.draw.sphere" in sdk_names and "sdk.draw.circle" in sdk_names
+ai_catalog = {item["name"]: item for item in cad.operations.catalog(ai_only=True)}
+assert ai_catalog["plan_draw_sphere"]["source"] == "sdk.draw.sphere"
 b = cad.draw.box((1,2,3), 4,5,6)
 assert b.type == "3DSOLID" and b.bounds3d == ((1,2,3),(5,7,9)) and b.volume is None
 s = cad.ops.execute("SPHERE", center=(2,3,4), radius=3).entity

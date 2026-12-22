@@ -241,6 +241,7 @@ void AssistantWorkflow::start(const QJsonObject &rule, const QString &task, cons
     }
 }
 
+/// 把 Python 工具返回的二维或三维预览转换成画布临时几何。
 void AssistantWorkflow::showGeometry(const QJsonObject &shape)
 {
     if (shape.isEmpty() || !page_)
@@ -252,7 +253,19 @@ void AssistantWorkflow::showGeometry(const QJsonObject &shape)
             throw std::runtime_error("预览坐标无效。");
         return Point3d{xy.at(0).toDouble(), xy.at(1).toDouble()};
     };
-    if (shape.contains("center"))
+    if (shape.value("kind") == "sphere")
+    {
+        const auto center = shape.value("center").toArray();
+        if (center.size() != 3 || !shape.value("radius").isDouble())
+            throw std::runtime_error("球体预览参数无效。");
+        page_->setAssistantPreview({}, {}, 0,
+                                   Sphere{{center.at(0).toDouble(), center.at(1).toDouble(), center.at(2).toDouble()},
+                                          shape.value("radius").toDouble()});
+        // 球体只有在空间视图中才能正确表达深度。预览生成后立即切换，
+        // 用户无需额外点击“定位预览”才能看到三维助手方案。
+        page_->locateAssistantPreview();
+    }
+    else if (shape.contains("center"))
         page_->setAssistantPreview(Circle{point(shape["center"]), shape["radius"].toDouble()}, {}, shape["original_radius"].toDouble());
     else
     {

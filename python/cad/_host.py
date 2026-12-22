@@ -9,10 +9,12 @@ import runpy
 
 import cad
 from . import _agent_tools, _assistant, _console, _recording
+from ._operation_registry import registry as operation_registry
 
 _plugins = {}
 _commands = {}
 _pending = None
+_pending_operations = None
 _reserved = {"INTERFERE", "ROTATE3D", "SCALE3D", "EDIT3D", "BOX", "CYLINDER", "SPHERE", "EXTRUDE", "UNION", "SUBTRACT", "INTERSECT",
              "ZOOM_SELECTION", "ISOLATEOBJECTS", "HIDEOBJECTS", "SHOWALL",
              "CHECK3D", "DIST3D", "FACEINFO", "EDGEINFO", "VERTEXINFO",
@@ -25,6 +27,7 @@ _reserved = {"INTERFERE", "ROTATE3D", "SCALE3D", "EDIT3D", "BOX", "CYLINDER", "S
 
 
 def _command_name(name):
+    """规范化并校验插件命令名，避免覆盖原生命令或其他插件。"""
     key = name.upper()
     if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", key):
         raise ValueError("命令名必须以英文字母开头，最多 64 个英文字母、数字或下划线")
@@ -34,6 +37,7 @@ def _command_name(name):
 
 
 def _schema(parameters):
+    """把插件参数元组转换为宿主内部的已校验参数记录。"""
     if parameters is None:
         return {}
     if not isinstance(parameters, dict):
@@ -50,7 +54,9 @@ def _schema(parameters):
 
 
 def _run_command(name, values=None):
-    fn, schema = _commands[name]
+    """按命令参数 Schema 设置本次 Python 调用参数，并执行插件命令。"""
+    record = _commands[name]
+    fn, schema = record["fn"], record["schema"]
     if values is not None and (not isinstance(values, dict) or values.keys() != schema.keys()):
         raise ValueError("命令参数不完整或已过期")
     # 对话框只负责收集数值。执行前再次校验，失败时不得进入插件函数。
@@ -62,8 +68,10 @@ def _run_command(name, values=None):
         raise TypeError("插件命令必须返回 None")
 
 
-def register(name, parameters=None):
+def register(name, parameters=None, *, description=""):
+    """创建插件命令装饰器，并把命令元数据暂存到当前插件加载批次。"""
     def decorate(fn):
+        """校验插件函数并登记命令，插件入口失败时不会发布本次结果。"""
         if _pending is None:
             raise RuntimeError("只能在插件注册期间声明命令")
         key = _command_name(name)
@@ -73,13 +81,43 @@ def register(name, parameters=None):
                 or inspect.iscoroutinefunction(fn) or inspect.isgeneratorfunction(fn)
                 or inspect.isasyncgenfunction(fn)):
             raise TypeError("仅支持零参数同步函数")
-        _pending[key] = fn, _schema(parameters)
+        _pending[key] = dict(fn=fn, schema=_schema(parameters),
+                             description=description.strip() or (inspect.getdoc(fn) or key))
         return fn
     return decorate
 
 
+def register_operation(name, description, parameters=None, *, ai=True, plan=False):
+    """创建插件动态操作装饰器，并延迟到插件加载成功后发布。"""
+    def decorate(fn):
+        """校验动态操作函数并保存其执行器，等待插件批次提交。"""
+        if _pending_operations is None:
+            raise RuntimeError("只能在插件注册期间声明操作")
+        if not inspect.isfunction(fn) or inspect.signature(fn).parameters.keys() != {"context"}:
+            raise TypeError("动态操作必须是只接收 context 参数的同步函数")
+        if name in _pending_operations:
+            raise ValueError(f"操作已存在 {name}")
+        _pending_operations[name] = dict(description=description, parameters=parameters,
+                                         ai=ai, plan=plan, handler=fn)
+        return fn
+    return decorate
+
+
+def _command_schema(schema):
+    """把插件命令的界面参数描述转换为统一注册表使用的 JSON Schema。"""
+    properties = {}
+    required = []
+    for key, row in schema.items():
+        properties[key] = {"type": "number", "description": row["label"],
+                           "minimum": 0 if row["positive"] else -1e9, "maximum": 1e9}
+        required.append(key)
+    return {"type": "object", "properties": properties, "required": required,
+            "additionalProperties": False}
+
+
 def _load(path):
-    global _pending
+    """加载一个插件清单，并在入口成功后原子发布命令和动态操作。"""
+    global _pending, _pending_operations
     manifest = Path(path).resolve(strict=True)
     fields = json.loads(manifest.read_text(encoding="utf-8-sig"))
     for key in ("id", "version", "name", "entry"):
@@ -99,19 +137,36 @@ def _load(path):
         raise ValueError("清单标识已变更")
     # 注册阶段没有文档写入权。只有入口全部执行成功后才发布这一批命令。
     _pending = {}
+    _pending_operations = {}
+    published = []
     try:
         runpy.run_path(str(entry), run_name="cad_plugin_" + key)
-        if not _pending:
-            raise ValueError("插件没有注册命令")
+        if not _pending and not _pending_operations:
+            raise ValueError("插件没有注册命令或动态操作")
+        for name, record in _pending.items():
+            operation_registry.register(name, record["description"], _command_schema(record["schema"]),
+                                        category="plugin", source=f"plugin:{key}", ai=False, plan=False)
+            published.append(name)
+        for name, record in _pending_operations.items():
+            operation_registry.register(name, record["description"], record["parameters"],
+                                        category="plugin", source=f"plugin:{key}", ai=record["ai"],
+                                        plan=record["plan"], handler=record["handler"])
+            published.append(name)
         record = dict(id=key, name=fields["name"], version=fields["version"],
                       path=str(manifest), enabled=True, commands=list(_pending))
         _plugins[key] = record
         _commands.update(_pending)
+    except BaseException:
+        for name in published:
+            operation_registry.unregister(name)
+        raise
     finally:
         _pending = None
+        _pending_operations = None
 
 
 def dispatch(action, argument):
+    """在 Python 宿主内分派控制台、插件、脚本和助手请求。"""
     stream = io.StringIO()
     with redirect_stdout(stream), redirect_stderr(stream):
         if action.startswith("console:"):
@@ -122,8 +177,11 @@ def dispatch(action, argument):
             # 工具元数据与文档无关，构造首轮请求不读取图纸。
             return {"ok": True, "output": json.dumps(_agent_tools.catalog(), ensure_ascii=False),
                     "plugins": list(_plugins.values())}
+        if action == "operation_catalog":
+            return {"ok": True, "output": json.dumps(operation_registry.catalog(), ensure_ascii=False),
+                    "plugins": list(_plugins.values())}
         if action == "command_parameters":
-            schema = _commands[argument][1]
+            schema = _commands[argument]["schema"]
             return {"ok": True, "output": json.dumps(list(schema.values()), ensure_ascii=False),
                     "plugins": list(_plugins.values())}
         if action == "recording_source":
@@ -142,6 +200,9 @@ def dispatch(action, argument):
             if plugin["enabled"]:
                 for name in plugin["commands"]:
                     _commands.pop(name, None)
+                    operation_registry.unregister(name)
+                for definition in operation_registry.catalog(source=f"plugin:{plugin['id']}"):
+                    operation_registry.unregister(definition["name"])
                 plugin["enabled"] = False
         elif action in ("script", "command", "parameterized_command", "recording_play",
                          "assistant_plan", "assistant_apply", "agent_tool"):

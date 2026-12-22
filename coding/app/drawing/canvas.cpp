@@ -117,17 +117,20 @@ void Canvas::leaveEvent(QEvent *event)
     QWidget::leaveEvent(event);
 }
 
-/// 更新助手预览用的圆或多段线及原半径，随后重绘。
+/// 更新助手预览用的二维圆、三维球体或多段线及原半径，随后重绘。
 /// @param circle 可选的圆预览。
 /// @param path 多段线预览。
 /// @param originalRadius 供对比显示的原圆半径。
-void Canvas::setAssistantPreview(std::optional<Circle> circle, Polyline path, double originalRadius)
+/// @param sphere 可选的三维球体预览。
+void Canvas::setAssistantPreview(std::optional<Circle> circle, Polyline path, double originalRadius,
+                                 std::optional<Sphere> sphere)
 {
     if (circle)
         validatePlanar(*circle);
     if (!path.points.empty())
         validatePlanar(path);
     assistantCircle_ = circle;
+    assistantSphere_ = sphere;
     assistantOriginalRadius_ = originalRadius;
     assistantPath_ = std::move(path);
     update();
@@ -136,15 +139,28 @@ void Canvas::setAssistantPreview(std::optional<Circle> circle, Polyline path, do
 /// 调整取景，使当前助手方案的预览几何可见。
 void Canvas::locateAssistantPreview()
 {
-    if ((!assistantCircle_ && assistantPath_.points.empty()) || !ready())
+    if ((!assistantCircle_ && !assistantSphere_ && assistantPath_.points.empty()) || !ready())
         return;
     try
     {
-        if (spatial_)
+        if (assistantSphere_)
+        {
+            if (!spatial_)
+                switchMode(true);
+        }
+        else if (spatial_)
             switchMode(false);
         QPointF center;
         double radius = 0;
-        if (assistantCircle_)
+        if (assistantSphere_)
+        {
+            const auto &sphere = *assistantSphere_;
+            center = view.project(sphere.center);
+            const Point3d edge{sphere.center.x + sphere.radius * std::cos(angles_.azimuth),
+                               sphere.center.y + sphere.radius * std::sin(angles_.azimuth), sphere.center.z};
+            radius = QLineF(center, view.project(edge)).length();
+        }
+        else if (assistantCircle_)
         {
             const auto &circle = *assistantCircle_;
             center = view.project(circle.center);

@@ -7,7 +7,7 @@ import cad
 
 
 ACTIONS = {"describe", "resize_circle", "set_center", "move", "copy", "set_layer",
-           "draw_circle", "draw_line", "draw_rectangle", "create_layer"}
+           "draw_circle", "draw_sphere", "draw_line", "draw_rectangle", "create_layer"}
 _NAMES = {"CIRCLE": "圆", "LINE": "直线", "POLYLINE": "多段线", "ARC": "圆弧", "INSERT": "块参照",
           "TEXT": "文字", "DIMENSION": "标注"}
 
@@ -17,12 +17,14 @@ class ToolInputError(ValueError):
 
 
 def _number(value):
+    """校验助手传入的有限数值，并限制其绝对值范围。"""
     if type(value) not in (int, float) or not isfinite(value) or abs(value) > 1e9:
         raise ToolInputError("请输入绝对值不超过 10 亿的有限数字。")
     return float(value)
 
 
 def _radius(center, value):
+    """校验半径，并拒绝在当前坐标下无法可靠表示的极小圆。"""
     radius = _number(value)
     if radius <= 1e-9 or any(v + radius == v or v - radius == v for v in center):
         raise ToolInputError("半径必须大于零，且在该圆心位置可精确表示。")
@@ -30,6 +32,7 @@ def _radius(center, value):
 
 
 def _layer(doc, name):
+    """校验目标图层状态，并返回图层名和是否需要新建的标记。"""
     if (not isinstance(name, str) or not name or name != name.strip() or not name.isprintable()
             or len(name.encode("utf-16-le")) > 510 or any(c in name for c in '<>/\\":;?*|=,')):
         raise ToolInputError("图层名无效，请使用普通图层名称。")
@@ -42,19 +45,28 @@ def _layer(doc, name):
 
 
 def _point(x, y):
+    """校验二维坐标并转换为浮点数。"""
     return _number(x), _number(y)
 
 
+def _point3(x, y, z):
+    """校验三维坐标并转换为浮点数。"""
+    return _number(x), _number(y), _number(z)
+
+
 def _xy(point):
+    """把二维坐标格式化为助手面板使用的短文本。"""
     return f"({point[0]:.15g}, {point[1]:.15g})"
 
 
 def _label(entity, *, identity=True):
+    """把实体类型、句柄和图层组合成用户可读的标签。"""
     tag = f" #{entity.id:X}" if identity else ""
     return f"{_NAMES.get(entity.type, entity.type)}{tag}  ·  图层“{entity.layer}”"
 
 
 def _resolve(doc, focus, target):
+    """按当前选集、焦点或唯一对象解析助手操作目标。"""
     # 优先使用明确选择。焦点由宿主绑定到当前图及版本，严禁从模型或对话文本解析实体句柄。
     if target not in ("auto", "circle", "selected"):
         raise ToolInputError("请在画布上选择目标对象。")
@@ -79,12 +91,14 @@ def _resolve(doc, focus, target):
 
 
 def _path_length(obj):
+    """计算直线段多段线的开放长度或闭合周长。"""
     pts = obj.points
     length = sum(dist(a, b) for a, b in zip(pts, pts[1:]))
     return length + (dist(pts[-1], pts[0]) if obj.closed else 0)
 
 
 def _describe_one(e):
+    """生成单个实体的本地详情文本，不直接暴露给模型。"""
     head = _label(e, identity=False)
     if not e.planar:
         return head + "  ·  非平面对象"
@@ -139,6 +153,7 @@ def _measure(obj, field):
 
 
 def _describe(doc, topic, focus, field):
+    """按查询主题读取图纸、图层、选集或单个对象的摘要。"""
     if topic == "drawing":
         counts = Counter(_NAMES.get(e.type, e.type) for e in doc.model_space)
         detail = f"模型空间 {counts.total()} 个对象，{len(tuple(doc.layers))} 层，已选 {len(cad.context.selection)} 个。"
@@ -169,6 +184,7 @@ def _describe(doc, topic, focus, field):
 
 
 def _shape(e):
+    """提取助手支持编辑的二维实体几何快照。"""
     if not e.planar:
         raise ToolInputError("请选择二维平面对象。")
     if e.type == "CIRCLE":
@@ -181,6 +197,7 @@ def _shape(e):
 
 
 def _shift(shape, dx, dy):
+    """按二维位移生成几何快照副本，不修改原对象。"""
     if "center" in shape:
         x, y = shape["center"]
         return dict(center=_point(x+dx, y+dy), radius=shape["radius"])
@@ -188,11 +205,13 @@ def _shift(shape, dx, dy):
 
 
 def _require(args, *fields):
+    """要求参数集合与操作定义完全一致，拒绝隐藏字段和遗漏字段。"""
     if set(args) != set(fields):
         raise ToolInputError("操作参数不完整或包含多余字段，请补充目标和尺寸。")
 
 
 def _draw(intent, args):
+    """根据绘制意图计算几何预览、图层和用户可读的说明。"""
     layer = args.pop("layer", "0")
     if intent == "draw_circle":
         _require(args, "x", "y", "radius")
@@ -200,6 +219,12 @@ def _draw(intent, args):
         radius = _radius(center, args["radius"])
         return (dict(center=center, radius=radius), layer, "圆",
                 f"圆心 {_xy(center)}  ·  半径 {radius:.15g}  ·  直径 {2*radius:.15g}")
+    if intent == "draw_sphere":
+        _require(args, "x", "y", "z", "radius")
+        center = _point3(args["x"], args["y"], args["z"])
+        radius = _radius(center, args["radius"])
+        return (dict(kind="sphere", center=center, radius=radius), layer, "球体",
+                f"球心 ({center[0]:.15g}, {center[1]:.15g}, {center[2]:.15g})  ·  半径 {radius:.15g}")
     _require(args, "x1", "y1", "x2", "y2")
     x, y, u, v = (_number(args[k]) for k in ("x1", "y1", "x2", "y2"))
     if intent == "draw_rectangle":
@@ -216,6 +241,7 @@ def _draw(intent, args):
 
 
 def _edit(intent, args, obj, before):
+    """根据编辑意图计算目标几何、图层和确认前说明。"""
     layer = obj.layer
     if intent == "resize_circle":
         if len(args) != 1 or not set(args) <= {"radius", "diameter", "factor", "delta"}:
@@ -248,8 +274,11 @@ def _edit(intent, args, obj, before):
 
 
 def _write(intent, obj, shape, name, args):
+    """把已通过校验的几何方案提交到 Python SDK。"""
     if intent == "draw_circle":
         return cad.draw.circle(shape["center"], shape["radius"], layer=name)
+    if intent == "draw_sphere":
+        return cad.draw.sphere(shape["center"], shape["radius"], layer=name)
     if intent == "draw_line":
         return cad.draw.line(*shape["points"], layer=name)
     if intent == "draw_rectangle":
@@ -272,6 +301,7 @@ def _write(intent, obj, shape, name, args):
 
 
 def dispatch(doc, action, data):
+    """执行助手的规划或确认动作，并返回预览快照或复核结果。"""
     intent = data["intent"]
     if intent not in ACTIONS or not isinstance(data.get("args"), dict):
         raise ToolInputError("无效的几何操作。")
@@ -340,8 +370,19 @@ def dispatch(doc, action, data):
             return dict(detail=note)
         result = _write(intent, obj, after, name, args)
         actual = doc.entity(result.id)
-        expected = obj.type if obj else {"draw_circle": "CIRCLE", "draw_line": "LINE", "draw_rectangle": "POLYLINE"}[intent]
-        if actual.type != expected or actual.layer != name or _shape(actual) != after:
+        expected = obj.type if obj else {"draw_circle": "CIRCLE", "draw_sphere": "3DSOLID",
+                                         "draw_line": "LINE", "draw_rectangle": "POLYLINE"}[intent]
+        if intent == "draw_sphere":
+            expected_low = tuple(value - after["radius"] for value in after["center"])
+            expected_high = tuple(value + after["radius"] for value in after["center"])
+            actual_bounds = actual.bounds3d
+            valid_shape = actual_bounds is not None and all(
+                abs(actual_bounds[0][index] - expected_low[index]) <= 1e-8 and
+                abs(actual_bounds[1][index] - expected_high[index]) <= 1e-8
+                for index in range(3))
+        else:
+            valid_shape = _shape(actual) == after
+        if actual.type != expected or actual.layer != name or not valid_shape:
             raise RuntimeError("绘圆复核失败" if intent == "draw_circle" else "编辑结果复核失败")
         if intent == "copy" and (_shape(obj) != before or obj.layer != name):
             raise RuntimeError("复制后原对象已变化。")

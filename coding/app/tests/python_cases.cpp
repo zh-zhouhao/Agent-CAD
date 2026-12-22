@@ -54,6 +54,8 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     check(1, "__init__.py");
     ASSERT_TRUE(QDir(stage.path()).mkpath("python/cad"));
     ASSERT_TRUE(copy("python/cad/__init__.py"));
+    check(1, "_operation_registry.py");
+    ASSERT_TRUE(copy("python/cad/_operation_registry.py"));
     check(1, "_host.py");
 
     ASSERT_TRUE(copy("python/cad/_host.py"));

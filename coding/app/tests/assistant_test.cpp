@@ -996,6 +996,45 @@ TEST_F(CadAssistant, CircleOnBlankDrawingPreviewsCancelsAndCommitsOneUndoablePro
     EXPECT_EQ(firstDifference(drawn, s.model()), "");
 }
 
+/// 验证统一操作注册表能够把 Python SDK 的球体入口暴露给助手，并完成空间预览、确认和复核。
+TEST_F(CadAssistant, SphereUsesSdkOperationSourceAndCommitsVerifiedSolid)
+{
+    TestGateway gateway;
+    ASSERT_TRUE(gateway.listen(QHostAddress::LocalHost, 0));
+    const auto reply = invokeReply("plan_draw_sphere", {{"x", 50}, {"y", 30}, {"z", 20}, {"radius", 15}, {"layer", "零件"}});
+    gateway.autoFinish = true;
+    gateway.replies << reply << reply;
+    field("endpoint")->setText(QString("http://127.0.0.1:%1").arg(gateway.serverPort()));
+    field("model")->setText("local-model");
+    panel->findChild<QCheckBox *>("ai.consent")->setChecked(true);
+    panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText("创建一个球体，球心 50,30,20，半径 15，放在零件图层。");
+    panel->findChild<QComboBox *>("ai.knowledge")->setCurrentIndex(-1);
+
+    button("send")->click();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return confirm->isEnabled() || button("send")->isEnabled(); }, 5000));
+    ASSERT_TRUE(confirm->isEnabled()) << output->toPlainText().toStdString();
+    EXPECT_TRUE(page->spatialMode());
+    EXPECT_TRUE(output->toPlainText().contains("球心 (50, 30, 20)"));
+    EXPECT_TRUE(output->toPlainText().contains("半径 15"));
+    EXPECT_TRUE(gateway.bodies.first().contains("plan_draw_sphere"));
+
+    confirm->click();
+    ASSERT_TRUE(settled());
+    ASSERT_TRUE(output->toPlainText().contains("绘制并复核 1 个球体")) << output->toPlainText().toStdString();
+    ASSERT_EQ(page->session.model().entities.size(), 1u);
+    const auto &item = page->session.model().entities.begin()->second;
+    const auto *solid = std::get_if<SolidInfo>(&item.geometry);
+    ASSERT_TRUE(solid && solid->extents);
+    EXPECT_NEAR(solid->extents->minimum.x, 35, 1e-8);
+    EXPECT_NEAR(solid->extents->minimum.y, 15, 1e-8);
+    EXPECT_NEAR(solid->extents->minimum.z, 5, 1e-8);
+    EXPECT_NEAR(solid->extents->maximum.x, 65, 1e-8);
+    EXPECT_NEAR(solid->extents->maximum.y, 45, 1e-8);
+    EXPECT_NEAR(solid->extents->maximum.z, 35, 1e-8);
+    page->execute("UNDO");
+    EXPECT_TRUE(page->session.model().entities.empty());
+}
+
 /// 验证 Responses 绘圆服从对话模式、选集和方案有效性。
 TEST_F(CadAssistant, CircleViaResponsesRespectsChatModeSelectionAndInvalidation)
 {
