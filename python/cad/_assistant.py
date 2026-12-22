@@ -1,4 +1,4 @@
-"""助手本地工具。模型可建议操作和制图参数，图纸校验、方案、执行与复核留在宿主。"""
+"""助手工具宿主。自然语言理解由模型完成，本模块只提供受控读取、规划、执行和复核。"""
 from collections import Counter
 from itertools import combinations
 import json
@@ -6,7 +6,6 @@ from math import cos, dist, isfinite, radians, sin, tau
 
 import cad
 from . import _assistant_geometry as geometry
-from . import _assistant_intents as intents
 from . import hole_table
 
 
@@ -23,7 +22,7 @@ def _number(rule, key, minimum=None):
 
 def _inspect(doc):
     # 只把固定类别的数量交给模型。图层名、文本、句柄、坐标、文件路径均留在本地。
-    types = {"CIRCLE", "LINE", "POLYLINE", "ARC", "INSERT", "TEXT", "DIMENSION"}
+    types = {"CIRCLE", "LINE", "POLYLINE", "ARC", "INSERT", "TEXT", "DIMENSION", "3DSOLID"}
     counts = Counter(kind if kind in types else "OTHER" for kind in (e.type for e in doc.model_space))
     summary = dict(entities=counts.total(), layers=len(tuple(doc.layers)), selected=len(cad.context.selection),
                    types=dict(counts))
@@ -154,17 +153,6 @@ def _plan(doc, rule, intent):
 
 def dispatch(action, data):
     doc = cad.context.active_document
-    if action == "assistant_read":
-        # 本地短句只返回受约束的意图，不附带真实对象信息，也不进入网络历史。
-        route = intents.route(data.get("task", ""), data.get("draft"))
-        if route:
-            intent, args = route
-            if any(type(v) is float and not isfinite(v) for v in args.values()):
-                raise ValueError("数字超出范围，请检查输入。")
-            if intent in ("reply", "clarify"):
-                return dict(detail=args.pop("detail"), draft=args)
-            return dict(detail="", intent=intent, args=args)
-        return _inspect(doc)
     if data.get("intent") in geometry.ACTIONS:
         return geometry.dispatch(doc, action, data)
     rule, intent = data["rule"], data["intent"]

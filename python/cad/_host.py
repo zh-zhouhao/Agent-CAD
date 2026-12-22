@@ -8,7 +8,7 @@ import re
 import runpy
 
 import cad
-from . import _assistant, _console, _recording
+from . import _agent_tools, _assistant, _console, _recording
 
 _plugins = {}
 _commands = {}
@@ -118,6 +118,10 @@ def dispatch(action, argument):
             _, mode, key = action.split(":", 2)
             ok, output = _console.execute(key, mode, argument)
             return {"ok": ok, "output": output, "plugins": list(_plugins.values())}
+        if action == "agent_catalog":
+            # 工具元数据与文档无关，构造首轮请求不读取图纸。
+            return {"ok": True, "output": json.dumps(_agent_tools.catalog(), ensure_ascii=False),
+                    "plugins": list(_plugins.values())}
         if action == "command_parameters":
             schema = _commands[argument][1]
             return {"ok": True, "output": json.dumps(list(schema.values()), ensure_ascii=False),
@@ -140,12 +144,16 @@ def dispatch(action, argument):
                     _commands.pop(name, None)
                 plugin["enabled"] = False
         elif action in ("script", "command", "parameterized_command", "recording_play",
-                        "assistant_read", "assistant_plan", "assistant_apply"):
+                         "assistant_plan", "assistant_apply", "agent_tool"):
             cad._generation = object()
             cad._rejected = False
             try:
                 if action.startswith("assistant_"):
                     print(json.dumps(_assistant.dispatch(action, json.loads(argument)), ensure_ascii=False, allow_nan=False))
+                elif action == "agent_tool":
+                    payload = json.loads(argument)
+                    result = _agent_tools.execute(payload)
+                    print(json.dumps(result, ensure_ascii=False, allow_nan=False))
                 elif action == "script":
                     runpy.run_path(str(Path(argument).resolve(strict=True)), run_name="__main__")
                 elif action == "recording_play":

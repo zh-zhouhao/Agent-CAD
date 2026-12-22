@@ -17,7 +17,7 @@ ScriptController::ScriptController() : library_(QCoreApplication::applicationDir
 
     const auto root = QCoreApplication::applicationDirPath() + "/python";
     for (const auto *file : {"/cad/__init__.py", "/cad/_host.py", "/cad/_console.py", "/cad/_recording.py", "/cad/hole_table.py",
-                             "/cad/_assistant.py", "/cad/_assistant_geometry.py", "/cad/_assistant_intents.py"})
+                             "/cad/_assistant.py", "/cad/_assistant_geometry.py", "/cad/_agent_tools.py"})
         if (!QFileInfo(root + file).isFile())
             throw std::runtime_error(("缺少宿主 Python 模块 " + root + file).toStdString());
 
@@ -104,6 +104,13 @@ QString ScriptController::manage(const std::string &action, const QString &argum
 QString ScriptController::execute(Canvas &canvas, const std::string &action, const QString &argument)
 {
     auto &session = canvas.session;
+    // 工具查询与规划共用只读上下文。即使将来新增的 Python 工具误用写接口，宿主也拒绝执行。
+    const bool planning = action == "agent_tool" || action == "assistant_plan";
+    const auto requireWrite = [planning]
+    {
+        if (planning)
+            throw std::logic_error("助手查询与规划阶段不能改变图纸或视图");
+    };
     bool fit = false;
     std::optional<ViewAngles> orientation;
     QStringList objectCommands;
@@ -122,6 +129,7 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                              // 参数 batch 为脚本请求执行的编辑批次。
                              [&](const auto &batch)
                              {
+                                 requireWrite();
                                  snaps.reset();
                                  const auto ids = session.apply(batch);
                                  for (std::size_t i = 0; i < batch.size(); ++i)
@@ -132,6 +140,7 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                              // 登记全图缩放请求，实际相机调整留到脚本提交成功后。
                              [&]
                              {
+                                 requireWrite();
                                  fit = true;
                                  if (!objectCommands.empty())
                                      objectCommands << "ZOOM_EXTENTS";
@@ -141,6 +150,7 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                              // value 为该字段的新值。
                              [&](const auto &ids, auto field, const auto &value)
                              {
+                                 requireWrite();
                                  snaps.reset();
                                  return session.setGeometry(ids, field, value);
                              },
@@ -149,6 +159,7 @@ QString ScriptController::execute(Canvas &canvas, const std::string &action, con
                              // 参数 name 为脚本传入的视图名。
                              [&](const std::string &name)
                              {
+                                 requireWrite();
                                  const auto token = QString::fromStdString(name);
                                  if (auto preset = input::viewPreset(token))
                                      orientation = preset;

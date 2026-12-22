@@ -27,3 +27,5 @@
 *.pfx
 *.env
 **/*Activation*
+__pycache__/
+*.pyc

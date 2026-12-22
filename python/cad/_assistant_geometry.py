@@ -12,27 +12,31 @@ _NAMES = {"CIRCLE": "圆", "LINE": "直线", "POLYLINE": "多段线", "ARC": "�
           "TEXT": "文字", "DIMENSION": "标注"}
 
 
+class ToolInputError(ValueError):
+    """只携带可返回网关的参数或消歧提示，禁止包含句柄、坐标及图纸原文。"""
+
+
 def _number(value):
     if type(value) not in (int, float) or not isfinite(value) or abs(value) > 1e9:
-        raise ValueError("请输入绝对值不超过 10 亿的有限数字。")
+        raise ToolInputError("请输入绝对值不超过 10 亿的有限数字。")
     return float(value)
 
 
 def _radius(center, value):
     radius = _number(value)
     if radius <= 1e-9 or any(v + radius == v or v - radius == v for v in center):
-        raise ValueError("半径必须大于零，且在该圆心位置可精确表示。")
+        raise ToolInputError("半径必须大于零，且在该圆心位置可精确表示。")
     return radius
 
 
 def _layer(doc, name):
     if (not isinstance(name, str) or not name or name != name.strip() or not name.isprintable()
             or len(name.encode("utf-16-le")) > 510 or any(c in name for c in '<>/\\":;?*|=,')):
-        raise ValueError("图层名无效，请使用普通图层名称。")
+        raise ToolInputError("图层名无效，请使用普通图层名称。")
     layer = doc.layers.get(name)
     if layer is not None:
         if layer.locked or not layer.visible:
-            raise ValueError(f"图层“{layer.name}”已锁定、隐藏或冻结，请先核对图层状态。")
+            raise ToolInputError("目标图层已锁定、隐藏或冻结，请先核对图层状态。")
         return layer.name, False
     return name, True
 
@@ -45,31 +49,32 @@ def _xy(point):
     return f"({point[0]:.15g}, {point[1]:.15g})"
 
 
-def _label(entity):
-    return f"{_NAMES.get(entity.type, entity.type)} #{entity.id:X}  ·  图层“{entity.layer}”"
+def _label(entity, *, identity=True):
+    tag = f" #{entity.id:X}" if identity else ""
+    return f"{_NAMES.get(entity.type, entity.type)}{tag}  ·  图层“{entity.layer}”"
 
 
 def _resolve(doc, focus, target):
     # 优先使用明确选择。焦点由宿主绑定到当前图及版本，严禁从模型或对话文本解析实体句柄。
     if target not in ("auto", "circle", "selected"):
-        raise ValueError("请在画布上选择目标对象。")
+        raise ToolInputError("请在画布上选择目标对象。")
     selected = cad.context.selection
     if selected:
         if len(selected) != 1:
-            raise ValueError(f"已选 {len(selected)} 个对象，请只选一个目标后重试。")
+            raise ToolInputError(f"已选 {len(selected)} 个对象，请只选一个目标后重试。")
         obj = selected[0]
     elif target == "selected":
-        raise ValueError("当前没有选择对象，请先在画布上点选。")
+        raise ToolInputError("当前没有选择对象，请先在画布上点选。")
     elif focus:
         obj = doc.entity(int(focus))
     else:
         candidates = [e for e in doc.model_space if target != "circle" or e.type == "CIRCLE"]
         if len(candidates) != 1:
             kind = "圆" if target == "circle" else "对象"
-            raise ValueError(f"图中有 {len(candidates)} 个{kind}，请先点选一个目标{kind}，再重试。")
+            raise ToolInputError(f"图中有 {len(candidates)} 个{kind}，请先点选一个目标{kind}，再重试。")
         obj = candidates[0]
     if target == "circle" and obj.type != "CIRCLE":
-        raise ValueError("当前对象不是圆，请在画布上选中要操作的圆。")
+        raise ToolInputError("当前对象不是圆，请在画布上选中要操作的圆。")
     return obj
 
 
@@ -80,7 +85,7 @@ def _path_length(obj):
 
 
 def _describe_one(e):
-    head = _label(e)
+    head = _label(e, identity=False)
     if not e.planar:
         return head + "  ·  非平面对象"
     if e.type == "CIRCLE":
@@ -156,20 +161,20 @@ def _describe(doc, topic, focus, field):
     elif topic in ("object", "circle"):
         obj = _resolve(doc, focus, "circle" if topic == "circle" else "auto")
     else:
-        raise ValueError("请选择图纸、图层、选集或单个对象进行查询。")
+        raise ToolInputError("请选择图纸、图层、选集或单个对象进行查询。")
     return dict(detail=_measure(obj, field), focus=str(obj.id))
 
 
 def _shape(e):
     if not e.planar:
-        raise ValueError("请选择二维平面对象。")
+        raise ToolInputError("请选择二维平面对象。")
     if e.type == "CIRCLE":
         return dict(center=e.center, radius=e.radius)
     if e.type == "LINE":
         return dict(points=(e.start, e.end), closed=False)
     if e.type == "POLYLINE":
         return dict(points=e.points, closed=e.closed)
-    raise ValueError("当前只支持编辑二维圆、直线和直线段多段线。")
+    raise ToolInputError("当前只支持编辑二维圆、直线和直线段多段线。")
 
 
 def _shift(shape, dx, dy):
@@ -181,7 +186,7 @@ def _shift(shape, dx, dy):
 
 def _require(args, *fields):
     if set(args) != set(fields):
-        raise ValueError("操作参数不完整或包含多余字段，请补充目标和尺寸。")
+        raise ToolInputError("操作参数不完整或包含多余字段，请补充目标和尺寸。")
 
 
 def _draw(intent, args):
@@ -197,12 +202,12 @@ def _draw(intent, args):
     if intent == "draw_rectangle":
         w, h = abs(u-x), abs(v-y)
         if min(w, h) <= 1e-9:
-            raise ValueError("矩形需要两个不同的对角点，长度和高度均需大于零。")
+            raise ToolInputError("矩形需要两个不同的对角点，长度和高度均需大于零。")
         return (dict(points=((x, y), (u, y), (u, v), (x, v)), closed=True), layer, "矩形",
                 f"对角点 {_xy((x, y))} 和 {_xy((u, v))}\n长度 {w:.15g}  ·  高度 {h:.15g}")
     length = dist((x, y), (u, v))
     if length <= 1e-9:
-        raise ValueError("直线的两端点不能重合。")
+        raise ToolInputError("直线的两端点不能重合。")
     return (dict(points=((x, y), (u, v)), closed=False), layer, "直线",
             f"起点 {_xy((x, y))}  ·  终点 {_xy((u, v))}  ·  长度 {length:.10g}")
 
@@ -211,7 +216,7 @@ def _edit(intent, args, obj, before):
     layer = obj.layer
     if intent == "resize_circle":
         if len(args) != 1 or not set(args) <= {"radius", "diameter", "factor", "delta"}:
-            raise ValueError("请给定半径、直径、缩放倍数或半径增量中的一项。")
+            raise ToolInputError("请给定半径、直径、缩放倍数或半径增量中的一项。")
         key, value = next(iter(args.items()))
         number, old = _number(value), before["radius"]
         new = {"radius": number, "diameter": number/2, "factor": old*number, "delta": old+number}[key]
@@ -229,10 +234,10 @@ def _edit(intent, args, obj, before):
     _require(args, "dx", "dy")
     dx, dy = _number(args["dx"]), _number(args["dy"])
     if dist((0, 0), (dx, dy)) <= 1e-9:
-        raise ValueError("请提供非零位移。")
+        raise ToolInputError("请提供非零位移。")
     result = _shift(before, dx, dy)
     if result == before:
-        raise ValueError("位移过小，无法在当前位置可靠表示。")
+        raise ToolInputError("位移过小，无法在当前位置可靠表示。")
     if "center" in result:
         _radius(result["center"], result["radius"])
     verb = "移动" if intent == "move" else "复制 1 份，原对象保留"
@@ -259,21 +264,21 @@ def _write(intent, obj, shape, name, args):
                 raise RuntimeError("复制结果不符合预期。")
             return result.entity
     else:
-        raise ValueError("未开放的编辑动作。")
+        raise ToolInputError("未开放的编辑动作。")
     return obj
 
 
 def dispatch(doc, action, data):
     intent = data["intent"]
     if intent not in ACTIONS or not isinstance(data.get("args"), dict):
-        raise ValueError("无效的几何操作。")
+        raise ToolInputError("无效的几何操作。")
     args = data["args"].copy()
     focus = data.get("focus")
     if intent == "describe":
         field = args.pop("field", "")
         _require(args, "topic")
         if action != "assistant_plan":
-            raise ValueError("查询不允许执行写入。")
+            raise ToolInputError("查询不允许执行写入。")
         return _describe(doc, args["topic"], focus, field)
 
     obj = before = after = None
@@ -289,14 +294,14 @@ def dispatch(doc, action, data):
         if not create:
             if action == "assistant_plan":
                 return dict(detail=f"图层“{name}”已经存在。")
-            raise ValueError("图层已经存在，请重新预览。")
+            raise ToolInputError("图层已经存在，请重新预览。")
         detail, note = f"新建图层“{name}”，保留当前绘制图层。", f"已新建图层“{name}”。"
     else:
         target = "circle" if intent in ("resize_circle", "set_center") else args.pop("target", "auto")
         obj = _resolve(doc, focus, target)
         before = _shape(obj)
         if "points" in before and len(before["points"]) > 2048:
-            raise ValueError("多段线过长，请使用原生命令。")
+            raise ToolInputError("多段线过长，请使用原生命令。")
         if intent != "copy":
             _layer(doc, obj.layer)
         after, name, change = _edit(intent, args, obj, before)
@@ -304,7 +309,7 @@ def dispatch(doc, action, data):
         if before == after and name == obj.layer:
             if action == "assistant_plan":
                 return dict(detail="目标已是指定值，无需修改。", focus=str(obj.id))
-            raise ValueError("目标已变化，请重新预览。")
+            raise ToolInputError("目标已变化，请重新预览。")
         detail = f"{_label(obj)}\n{change}"
         if intent == "set_layer":
             detail += f"\n{'新建并移至' if create else '移至'}图层“{name}”。"
@@ -320,7 +325,7 @@ def dispatch(doc, action, data):
         preview = dict(after, original_radius=before["radius"]) if intent == "resize_circle" else after
         return dict(detail=detail, stamp=stamp, preview=preview)
     if action != "assistant_apply" or data.get("stamp") != stamp:
-        raise ValueError("方案已变化，请重新预览。")
+        raise ToolInputError("方案已变化，请重新预览。")
 
     with doc.transaction("助手确认二维编辑"):
         doc.layers.ensure(name)

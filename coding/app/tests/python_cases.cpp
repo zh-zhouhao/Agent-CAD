@@ -67,8 +67,8 @@ TEST(DesktopStartup, RequiresPythonAndImportsCadBeforeEditing)
     ASSERT_TRUE(copy("python/cad/_assistant.py"));
     check(1, "_assistant_geometry.py");
     ASSERT_TRUE(copy("python/cad/_assistant_geometry.py"));
-    check(1, "_assistant_intents.py");
-    ASSERT_TRUE(copy("python/cad/_assistant_intents.py"));
+    check(1, "_agent_tools.py");
+    ASSERT_TRUE(copy("python/cad/_agent_tools.py"));
 
     // 即使文件齐全也必须能执行导入。故障定位应保留 Python 异常原因。
     ASSERT_TRUE(QFile::remove(stage.filePath("python/cad/_host.py")));
