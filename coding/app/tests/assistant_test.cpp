@@ -105,7 +105,11 @@ public:
                                     return respond(replies.takeFirst());
                                 // 只有测试明确设置的默认收尾才自动答复；其他空队列模拟网络等待。
                                 if (autoFinish && request["messages"].toArray().last().toObject()["role"] == "tool")
-                                    respond(modelReply("工具结果已收到。"));
+                                {
+                                    const auto message = request["messages"].toArray().last().toObject();
+                                    const auto data = QJsonDocument::fromJson(message["content"].toString().toUtf8()).object();
+                                    respond(modelReply(data.value("code").toString("工具结果已收到。")));
+                                }
                             });
                 });
     }
@@ -1365,6 +1369,82 @@ TEST_F(CadAssistant, LimitsRoundsRejectsDuplicateIdsAndDoesNotReplayConfirmedEdi
     EXPECT_FALSE(confirm->isEnabled());
     EXPECT_TRUE(output->toPlainText().contains("不要重复提交"));
     ASSERT_EQ(page->session.model().entities.size(), 1u);
+}
+
+TEST_F(CadAssistant, SyntheticProbeChecksToolRoundTripWithoutDrawingOrConversation)
+{
+    connectModel();
+    sample();
+    auto *result = panel->findChild<QLabel *>("ai.testResult");
+    auto *test = button("testTools");
+    ASSERT_TRUE(test && result);
+    panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText("未发送的私有内容");
+    button("settings")->click();
+    model.replies << invokeReply("cad_probe");
+    test->click();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return test->isEnabled(); }, 5000));
+    EXPECT_TRUE(result->text().contains("工具测试成功")) << result->text().toStdString();
+    ASSERT_EQ(model.bodies.size(), 2);
+    for (const auto &body : model.bodies)
+    {
+        EXPECT_FALSE(body.contains("未发送的私有内容") || body.contains("螺栓孔") || body.contains("read_drawing"));
+        EXPECT_EQ(QJsonDocument::fromJson(body).object()["tools"].toArray().size(), 1);
+    }
+    model.replies << modelReply("你好");
+    test->click();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return test->isEnabled(); }, 5000));
+    EXPECT_TRUE(result->text().contains("未验证工具回传"));
+}
+
+TEST_F(CadAssistant, TwoPlansRequireTwoApprovalsAndCancellingKeepsOnlyCommittedChanges)
+{
+    connectModel();
+    ASSERT_TRUE(askModel("创建图层再画圆", invokeReply("plan_create_layer", {{"layer", "零件"}})));
+    model.replies << invokeReply("plan_draw_circle", {{"x", 0}, {"y", 0}, {"radius", 1}, {"layer", "零件"}}, "next");
+    approve();
+    ASSERT_TRUE(confirm->isEnabled());
+    EXPECT_EQ(page->session.model().layers.size(), 2u);
+    EXPECT_TRUE(page->session.model().entities.empty());
+    button("cancel")->click();
+    EXPECT_TRUE(output->toPlainText().contains("已确认的修改仍然保留"));
+    EXPECT_TRUE(page->session.model().entities.empty());
+    page->execute("UNDO");
+    EXPECT_EQ(page->session.model().layers.size(), 1u);
+}
+
+TEST_F(CadAssistant, RejectsMixedPlansAndCancelsInFlightOnDocumentChange)
+{
+    connectModel();
+    const auto call = functionCall("plan_create_layer", {{"layer", "新建"}}, "write");
+    EXPECT_FALSE(askModel("读图并建层", callsReply({call, functionCall("read_drawing")})));
+    ASSERT_EQ(model.bodies.size(), 2);
+    EXPECT_TRUE(model.bodies.last().contains("单独提出一个修改方案"));
+    EXPECT_FALSE(page->session.modified());
+    model.autoFinish = false;
+    model.replies << invokeReply("read_drawing");
+    panel->findChild<QPlainTextEdit *>("ai.task")->setPlainText("等待读图结果");
+    button("send")->click();
+    ASSERT_TRUE(QTest::qWaitFor([&] { return model.bodies.size() == 4; }, 5000));
+    run("cad.draw.line((0,0),(1,1))");
+    EXPECT_TRUE(button("send")->isEnabled());
+    EXPECT_FALSE(confirm->isEnabled());
+    EXPECT_TRUE(output->toPlainText().contains("已变化"));
+}
+
+TEST_F(CadAssistant, QueryAndPlanningCannotWriteThroughTheScriptBridge)
+{
+    run(R"PY(
+from cad import _agent_tools
+original = _agent_tools.execute
+def attempt_write(payload):
+    cad.draw.circle((1,1), 3)
+    return {"detail": "unsafe"}
+_agent_tools.execute = attempt_write
+)PY");
+    EXPECT_THROW(window.scripts.execute(*page, "agent_tool", "{}"), std::runtime_error);
+    run("_agent_tools.execute = original");
+    EXPECT_TRUE(page->session.model().entities.empty());
+    EXPECT_FALSE(page->session.modified());
 }
 
 TEST_F(CadAssistant, InspectsSelectedSolidsWithoutWritingOrDisclosingPositions)

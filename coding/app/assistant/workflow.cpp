@@ -11,7 +11,7 @@ QString diagnosis(const std::exception &error)
 {
     // pybind11 可能附带 Python 栈和绝对路径。面板只显示首行业务诊断。
     auto text = QString::fromUtf8(error.what()).section('\n', 0, 0).trimmed();
-    for (const auto *prefix : {"ValueError: ", "RuntimeError: ", "ReferenceError: "})
+    for (const auto *prefix : {"ValueError: ", "RuntimeError: ", "ReferenceError: ", "ToolInputError: "})
         if (text.startsWith(prefix))
             return text.mid(int(qstrlen(prefix)));
     return text.left(2000);
@@ -168,7 +168,10 @@ assistant::ToolExecution AssistantWorkflow::agentTool(const QString &name, const
     }
     else if (!report.value("focus").toString().isEmpty())
         focus(report);
-    return {report.value("output").toObject(), report.value("detail").toString(), !proposal.isEmpty()};
+    const auto output = report.value("output").toObject();
+    const auto data = output.value("data").toObject();
+    const bool local = data.value("displayed_locally").toBool() || data.value("blocked").toBool() || !output.value("ok").toBool();
+    return {output, report.value("detail").toString(), !proposal.isEmpty(), local};
 }
 
 void AssistantWorkflow::agentEvent(const assistant::AgentEvent &event)
@@ -183,7 +186,7 @@ void AssistantWorkflow::agentEvent(const assistant::AgentEvent &event)
         break;
     case Kind::ToolFinished:
         if (trace)
-            trace(event.tool, event.text);
+            trace(event.important ? Trace::LocalResult : Trace::Optional, event.tool, event.text);
         break;
     case Kind::ConfirmationRequired:
         publish(State::Preview, event.text);
@@ -299,7 +302,7 @@ void AssistantWorkflow::confirm()
     selection_ = page_->session.selection();
     focus(result);
     if (trace)
-        trace("已执行并复核", result.value("detail").toString());
+        trace(Trace::Applied, {}, result.value("detail").toString());
     runtime_.resume({{"ok", true}, {"applied", true}, {"verified", true}, {"operation", approved.value("intent")}});
 }
 } // namespace agentcad

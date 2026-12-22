@@ -151,6 +151,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
         cancel_->setVisible(canCancel);
         cancel_->setEnabled(canCancel);
         test_->setEnabled(idle);
+        testTools_->setEnabled(idle && !testing_);
         status_->setText(idle      ? (chatOnly_->isChecked() ? "仅对话  ·  不读取图纸" : "Enter 发送  ·  Shift + Enter 换行")
                          : preview ? "尚未写入"
                                    : message);
@@ -163,11 +164,11 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
         tabs_->setCurrentIndex(1);
         testResult_->setText("请核对网关并勾选发送授权，返回对话后重试。");
     };
-    flow_.trace = [this](const QString &speaker, const QString &message)
+    flow_.trace = [this](AssistantWorkflow::Trace kind, const QString &name, const QString &message)
     {
-        const bool applied = speaker == "已执行并复核";
-        if (applied || showTools_->isChecked())
-            appendMessage(applied ? speaker : "工具 · " + speaker, message, applied ? QColor("#7be8ba") : QColor("#d5b8ff"));
+        const bool applied = kind == AssistantWorkflow::Trace::Applied;
+        if (kind != AssistantWorkflow::Trace::Optional || showTools_->isChecked())
+            appendMessage(applied ? "已执行并复核" : "工具 · " + name, message, applied ? QColor("#7be8ba") : QColor("#d5b8ff"));
     };
     connect(tabs_, &QTabWidget::currentChanged, this,
             // 切换对话与设置页面时同步确认、取消和连接测试状态。

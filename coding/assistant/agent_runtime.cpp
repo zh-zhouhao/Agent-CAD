@@ -25,10 +25,10 @@ QJsonObject bounded(const QJsonObject &output)
 }
 } // namespace
 
-void AgentRuntime::notify(Kind kind, const QString &text, const QString &tool)
+void AgentRuntime::notify(Kind kind, const QString &text, const QString &tool, bool important)
 {
     if (event)
-        event({kind, text, tool});
+        event({kind, text, tool, important});
 }
 
 void AgentRuntime::start(const Connection &connection, const QString &instructions, QJsonArray history, ToolRegistry registry, ToolExecutor executor,
@@ -156,7 +156,7 @@ void AgentRuntime::handle(const ModelTurn &turn)
         }
         history_.append(toolResponse(api_, call.id, bounded(result.output)));
         notify(Kind::ToolFinished, result.detail.isEmpty() ? result.output.value("error").toString() : result.detail,
-               definition ? call.name : "未开放的工具");
+               definition ? call.name : "未开放的工具", result.important);
         if (generation != generation_)
             return;
     }

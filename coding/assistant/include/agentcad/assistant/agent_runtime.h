@@ -11,6 +11,7 @@ struct ToolExecution
     QJsonObject output;
     QString detail;
     bool pending = false;
+    bool important = false;
 };
 
 struct AgentEvent
@@ -26,6 +27,7 @@ struct AgentEvent
     Kind kind;
     QString text;
     QString tool;
+    bool important = false;
 };
 
 /// 与画布和脚本引擎无关。每次 start 对应一条用户消息，可暂停多次，每次确认只消费一个调用。
@@ -48,7 +50,7 @@ public:
 private:
     void post();
     void handle(const ModelTurn &turn);
-    void notify(AgentEvent::Kind kind, const QString &text, const QString &tool = {});
+    void notify(AgentEvent::Kind kind, const QString &text, const QString &tool = {}, bool important = false);
     void fail(const QString &message);
 
     ChatClient client_{nullptr};

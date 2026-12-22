@@ -12,6 +12,7 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QTabWidget>
+#include <QUuid>
 #include <QVBoxLayout>
 #include <stdexcept>
 
@@ -171,7 +172,6 @@ assistant::Connection AssistantPanel::connection() const
     return config;
 }
 
-/// 取消正在进行的连接测试并恢复测试按钮状态。
 void AssistantPanel::stopTest()
 {
     if (!testing_)
@@ -179,60 +179,67 @@ void AssistantPanel::stopTest()
     probe_.cancel();
     testing_ = false;
     test_->setText("测试连接");
+    testTools_->setEnabled(true);
     testResult_->setText("已取消测试。");
 }
 
-/// 向配置的网关发送固定问候，验证连接和回复格式。
-void AssistantPanel::testConnection()
+void AssistantPanel::testConnection(bool checkTools)
 {
     if (testing_)
         return stopTest();
     if (!consent_->isChecked())
     {
-        testResult_->setText("请先勾选发送授权。测试仅发送固定问候，不读取图纸。");
+        testResult_->setText("请先勾选发送授权。测试只使用合成数据。");
         return;
     }
+
     using namespace assistant;
     testing_ = true;
     test_->setText("取消测试");
+    testTools_->setEnabled(false);
     testResult_->setText("正在等待网关回复…");
-    // 结束连接测试，恢复按钮文字并显示结果。
-    // 参数 message 为要显示的测试结果。
-    auto finish = [this](const QString &message)
+    // 探针只有一个不访问文档的虚拟工具。随机校验码仅通过工具结果传递，可发现只支持聊天的代理。
+    const auto nonce = QUuid::createUuid().toString(QUuid::Id128).left(12);
+    probe_.event = [this, checkTools, nonce](const AgentEvent &event)
     {
+        using Kind = AgentEvent::Kind;
+        if (event.kind != Kind::Completed && event.kind != Kind::Failed)
+            return;
         testing_ = false;
         test_->setText("测试连接");
-        testResult_->setText(message);
+        testTools_->setEnabled(true);
+        if (event.kind == Kind::Failed)
+            testResult_->setText(event.text);
+        else if (checkTools)
+            testResult_->setText(event.text.contains(nonce) ? "工具测试成功 · 已验证函数调用和结果回传。"
+                                                            : "未验证工具回传，请检查模型和网关的函数调用支持。");
+        else
+            testResult_->setText("连接成功 · " + event.text.simplified().left(80));
     };
     try
     {
-        const auto config = connection();
-        const auto api = apiForEndpoint(resolveEndpoint(config.endpoint));
-        probe_.post(config,
-                    agentRequest(api, config.model, "请简短回答。", {QJsonObject{{"role", "user"}, {"content", "你好，请用一句简短的中文回应。"}}}),
-                    // 连接测试返回后优先呈现网络错误，成功时解析并显示简短的答复。
-                    // 参数 body 为网关响应正文，error 为客户端生成的错误提示，成功时为空。
-                    [finish, api](const QByteArray &body, const QString &error)
-                    {
-                        if (!error.isEmpty())
-                            return finish(error);
-                        try
-                        {
-                            const auto turn = parseModelTurn(api, body);
-                            if (!turn.calls.isEmpty())
-                                return finish("测试连接时不允许调用工具。");
-                            const auto text = turn.text.simplified();
-                            finish("连接成功 · " + text.left(80) + (text.size() > 80 ? "…" : ""));
-                        }
-                        catch (const std::exception &e)
-                        {
-                            finish(QString::fromUtf8(e.what()));
-                        }
-                    });
+        ToolRegistry registry;
+        QString prompt = "你好，请用一句简短的中文回应。";
+        if (checkTools)
+        {
+            prompt = "请调用一次 cad_probe，收到工具返回值后只回答其中的 code 字段。";
+            registry.add(
+                {"cad_probe", "返回本次测试的校验码。", {{"type", "object"}, {"properties", QJsonObject{}}, {"additionalProperties", false}}});
+        }
+        probe_.start(
+            connection(), "请遵循用户要求进行连通性测试。", {QJsonObject{{"role", "user"}, {"content", prompt}}}, registry,
+            [nonce](const QString &, const QJsonObject &args)
+            {
+                if (!args.isEmpty())
+                    throw std::runtime_error("测试工具不接受任何参数。");
+                return ToolExecution{{{"ok", true}, {"code", nonce}}, {}};
+            },
+            checkTools ? 2 : 1);
     }
     catch (const std::exception &e)
     {
-        finish(QString::fromUtf8(e.what()));
+        stopTest();
+        testResult_->setText(QString::fromUtf8(e.what()));
     }
 }
 
@@ -396,13 +403,18 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     consent_->setObjectName("ai.consent");
     layout->addWidget(consent_);
     test_ = button("test", "测试连接");
-    layout->addWidget(test_);
-    auto *hint = label("测试将向网关发送一次固定问候，可能产生费用。");
+    testTools_ = button("testTools", "测试工具调用");
+    auto *probes = new QHBoxLayout;
+    probes->addWidget(test_);
+    probes->addWidget(testTools_);
+    layout->addLayout(probes);
+    auto *hint = label("连接测试发送一次问候。工具测试最多请求两次，用随机校验码验证回传，不读取图纸。");
     layout->addWidget(hint);
     testResult_ = label({});
     testResult_->setObjectName("ai.testResult");
     layout->addWidget(testResult_);
-    connect(test_, &QPushButton::clicked, this, &AssistantPanel::testConnection);
+    connect(test_, &QPushButton::clicked, this, [this] { testConnection(false); });
+    connect(testTools_, &QPushButton::clicked, this, [this] { testConnection(true); });
     // 按当前接口地址推断请求协议，并显示实际请求路径。
     const auto showRoute = [this, route]
     {

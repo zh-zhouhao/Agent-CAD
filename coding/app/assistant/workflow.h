@@ -21,7 +21,13 @@ public:
     };
     std::function<void(State, const QString &)> notify;
     /// 显示工具调用摘要。工具结果仍由 Runtime 负责裁剪，内部方案不进入消息区。
-    std::function<void(const QString &, const QString &)> trace;
+    enum class Trace
+    {
+        Optional,
+        LocalResult,
+        Applied
+    };
+    std::function<void(Trace, const QString &, const QString &)> trace;
     std::function<void()> configure;
 
     using ConnectionProvider = std::function<assistant::Connection()>;

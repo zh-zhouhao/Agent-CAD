@@ -59,7 +59,7 @@ private:
     /// 组装当前连接配置，并按需取得已保存的密钥。
     assistant::Connection connection() const;
     /// 向配置的网关发送固定问候，验证连接和回复格式。
-    void testConnection();
+    void testConnection(bool checkTools);
     /// 取消正在进行的连接测试并恢复测试按钮状态。
     void stopTest();
     /// 构建模型地址、密钥、授权和连接测试界面。
@@ -69,7 +69,7 @@ private:
     QPointer<Canvas> bound_;
     GatewayKey keys_;
     AssistantWorkflow flow_;
-    assistant::ChatClient probe_{nullptr};
+    assistant::AgentRuntime probe_;
     bool testing_ = false;
     QVector<assistant::Entry> entries_;
     QTabWidget *tabs_, *settings_;
@@ -80,7 +80,7 @@ private:
     QLineEdit *endpoint_, *model_, *key_;
     QLabel *rule_, *status_, *target_, *testResult_;
     QComboBox *source_, *scope_;
-    QPushButton *locate_, *send_, *confirm_, *cancel_, *test_;
+    QPushButton *locate_, *send_, *confirm_, *cancel_, *test_, *testTools_;
     QCheckBox *consent_, *chatOnly_, *allowMutations_, *showTools_, *shareDetails_;
     QSpinBox *maxTurns_;
 };
