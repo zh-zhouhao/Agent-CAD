@@ -106,7 +106,9 @@ cad.ops.execute("ZOOM_EXTENTS")
 
 ### AI 助手
 
-按 **Ctrl+Shift+I**。在新图发送「画圆，圆心 (50,30)，半径 15」，确认后再发送「把这个圆的半径减半」。本地工具支持这两步。其他任务可在 **设置 → 模型连接** 配置网关。
+按 **Ctrl+Shift+I**，在 **设置 → 模型连接** 填写网关和模型，勾选授权后依次点 **测试连接**、**测试工具调用**。助手把每条消息交给模型，模型按需查询图纸、测量选中实体或提出修改方案。你可以说「画一个圆，圆心 (50,30)，直径 30」，确认后继续问「如果半径减半，面积会变成多少？先算给我看」。
+
+改图前会显示预览，只有点击 **确认执行** 才会写入。选中两个三维实体后，可以直接问「两者有干涉吗？最小间距是多少？」。详见[配置、数据范围与工具扩展](docs/09_CAD内置AI助手与知识库.md)。
 
 ![助手预览半径修改，确认后复核](docs/assets/readme/ai-assistant.gif)
 
@@ -122,7 +124,8 @@ cad.ops.execute("ZOOM_EXTENTS")
 flowchart TD
     UI["Qt 工作区 · CAD 命令栏"] --> Session["Session · 选择集与命令"]
     Scripts["控制台 · 脚本 · 插件"] --> SDK["cad · CPython · pybind11"]
-    Assistant["AI 助手 · 本地规则 · 模型网关"] --> Tools["工具校验 · 预览与确认"]
+    Assistant["AI 助手 · 模型网关"] <--> Runtime["多轮工具调用"]
+    Runtime <--> Tools["工具校验 · 预览与确认"]
     Tools --> SDK
     SDK --> Session
     Session --> Document["OCCT Document · 事务与撤销"]

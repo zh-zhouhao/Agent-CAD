@@ -9,7 +9,7 @@
 | 工作场景 | 入口 | 结果 |
 | --- | --- | --- |
 | 实体建模 | [mounting_plate_3d.py](examples/mounting_plate_3d.py) | 拉伸轮廓、四次差集切孔、切换等轴测，见[三维接口说明](../docs/10_三维实体建模与Python接口.md) |
-| 助手复核 | [assistant_holes.py](examples/assistant_holes.py) → Ctrl+Shift+I → 设置 → 知识库与规则 → EX-FLANGE-08 | 本地预览，确认后修正两个孔和原表三格，一次撤销 |
+| 助手复核 | [assistant_holes.py](examples/assistant_holes.py) → Ctrl+Shift+I → 设置 → 知识库与规则 → EX-FLANGE-08 | 配置模型后发送「修正孔位并制表」，确认后修正两个孔和原表三格，一次撤销 |
 | 法兰孔系 | [FLANGE](plugins/flange/plugin.json) → [CENTERMARKS、HOLETABLE](plugins/hole_tools/plugin.json) | 框选默认法兰，后两条命令分别填孔径 14，得到 8 组十字和 8 行孔位 |
 | 机械出图 | [stepped_shaft.py](examples/stepped_shaft.py) → [sheet_frame.py](examples/sheet_frame.py) | 五段阶梯轴、左端视图、尺寸、A3 横向图框和标题栏 |
 | 办公家具 | [office_plan.py](examples/office_plan.py) → [BLOCKCOUNT、BLOCKTAG](plugins/block_tools/plugin.json) | 统计 4 个工位和 6 把会议椅，框选后按空间顺序编号 |
@@ -18,7 +18,7 @@
 
 ## 助手如何复用 Python
 
-[本机短句和追问](cad/_assistant_intents.py) 能识别“画个圆”“圆心 (50,30)”“直径 30”等连续输入。[调度器](cad/_assistant.py) 分开处理读图、预览和确认执行。[几何工具](cad/_assistant_geometry.py) 负责定位对象、测量、校验和事务复核。网关可提出预定义动作和结构化参数，不能直接执行脚本或指定句柄。
+模型通过[工具目录](cad/_agent_tools.py)选择查询或修改方案。工具定义与参数校验使用同一份字段表，宿主仅将 `output` 发回模型。预览、对象引用和确认快照留在本机。[孔位检查](cad/_assistant.py)和[几何工具](cad/_assistant_geometry.py)负责计算、写入及事务复核。
 
 绘图复用 `cad.draw`，编辑可调用 `cad.ops.execute` 的 `RADIUS`、`MOVE` 和 `COPY`。孔位表与 HOLETABLE 插件共用 [hole_table.py](cad/hole_table.py)。对象代理只在当前宿主命令内有效。连续对话保留的是宿主验证过的图纸版本和对象标识，每次操作重新读取几何。最终写入前重算方案，在事务内回读核对。
 
