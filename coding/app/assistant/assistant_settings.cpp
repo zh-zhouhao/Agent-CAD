@@ -10,6 +10,7 @@
 #include <QPlainTextEdit>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
 #include <stdexcept>
@@ -72,31 +73,16 @@ QWidget *AssistantPanel::knowledgeTab()
     rule_->setStyleSheet("color:#b4c9df;background:#1b2632;padding:7px;");
     box->addWidget(rule_);
 
-    box->addWidget(label("在本机运行"));
-    auto *actions = new QHBoxLayout;
-    localIntent_ = new QComboBox;
-    localIntent_->setObjectName("ai.intent");
-    localIntent_->addItem("仅检查", "check");
-    localIntent_->addItem("修正孔", "repair");
-    localIntent_->addItem("仅制表", "table");
-    localIntent_->addItem("修正并制表", "repair_table");
-    localIntent_->setToolTip("仅决定本地预览的操作。模型根据任务文字提出方案。");
-    actions->addWidget(localIntent_, 1);
-    local_ = button("local", "本地预览");
-    local_->setToolTip("按左侧模式和当前规则在本地运行，不发送任务文字");
-    actions->addWidget(local_);
-    box->addLayout(actions);
-    box->addWidget(label("本地检查不调用模型。结果会显示在对话中，修改需另行确认。也可以直接在对话中输入“检查孔位”。"));
+    box->addWidget(label("模型可读取选定规则的尺寸要求。检查和修改均使用当前范围，模型不能切换规范。"));
     box->addStretch();
-    // 通过本地入口启动任务，无需发起模型请求。
-    connect(local_, &QPushButton::clicked, this, [this] { start(false); });
     connect(query, &QLineEdit::returnPressed, search, &QPushButton::click);
-    for (auto *combo : {source_, scope_, localIntent_})
+    for (auto *combo : {source_, scope_})
         connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
                 // 放弃当前助手任务，刷新所选图元说明。
                 [this]
                 {
                     cancel();
+                    flow_.resetConversation();
                     describe();
                 });
     connect(open, &QPushButton::clicked, this,
@@ -109,11 +95,11 @@ QWidget *AssistantPanel::knowledgeTab()
                     load(file);
             });
     connect(search, &QPushButton::clicked, this,
-            // 用查询框或当前任务文本检索规则，并提示找不到唯一结果的情况。
+            // 仅用设置页的查询框检索规则，并提示找不到唯一结果的情况。
             [this, query]
             {
                 cancel();
-                const int index = assistant::retrieve(entries_, query->text().trimmed().isEmpty() ? task_->toPlainText() : query->text());
+                const int index = assistant::retrieve(entries_, query->text());
                 source_->setCurrentIndex(index);
                 if (index < 0)
                     rule_->setText("没有匹配的唯一规则，请从列表中选择。");
@@ -222,16 +208,20 @@ void AssistantPanel::testConnection()
     {
         const auto config = connection();
         const auto api = apiForEndpoint(resolveEndpoint(config.endpoint));
-        probe_.post(config, request(config.model, "你好，请用一句简短的中文回应。", Stage::Chat, {}, api),
+        probe_.post(config,
+                    agentRequest(api, config.model, "请简短回答。", {QJsonObject{{"role", "user"}, {"content", "你好，请用一句简短的中文回应。"}}}),
                     // 连接测试返回后优先呈现网络错误，成功时解析并显示简短的答复。
                     // 参数 body 为网关响应正文，error 为客户端生成的错误提示，成功时为空。
-                    [finish](const QByteArray &body, const QString &error)
+                    [finish, api](const QByteArray &body, const QString &error)
                     {
                         if (!error.isEmpty())
                             return finish(error);
                         try
                         {
-                            const auto text = parse(Stage::Chat, body).message.simplified();
+                            const auto turn = parseModelTurn(api, body);
+                            if (!turn.calls.isEmpty())
+                                return finish("测试连接时不允许调用工具。");
+                            const auto text = turn.text.simplified();
                             finish("连接成功 · " + text.left(80) + (text.size() > 80 ? "…" : ""));
                         }
                         catch (const std::exception &e)
@@ -256,6 +246,26 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
     chatOnly_ = new QCheckBox("仅对话，不读取或修改图纸");
     chatOnly_->setObjectName("ai.chatOnly");
     layout->addWidget(chatOnly_);
+    allowMutations_ = new QCheckBox("允许 Agent 提出图纸修改方案");
+    allowMutations_->setObjectName("ai.allowMutations");
+    allowMutations_->setChecked(true);
+    allowMutations_->setToolTip("关闭后仍可读图和回答问题，模型不能生成修改方案。");
+    layout->addWidget(allowMutations_);
+    shareDetails_ = new QCheckBox("本次允许发送查询到的坐标和图层名");
+    shareDetails_->setObjectName("ai.shareDetails");
+    layout->addWidget(shareDetails_);
+    showTools_ = new QCheckBox("显示工具调用过程");
+    showTools_->setObjectName("ai.showTools");
+    showTools_->setChecked(true);
+    layout->addWidget(showTools_);
+    auto *agentOptions = new QFormLayout;
+    maxTurns_ = new QSpinBox;
+    maxTurns_->setObjectName("ai.maxTurns");
+    maxTurns_->setRange(1, 16);
+    maxTurns_->setValue(8);
+    maxTurns_->setToolTip("限制单次任务的模型循环次数，防止异常工具调用持续运行。");
+    agentOptions->addRow("最大 Agent 轮数", maxTurns_);
+    layout->addLayout(agentOptions);
     auto *form = new QFormLayout;
     // 创建设置输入框。修改内容时取消当前请求并清空对话上下文。
     // 参数 id 为对象名后缀，name 为表单标签，hint 为输入框占位提示。
@@ -317,6 +327,9 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
         settings.setIniCodec("UTF-8");
         endpoint_->setText(settings.value("assistant/endpoint").toString());
         model_->setText(settings.value("assistant/model").toString());
+        maxTurns_->setValue(settings.value("assistant/max_turns", 8).toInt());
+        allowMutations_->setChecked(settings.value("assistant/allow_mutations", true).toBool());
+        showTools_->setChecked(settings.value("assistant/show_tools", true).toBool());
     }
     refreshKey();
     connect(forget, &QPushButton::clicked, this,
@@ -353,6 +366,9 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
                 settings.setIniCodec("UTF-8");
                 settings.setValue("assistant/endpoint", endpoint_->text().trimmed());
                 settings.setValue("assistant/model", model_->text().trimmed());
+                settings.setValue("assistant/max_turns", maxTurns_->value());
+                settings.setValue("assistant/allow_mutations", allowMutations_->isChecked());
+                settings.setValue("assistant/show_tools", showTools_->isChecked());
                 settings.sync();
                 if (settings.status() != QSettings::NoError)
                 {
@@ -373,8 +389,9 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
                 refreshKey();
                 notice->setText("已保存配置。" + notice->text());
             });
-    layout->addWidget(label("本地短句不联网。其余请求发送本次输入、最近 6 轮联网问答和对象统计，孔位检查最多请求两次。"
-                            "仅对话不带图纸统计。不会自动上传工程文件、图层名、坐标、句柄或规则原文。请勿输入敏感内容。"));
+    layout->addWidget(label("每条消息都发给模型，可携带最近 6 轮问答。读图模式按需发送统计、测量结果和规则数值。"
+                            "坐标和图层名须额外授权。不会自动发送文件、实体句柄或预览快照。请勿输入敏感内容。"
+                            "每轮请求可能计费，改图需逐次确认。"));
     consent_ = new QCheckBox("允许向当前网关发送上述内容");
     consent_->setObjectName("ai.consent");
     layout->addWidget(consent_);
@@ -400,6 +417,7 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
             {
                 key_->clear();
                 consent_->setChecked(false);
+                shareDetails_->setChecked(false);
                 testResult_->clear();
                 showRoute();
                 refreshKey();
@@ -409,15 +427,27 @@ QWidget *AssistantPanel::modelTab(const QString &preferences)
             [this]
             {
                 consent_->setChecked(false);
+                shareDetails_->setChecked(false);
                 testResult_->clear();
             });
     connect(key_, &QLineEdit::textChanged, testResult_, &QLabel::clear);
+    for (auto *option : {allowMutations_, shareDetails_})
+        connect(option, &QCheckBox::toggled, this,
+                [this]
+                {
+                    cancel();
+                    flow_.resetConversation();
+                });
+    connect(chatOnly_, &QCheckBox::toggled, this, [this] { shareDetails_->setChecked(false); });
+    connect(maxTurns_, QOverload<int>::of(&QSpinBox::valueChanged), this, [this] { cancel(); });
     connect(consent_, &QCheckBox::toggled, this,
             // 发送授权变化时取消当前流程，重置与原授权关联的对话和测试状态。
             [this]
             {
                 cancel();
                 flow_.resetConversation();
+                if (!consent_->isChecked())
+                    shareDetails_->setChecked(false);
                 testResult_->clear();
             });
     layout->addStretch();

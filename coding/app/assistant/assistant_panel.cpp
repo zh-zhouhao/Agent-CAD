@@ -7,6 +7,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QSpinBox>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTextBlockFormat>
@@ -149,7 +150,6 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
         const bool canCancel = preview || state == State::Waiting;
         cancel_->setVisible(canCancel);
         cancel_->setEnabled(canCancel);
-        local_->setEnabled(idle);
         test_->setEnabled(idle);
         status_->setText(idle      ? (chatOnly_->isChecked() ? "仅对话  ·  不读取图纸" : "Enter 发送  ·  Shift + Enter 换行")
                          : preview ? "尚未写入"
@@ -162,6 +162,12 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
         settings_->setCurrentIndex(0);
         tabs_->setCurrentIndex(1);
         testResult_->setText("请核对网关并勾选发送授权，返回对话后重试。");
+    };
+    flow_.trace = [this](const QString &speaker, const QString &message)
+    {
+        const bool applied = speaker == "已执行并复核";
+        if (applied || showTools_->isChecked())
+            appendMessage(applied ? speaker : "工具 · " + speaker, message, applied ? QColor("#7be8ba") : QColor("#d5b8ff"));
     };
     connect(tabs_, &QTabWidget::currentChanged, this,
             // 切换对话与设置页面时同步确认、取消和连接测试状态。
@@ -208,7 +214,8 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
                 cancel();
                 flow_.resetConversation();
                 settings_->setTabEnabled(1, !chat);
-                local_->setVisible(!chat);
+                allowMutations_->setEnabled(!chat);
+                shareDetails_->setEnabled(!chat);
                 examples->setVisible(!chat);
                 title->setText(chat ? "有什么想了解的？" : "想对这张图做什么？");
                 hint->setText(chat ? "仅对话模式不会读取或修改图纸。" : "可以直接提问，或先选中对象再说怎么改。\n改图前会先给你看方案。");
@@ -221,7 +228,7 @@ AssistantPanel::AssistantPanel(Workspace &window, const QString &preferences)
                 flow_.notify(State::Idle, {});
             });
     // 发送按钮启动允许调用模型的助手流程。
-    connect(send_, &QPushButton::clicked, this, [this] { start(true); });
+    connect(send_, &QPushButton::clicked, this, [this] { start(); });
     connect(confirm_, &QPushButton::clicked, this,
             // 由工作流校验预览和图纸状态后提交方案，随后恢复输入焦点。
             [this]
@@ -255,7 +262,7 @@ bool AssistantPanel::eventFilter(QObject *watched, QEvent *event)
         if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) && !(key->modifiers() & Qt::ShiftModifier))
         {
             if (!key->isAutoRepeat() && flow_.state() == State::Idle)
-                start(true);
+                start();
             return true;
         }
     }
@@ -292,22 +299,16 @@ void AssistantPanel::appendMessage(const QString &speaker, const QString &text, 
     output_->ensureCursorVisible();
 }
 
-/// 收集任务、知识规则和用户选择，启动本地或模型工作流。
-/// @param useModel 是否使用配置的模型。
-void AssistantPanel::start(bool useModel)
+/// 收集任务、知识规则和 Agent 配置，启动模型驱动工作流。
+void AssistantPanel::start()
 {
     if (flow_.state() != State::Idle)
         return;
     const auto task = task_->toPlainText().trimmed();
-    if (useModel && (task.isEmpty() || task.size() > 2000))
+    if (task.isEmpty() || task.size() > 2000)
     {
         status_->setText("请输入 1 至 2000 个字符。");
         task_->setFocus();
-        return;
-    }
-    if (!useModel && (chatOnly_->isChecked() || source_->currentIndex() < 0))
-    {
-        rule_->setText("请先选择知识库条目。");
         return;
     }
     stopTest();
@@ -320,18 +321,15 @@ void AssistantPanel::start(bool useModel)
         if (scope_->currentIndex() == 1)
             rule["scope"] = "selection";
     }
-    if (useModel)
-    {
-        lastTask_ = task;
-        task_->clear();
-    }
+    lastTask_ = task;
+    task_->clear();
     focusTask();
-    appendMessage("你", useModel ? task : "本地检查  ·  " + localIntent_->currentText(), QColor("#acbbce"));
+    appendMessage("你", task, QColor("#acbbce"));
     AssistantWorkflow::ConnectionProvider provider;
-    if (useModel)
-        // 每次准备模型请求时读取当前助手连接设置。
-        provider = [this] { return connection(); };
-    flow_.start(rule, task, provider, localIntent_->currentData().toString(), chatOnly_->isChecked(), consent_->isChecked());
+    // 每次准备模型请求时读取当前助手连接设置。
+    provider = [this] { return connection(); };
+    flow_.start(rule, task, provider,
+                {consent_->isChecked(), chatOnly_->isChecked(), allowMutations_->isChecked(), shareDetails_->isChecked(), maxTurns_->value()});
 }
 
 /// 取消连接测试和当前助手任务，清理预览。

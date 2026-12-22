@@ -12,6 +12,7 @@ class QTextEdit;
 class QLabel;
 class QPushButton;
 class QCheckBox;
+class QSpinBox;
 
 namespace agentcad
 {
@@ -53,9 +54,8 @@ private:
     QWidget *settingsPage(const QString &preferences);
     /// 展示当前所选规则的适用范围和孔位尺寸摘要。
     void describe();
-    /// 收集任务、知识规则和用户选择，启动本地或模型工作流。
-    /// @param useModel 是否使用配置的模型。
-    void start(bool useModel);
+    /// 收集任务、知识规则和 Agent 配置，启动模型驱动工作流。
+    void start();
     /// 组装当前连接配置，并按需取得已保存的密钥。
     assistant::Connection connection() const;
     /// 向配置的网关发送固定问候，验证连接和回复格式。
@@ -79,8 +79,9 @@ private:
     QString lastTask_;
     QLineEdit *endpoint_, *model_, *key_;
     QLabel *rule_, *status_, *target_, *testResult_;
-    QComboBox *source_, *scope_, *localIntent_;
-    QPushButton *locate_, *send_, *local_, *confirm_, *cancel_, *test_;
-    QCheckBox *consent_, *chatOnly_;
+    QComboBox *source_, *scope_;
+    QPushButton *locate_, *send_, *confirm_, *cancel_, *test_;
+    QCheckBox *consent_, *chatOnly_, *allowMutations_, *showTools_, *shareDetails_;
+    QSpinBox *maxTurns_;
 };
 } // namespace agentcad
