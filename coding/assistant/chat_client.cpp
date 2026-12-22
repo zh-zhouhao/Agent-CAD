@@ -179,12 +179,12 @@ void ChatClient::post(const Connection &connection, const QJsonObject &payload, 
                 QString error;
                 if (reply->property("timeout").toBool())
                     error = "请求超时，请检查网络或模型服务";
-                else if (reply->property("oversize").toBool() || reply->bytesAvailable() > limit)
+                else if (reply->property("oversize").toBool() || body.size() > limit)
                     error = "模型响应超过 256 KiB";
                 else if (status != 200 || reply->error() != QNetworkReply::NoError)
                     error = failure(status, reply->error());
                 QByteArray response = body;
-                if (error.isEmpty() && stream)
+                if (error.isEmpty() && stream && !body.trimmed().startsWith('{'))
                 {
                     response = completedResponse(body);
                     if (response.isEmpty())

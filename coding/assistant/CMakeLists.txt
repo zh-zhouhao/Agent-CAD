@@ -4,11 +4,15 @@ find_package(Qt5Network CONFIG REQUIRED)
 add_library(cad_assistant STATIC
     include/agentcad/assistant/chat_client.h
     include/agentcad/assistant/agent_protocol.h
+    include/agentcad/assistant/agent_runtime.h
     include/agentcad/assistant/knowledge.h
+    include/agentcad/assistant/tool_registry.h
 
     chat_client.cpp
     agent_protocol.cpp
+    agent_runtime.cpp
     knowledge.cpp
+    tool_registry.cpp
 )
 add_library(Agent-CAD::Assistant ALIAS cad_assistant)
 
