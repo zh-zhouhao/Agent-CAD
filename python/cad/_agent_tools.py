@@ -67,9 +67,10 @@ def _describe(context, args):
     report = host.dispatch("assistant_plan", dict(intent="describe", args=args, focus=context["focus"]))
     # 本机完整显示结果。只有用户额外授权时才发送精确坐标和图层名。
     detail = report["detail"]
-    if topic == "drawing" or context["details"] or (field in ("半径", "直径", "长度", "周长", "面积")
-                                                    and detail.startswith(field + " ") and "\n" not in detail):
-        data = {"measurement": detail}
+    if "measurement" in report:
+        data = report["measurement"]
+    elif topic == "drawing" or context["details"]:
+        data = {"description": detail}
     else:
         data = {"displayed_locally": True, "note": "已在本机展示。未授权坐标与图层明细，可改查单项尺寸。"}
         if topic == "selection":

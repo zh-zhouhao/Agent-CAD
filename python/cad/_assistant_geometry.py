@@ -106,33 +106,36 @@ def _describe_one(e):
 
 
 def _measure(obj, field):
-    # 针对具体问题只回答所问的量。所有值均从当前版本的几何读取。
+    """仅显式的数值结果可进入普通测量通道。展示文案、图层与坐标单独处理。"""
+    if not field:
+        return dict(detail=_describe_one(obj))
     if field == "图层":
-        return f"所在图层为“{obj.layer}”。"
-    if obj.planar and obj.type == "CIRCLE":
+        return dict(detail=f"所在图层为“{obj.layer}”。")
+    if not obj.planar:
+        raise ToolInputError("请改用三维实体检查或选择二维平面对象。")
+    value = None
+    if obj.type == "CIRCLE":
         r = obj.radius
-        if field in ("圆心", "圆心坐标"):
-            return f"圆心 {_xy(obj.center)}。"
+        if field == "圆心":
+            return dict(detail=f"圆心 {_xy(obj.center)}。")
         value = {"半径": r, "直径": 2*r, "周长": 2*pi*r, "面积": pi*r*r}.get(field)
-        if value is not None:
-            return f"{field} {value:.10g}。"
-    if obj.planar and obj.type == "LINE" and field == "长度":
-        return f"长度 {dist(obj.start, obj.end):.10g}。"
-    if obj.planar and obj.type == "POLYLINE" and field in ("长度", "周长"):
-        if field == "周长" and not obj.closed:
-            return "这条多段线未闭合，无法确定周长。"
-        return f"{field} {_path_length(obj):.10g}。"
-    if obj.planar and obj.type == "POLYLINE" and field == "面积":
-        if not obj.closed:
-            return "这条多段线未闭合，不能直接确定面积。"
-        # 相对首个顶点计算有向面积，避免大坐标下的抵消误差。
-        pts = obj.points
-        x, y = pts[0]
-        area = sum((a[0]-x)*(b[1]-y) - (b[0]-x)*(a[1]-y) for a, b in zip(pts, pts[1:]))
-        return f"闭合轮廓的代数面积绝对值为 {abs(area)/2:.10g}。"
-    if field in ("面积", "周长") and obj.type != "POLYLINE":
-        return "请指定圆或闭合的直线段多段线。"
-    return _describe_one(obj)
+    elif obj.type == "LINE" and field == "长度":
+        value = dist(obj.start, obj.end)
+    elif obj.type == "POLYLINE" and field in ("长度", "周长", "面积"):
+        if field != "长度" and not obj.closed:
+            raise ToolInputError("多段线未闭合，无法确定面积或周长。")
+        if field == "面积":
+            # 以首个顶点为原点，避免大坐标下的抵消误差。
+            pts = obj.points
+            x, y = pts[0]
+            area = sum((a[0]-x)*(b[1]-y) - (b[0]-x)*(a[1]-y) for a, b in zip(pts, pts[1:]))
+            value = abs(area) / 2
+        else:
+            value = _path_length(obj)
+    if value is None:
+        raise ToolInputError("该对象不支持指定的测量项，请更换目标或查询属性。")
+    label = "闭合轮廓的代数面积绝对值为" if field == "面积" and obj.type == "POLYLINE" else field
+    return dict(detail=f"{label} {value:.10g}。", measurement={field: value})
 
 
 def _describe(doc, topic, focus, field):
@@ -162,7 +165,7 @@ def _describe(doc, topic, focus, field):
         obj = _resolve(doc, focus, "circle" if topic == "circle" else "auto")
     else:
         raise ToolInputError("请选择图纸、图层、选集或单个对象进行查询。")
-    return dict(detail=_measure(obj, field), focus=str(obj.id))
+    return dict(_measure(obj, field), focus=str(obj.id))
 
 
 def _shape(e):
@@ -318,7 +321,9 @@ def dispatch(doc, action, data):
 
     # 写入前根据实时对象重算。句柄只在宿主和 Python 间传递，不能经 JSON 浮点数舍入。
     source = (str(obj.id), obj.type, obj.layer, before) if obj else None
-    stamp = json.dumps([intent, data["args"], source, after, name, create],
+    # Qt 的 JSON 往返会把 15.0 写作 15。几何数字统一为 double，避免直径换算后误判方案失效。
+    canonical = {key: float(v) if type(v) in (int, float) else v for key, v in data["args"].items()}
+    stamp = json.dumps([intent, canonical, source, after, name, create],
                        sort_keys=True, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
     if action == "assistant_plan":
         # 缩小圆时定位范围应同时容纳原圆和预览圆，便于直接比较。
