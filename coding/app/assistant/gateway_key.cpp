@@ -1,5 +1,4 @@
 #include "assistant/gateway_key.h"
-#include "workspace/profile.h"
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <Windows.h>
@@ -46,17 +45,7 @@ QString GatewayKey::target(const QString &endpoint) const
     // 凭据名不区分大小写，URL 路径却可能区分。摘要保留端口及完整路径差异，
     // 同时让 /v1 和自动补全后的同一聊天接口共用密钥。摘要不含任何密钥材料。
     const auto id = QCryptographicHash::hash(profile_ + '\0' + url.toEncoded(), QCryptographicHash::Sha256).toHex();
-    // 旧工作区的读、写、忘记走同一凭据名，不复制密钥，也不跨配置目录回退。
-    const char *prefix = CAD_PRODUCT_NAME;
-    for (const char *name : legacyProfileNames)
-    {
-        if (profile_.endsWith("/" + QByteArray(name).toLower() + "/workspace.ini"))
-        {
-            prefix = name;
-            break;
-        }
-    }
-    return QString::fromLatin1(prefix) + "/Assistant/v1/" + QString::fromLatin1(id);
+    return QStringLiteral(CAD_PRODUCT_NAME "/Assistant/v1/") + QString::fromLatin1(id);
 }
 
 /// 查询当前端点的凭据状态，按需读取密钥。

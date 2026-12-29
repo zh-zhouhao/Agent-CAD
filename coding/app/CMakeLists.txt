@@ -19,7 +19,6 @@ add_library(cad_workspace STATIC
     assistant/panel_widgets.h
 
     # 主窗口、文档与停靠面板
-    workspace/profile.h
     workspace/command_line.cpp
     workspace/inspector.cpp
     workspace/recovery.cpp
@@ -88,8 +87,6 @@ target_link_libraries(cad_workspace
     PRIVATE
         Agent-CAD::Assistant
         ads::qtadvanceddocking-qt5
-        absl::flat_hash_map
-        absl::strings
         Advapi32
 )
 

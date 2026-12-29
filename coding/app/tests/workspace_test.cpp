@@ -1,5 +1,4 @@
 #include "ui/theme.h"
-#include "workspace/profile.h"
 #include "workspace/workspace.h"
 #include <DockAreaWidget.h>
 #include <DockManager.h>
@@ -30,30 +29,26 @@
 
 namespace agentcad
 {
-/// 验证应用更名后继续使用已有工作区配置和恢复目录。
-TEST(DesktopStartup, PreservesExistingWorkspaceAndRecoveryAcrossRename)
+/// 工作区只加载当前配置，旁边的设置和恢复文件保持原样。
+TEST(DesktopStartup, KeepsWorkspaceFilesIsolated)
 {
     QTemporaryDir root;
     ASSERT_TRUE(root.isValid());
     EXPECT_EQ(QApplication::applicationName(), QStringLiteral("Agent-CAD"));
     const QDir current(root.filePath(CAD_PRODUCT_NAME));
-    const QDir previous(root.filePath(legacyProfileNames[0]));
-    const QDir legacy(root.filePath(legacyProfileNames[1]));
-    EXPECT_EQ(workspaceProfile(current.path()).path(), current.path());
-    ASSERT_TRUE(legacy.mkpath("recovery/drawing"));
-    EXPECT_EQ(workspaceProfile(current.path()).path(), legacy.path());
-    ASSERT_TRUE(legacy.rmdir("recovery/drawing"));
-    ASSERT_TRUE(QFile(legacy.filePath("workspace.ini")).open(QIODevice::WriteOnly));
-    EXPECT_EQ(workspaceProfile(current.path()).path(), legacy.path());
-    // 新目录只有空壳时仍须找到恢复图。两个旧版本同时存在时按版本优先，不混用配置。
-    ASSERT_TRUE(current.mkpath("."));
-    ASSERT_TRUE(previous.mkpath("recovery/drawing"));
-    EXPECT_EQ(workspaceProfile(current.path()).path(), previous.path());
-    ASSERT_TRUE(previous.rmdir("recovery/drawing"));
-    ASSERT_TRUE(QFile(previous.filePath("workspace.ini")).open(QIODevice::WriteOnly));
-    EXPECT_EQ(workspaceProfile(current.path()).path(), previous.path());
-    ASSERT_TRUE(QFile(current.filePath("workspace.ini")).open(QIODevice::WriteOnly));
-    EXPECT_EQ(workspaceProfile(current.path()).path(), current.path());
+    const QDir other(root.filePath("other"));
+    ASSERT_TRUE(other.mkpath("recovery/drawing"));
+    const auto settings = other.filePath("workspace.ini");
+    QSettings(settings, QSettings::IniFormat).setValue("grid", false);
+    Workspace window(current.filePath("recovery"));
+    window.loadPreferences(current.filePath("workspace.ini"));
+    const auto *grid = window.findChild<QAction *>("action.grid");
+    ASSERT_TRUE(grid);
+    EXPECT_TRUE(grid->isChecked());
+    ASSERT_TRUE(window.close());
+    EXPECT_TRUE(QFile::exists(current.filePath("workspace.ini")));
+    EXPECT_FALSE(QSettings(settings, QSettings::IniFormat).value("grid", true).toBool());
+    EXPECT_TRUE(other.exists("recovery/drawing"));
 }
 
 /// 验证桌面三维菜单和二维交互工具之间的切换。

@@ -14,7 +14,6 @@ add_library(cad_core STATIC
 add_library(Agent-CAD::Core ALIAS cad_core)
 
 target_include_directories(cad_core PUBLIC include)
-target_link_libraries(cad_core PRIVATE absl::strings)
 set_target_properties(cad_core PROPERTIES FOLDER "Agent-CAD/Core")
 
 if(BUILD_TESTING)

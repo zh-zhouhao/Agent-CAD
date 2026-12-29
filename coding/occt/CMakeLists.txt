@@ -38,17 +38,14 @@ target_link_libraries(cad_occt
         # 几何与拓扑
         TKernel
         TKMath
-        TKG2d
         TKG3d
         TKGeomBase
         TKBRep
-        TKGeomAlgo
         TKTopAlgo
 
         # 基本体与布尔运算
         TKPrim
         TKBO
-        TKBool
 
         # 消隐、网格与 STEP 交换
         TKHLR

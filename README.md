@@ -4,7 +4,7 @@
 
 Agent-CAD 是一个面向工程设计的可编程桌面 CAD 平台。项目以 Qt 5 构建桌面工作区，以 Open CASCADE 处理三维实体，以 CPython 和 pybind11 提供 Python 二次开发能力，并将绘图录制、插件和 AI 助手接入同一套文档事务。
 
-> 当前说明对应 `main-occt` 技术预览分支。该分支使用 Open CASCADE，不依赖 ODA。工程文件为 `.agcad`，三维交换格式为 STEP，当前不提供 DWG 读写。
+> 当前说明对应 `main-occt` 技术预览分支。工程文件为 `.agcad`，三维交换格式为 STEP。
 
 ## 1. 项目能力
 
@@ -68,7 +68,7 @@ cad.ops.execute("ZOOM_EXTENTS")
 - CPython 3.13 x64，包含头文件和导入库
 - Git，能够初始化仓库子模块
 
-OCCT、Qt、Abseil、GoogleTest 和 pybind11 由 vcpkg 管理。首次配置会安装依赖，OCCT 不需要单独下载 SDK。
+vcpkg 在首次配置时安装 OCCT、Qt 5、Qt Advanced Docking System 和 pybind11 头文件。默认启用测试，同时安装 GoogleTest。
 
 ### 3.2 构建命令
 
@@ -95,6 +95,7 @@ git submodule update --init --recursive
 
 ```text
 coding/core       跨模块值类型、编辑数据、空间几何和快照
+coding/storage    文件身份、暂存、备份和安全替换
 coding/occt       文档、TopoDS 实体、事务历史、视口和 STEP
 coding/commands   原生命令、选集、当前层和编辑批次
 coding/python     CPython 嵌入、pybind11 绑定和宿主回调
@@ -103,10 +104,11 @@ coding/app        Qt 工作区、画布、停靠面板、脚本、录制器和�
 python/cad        Python SDK、控制台、插件接口和操作注册表
 python/plugins    业务插件
 python/examples   可运行脚本案例
-knowledge         可版本化的示例规则库
+knowledge         AI 助手随程序加载的二维孔位检查规则和维护说明
+docs              操作指南、工程架构、开发文档和面试知识库
 ```
 
-核心依赖方向是 `app → commands/python/assistant → occt/core`。Python 和模型服务不能直接操作 OCCT 数据库，所有修改都必须经过宿主上下文和文档事务。
+原生命令的调用路径是 `app → commands → occt`。`coding/occt` 封装 Open CASCADE，使用 `core` 的编辑数据和 `storage` 的文件发布能力。工作区动态加载 `cad_python.dll`，并负责把 AI 助手的工具调用交给脚本控制器。脚本与原生命令共用宿主的文档事务。
 
 ## 5. 文档入口
 
@@ -117,9 +119,10 @@ knowledge         可版本化的示例规则库
 3. [宿主操作与工作区](docs/02_宿主操作与验证记录.md) · [工作区与界面架构](docs/03_工程工作区操作与界面架构.md)
 4. [二维绘图](docs/04_二维绘图编辑与Python接口.md) · [三维建模](docs/10_三维实体建模与Python接口.md)
 5. [Python 控制台](docs/05_Python交互控制台.md) · [插件案例](docs/08_Python插件与脚本案例.md)
-6. [绘图录制](docs/06_绘图录制与Python模板.md) · [AI 助手](docs/09_CAD内置AI助手与知识库.md)
+6. [绘图录制](docs/06_绘图录制与Python模板.md) · [AI 助手](docs/09_CAD内置AI助手与知识库.md) · [孔位规则维护](knowledge/README.md)
 7. [AI 操作注册和调用树](docs/14_AI助手工具注册与源码调用链.md)
 8. [构建路线](docs/12_三维CAD功能缺口与建设路线.md) · [三维软件结构对比](docs/13_三维软件工程结构对比_Blender_FreeCAD_OrcaSlicer.md)
+9. [项目面试知识库](docs/15_项目面试知识库.md)
 
 ## 6. 操作预览
 
@@ -140,4 +143,4 @@ knowledge         可版本化的示例规则库
 
 ## 8. 许可证与第三方组件
 
-发布或分发前，请分别核对 Qt、Open CASCADE、CPython、pybind11、Abseil 和其他第三方组件的许可证。OCCT 的许可证文本随 vcpkg 安装目录提供。本仓库当前没有声明独立的项目许可证。
+发布或分发前，请分别核对 Qt、Qt Advanced Docking System、Open CASCADE、CPython、pybind11 和其他第三方组件的许可证。OCCT 的许可证文本随 vcpkg 安装目录提供。本仓库当前没有声明独立的项目许可证。

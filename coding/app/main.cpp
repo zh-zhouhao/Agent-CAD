@@ -1,7 +1,7 @@
 #include "ui/theme.h"
-#include "workspace/profile.h"
 #include "workspace/workspace.h"
 #include <QApplication>
+#include <QDir>
 #include <QMessageBox>
 #include <QScreen>
 #include <QStandardPaths>
@@ -19,7 +19,7 @@ int main(int argc, char **argv)
     const bool check = app.arguments().value(1) == "--check-startup";
     try
     {
-        const auto profile = agentcad::workspaceProfile(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
+        const QDir profile(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
         agentcad::Workspace window(profile.filePath("recovery"));
         // 初次启动为标题栏和任务栏留出空间。已有工作区由 restoreGeometry 按显示器恢复。
         if (const auto *screen = app.primaryScreen())

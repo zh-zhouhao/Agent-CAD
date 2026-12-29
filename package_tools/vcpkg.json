@@ -6,9 +6,13 @@
   "dependencies": [
     "qt5-base",
     "qt-advanced-docking-system",
-    "abseil",
-    "gtest",
     "pybind11-headers",
     "opencascade"
-  ]
+  ],
+  "features": {
+    "tests": {
+      "description": "Build the Agent-CAD test suite",
+      "dependencies": ["gtest"]
+    }
+  }
 }

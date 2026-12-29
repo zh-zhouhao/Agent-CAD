@@ -2,12 +2,6 @@
 #include "scripting/python_console.h"
 #include "ui/icons.h"
 #include "workspace/workspace.h"
-// MSVC 在实例化 Abseil 的哈希探测模板时误报不可达分支，仅在第三方头文件内调整。
-#pragma warning(push)
-#pragma warning(disable : 4702)
-#include <absl/container/flat_hash_map.h>
-#include <absl/strings/str_cat.h>
-#pragma warning(pop)
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -25,6 +19,9 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <algorithm>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
 
 namespace agentcad
 {
@@ -32,7 +29,6 @@ using ui::Glyph;
 using ui::icon;
 
 // 同一动作只注册一次。工具栏、菜单、状态栏引用同一个 QAction，快捷键和可用性不会分叉。
-// 稳定 ID 与显示语言解耦，Abseil 容器局限在桌面实现内，不穿过 SDK 或 Python DLL 边界。
 class ActionRegistry final : public QObject
 {
 public:
@@ -48,8 +44,8 @@ public:
     {
         auto *item = menu->addAction(icon(glyph), label);
         if (!items_.emplace(id, item).second)
-            throw std::logic_error(absl::StrCat("Duplicate desktop action: ", id));
-        item->setObjectName(QString::fromStdString(absl::StrCat("action.", id)));
+            throw std::logic_error(std::string("Duplicate desktop action: ") + id);
+        item->setObjectName(QStringLiteral("action.") + QString::fromUtf8(id));
         item->setShortcut(key);
         item->setToolTip(key.isEmpty() ? label : label + "  (" + key.toString(QKeySequence::NativeText) + ")");
         return item;
@@ -63,7 +59,7 @@ public:
     }
 
 private:
-    absl::flat_hash_map<std::string, QAction *> items_;
+    std::unordered_map<std::string, QAction *> items_;
 };
 
 /// 创建菜单、工具栏、快捷键和状态栏开关，并绑定行为。

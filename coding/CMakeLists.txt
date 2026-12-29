@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.25)
 
+# vcpkg 在 project() 阶段安装依赖，需要提前确定是否构建测试。
+option(BUILD_TESTING "Build the testing tree." ON)
+if(BUILD_TESTING)
+    list(APPEND VCPKG_MANIFEST_FEATURES tests)
+endif()
+
 # vcpkg 工具链必须在第一次启用编译器之前加载，否则会混用系统 Qt。
 include(cmake/init_path.cmake)
 include(cmake/init_vcpkg.cmake)
@@ -15,7 +21,6 @@ find_package(OpenCASCADE CONFIG REQUIRED NO_DEFAULT_PATH)
 message(STATUS "Agent-CAD kernel: Open CASCADE ${OpenCASCADE_VERSION} from ${OpenCASCADE_DIR}")
 
 find_package(Qt5Core CONFIG REQUIRED)
-find_package(absl CONFIG REQUIRED)
 
 # 绑定模块、桌面调试和集成测试共用同一个 Python 解释器目录。
 find_package(Python3 3.13 EXACT REQUIRED

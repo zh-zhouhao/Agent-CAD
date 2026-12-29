@@ -30,9 +30,10 @@ file(GENERATE
 )
 
 add_custom_target(cad_script_package ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${AGENTCAD_ROOT}/python/cad"
-        "$<TARGET_FILE_DIR:cad_python>/python/cad"
+    COMMAND ${CMAKE_COMMAND}
+        "-DSDK_SOURCE=${AGENTCAD_ROOT}/python/cad"
+        "-DSDK_DESTINATION=$<TARGET_FILE_DIR:cad_python>/python"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/copy_sdk.cmake"
     VERBATIM
 )
 add_dependencies(cad_python cad_script_package)

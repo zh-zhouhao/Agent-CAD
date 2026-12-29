@@ -1,8 +1,8 @@
-#include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <cmath>
 #include <agentcad/core/model_snapshot.h>
+#include <locale>
+#include <sstream>
 
 namespace agentcad
 {
@@ -95,7 +95,10 @@ bool sameGeometry(const EntityInfo &a, const EntityInfo &b)
 /// @param handle 文档内的 64 位句柄。
 std::string formatHandle(Handle handle)
 {
-    return absl::AsciiStrToUpper(absl::StrCat(absl::Hex(handle)));
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << std::uppercase << std::hex << handle;
+    return out.str();
 }
 
 /// 返回标注显示的线性距离、半径或直径。
@@ -179,7 +182,7 @@ std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &
     if (expected.currentLayer != actual.currentLayer)
         return "Current layer changed";
     if (expected.layers.size() != actual.layers.size())
-        return absl::StrCat("Layer count changed from ", expected.layers.size(), " to ", actual.layers.size());
+        return "Layer count changed from " + std::to_string(expected.layers.size()) + " to " + std::to_string(actual.layers.size());
     for (const auto &[name, layer] : expected.layers)
     {
         const auto found = actual.layers.find(name);
@@ -196,20 +199,20 @@ std::string firstDifference(const ModelSnapshot &expected, const ModelSnapshot &
         auto it = actual.blocks.find(name);
         if (it == actual.blocks.end() || b.handle != it->second.handle || b.references != it->second.references ||
             b.attributes != it->second.attributes || !sameCoordinates(b.origin, it->second.origin))
-            return absl::StrCat("Block changed 0x", formatHandle(b.handle));
+            return "Block changed 0x" + formatHandle(b.handle);
     }
     if (expected.entities.size() != actual.entities.size())
-        return absl::StrCat("Model space entity count changed from ", expected.entities.size(), " to ", actual.entities.size());
+        return "Model space entity count changed from " + std::to_string(expected.entities.size()) + " to " + std::to_string(actual.entities.size());
     for (const auto &[handle, entity] : expected.entities)
     {
         const auto found = actual.entities.find(handle);
         if (found == actual.entities.end())
-            return absl::StrCat("Missing entity 0x", formatHandle(handle));
+            return "Missing entity 0x" + formatHandle(handle);
         const auto &other = found->second;
         if (entity.geometry.index() != other.geometry.index() || entity.layer != other.layer || entity.visible != other.visible)
-            return absl::StrCat("Type, layer or visibility changed for entity 0x", formatHandle(handle));
+            return "Type, layer or visibility changed for entity 0x" + formatHandle(handle);
         if (!sameGeometry(entity, other))
-            return absl::StrCat("Geometry changed for entity 0x", formatHandle(handle));
+            return "Geometry changed for entity 0x" + formatHandle(handle);
     }
     return {};
 }

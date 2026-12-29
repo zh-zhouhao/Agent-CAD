@@ -1,5 +1,4 @@
 #include "assistant/assistant_panel.h"
-#include "workspace/profile.h"
 #include "workspace/workspace.h"
 #include <DockManager.h>
 #include <DockWidget.h>
@@ -554,30 +553,21 @@ struct TemporaryGatewayKey
 };
 } // namespace
 
-/// 验证复用较早的工作区时仍可找到对应的保存密钥。
-TEST(DesktopStartup, KeepsSavedKeyWhenReusingAnEarlierWorkspace)
+/// 同名配置文件位于不同目录时，保存和删除凭据互不影响。
+TEST(DesktopStartup, KeepsGatewayKeysIsolatedByWorkspaceDirectory)
 {
-    // 不依赖绘图内核，只用临时工作区中的合成凭据验证升级和目录隔离。
-    for (const char *profileName : legacyProfileNames)
-    {
-        QTemporaryDir dir;
-        ASSERT_TRUE(dir.isValid());
-        const QDir legacy(dir.filePath(profileName));
-        ASSERT_TRUE(legacy.mkpath("."));
-        const auto file = legacy.filePath("workspace.ini");
-        ASSERT_TRUE(QFile(file).open(QIODevice::WriteOnly));
-        const QString url = "https://gateway.invalid/upgrade/v1";
-        TemporaryGatewayKey guard{GatewayKey(file), url};
-        ASSERT_TRUE(guard.store.save(url, "synthetic-upgrade").isEmpty());
-        const auto fresh = dir.filePath(CAD_PRODUCT_NAME);
-        const GatewayKey restored(workspaceProfile(fresh).filePath("workspace.ini"));
-        QByteArray key;
-        EXPECT_EQ(restored.read(url, &key), GatewayKey::State::Saved);
-        EXPECT_TRUE(key == "synthetic-upgrade");
-        EXPECT_EQ(GatewayKey(QDir(fresh).filePath("workspace.ini")).read(url), GatewayKey::State::Missing);
-        EXPECT_TRUE(restored.forget(url));
-        EXPECT_EQ(guard.store.read(url), GatewayKey::State::Missing);
-    }
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString url = "https://gateway.invalid/profile/v1";
+    TemporaryGatewayKey current{GatewayKey(dir.filePath(CAD_PRODUCT_NAME "/workspace.ini")), url};
+    TemporaryGatewayKey other{GatewayKey(dir.filePath("other/workspace.ini")), url};
+    ASSERT_TRUE(other.store.save(url, "synthetic-other").isEmpty());
+    EXPECT_EQ(current.store.read(url), GatewayKey::State::Missing);
+    ASSERT_TRUE(current.store.save(url, "synthetic-current").isEmpty());
+    ASSERT_TRUE(current.store.forget(url));
+    QByteArray key;
+    EXPECT_EQ(other.store.read(url, &key), GatewayKey::State::Saved);
+    EXPECT_TRUE(key == "synthetic-other");
 }
 
 /// 验证密钥按工作区及解析后的地址隔离，并拒绝无效更新。

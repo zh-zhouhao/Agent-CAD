@@ -9,19 +9,21 @@
 ```mermaid
 flowchart LR
     App["app\nQt 工作区"] --> Commands["commands\nSession 与编辑批次"]
-    App --> Python["python\nCPython 宿主"]
+    App -. 动态加载 .-> Python["python\nCPython 宿主"]
     App --> Assistant["assistant\nAgent Runtime"]
-    Commands --> Core["core\n值对象与几何"]
+    Commands --> Drafting["cad_drafting\n绘图计划"]
+    Drafting --> Core["core\n值对象与几何"]
     Commands --> OCCT["occt\nDocument 与实体"]
-    Python --> SDK["python/cad\nSDK 与插件"]
-    Assistant --> Python
-    App --> Storage["storage\n文件发布"]
+    Python --> Core
+    Python --> Drafting
+    OCCT --> Storage["storage\n文件发布"]
     OCCT --> Core
 ```
 
 | 层 | 责任 | 不能做什么 |
 | --- | --- | --- |
 | `coding/core` | 定义跨模块值类型、编辑请求和快照 | 不创建 Qt 窗口，不直接管理文件 |
+| `coding/storage` | 管理文件来源、暂存、备份和发布 | 不解释图纸几何和拓扑 |
 | `coding/occt` | 管理模型、拓扑、事务、撤销、视口和 STEP | 不解析用户命令，不依赖 Python |
 | `coding/commands` | 把命令参数变成编辑请求，维护选集和当前层 | 不持有 UI 控件 |
 | `coding/python` | 把 C++ 能力暴露给 Python，分派宿主请求 | 不绕过文档事务 |
