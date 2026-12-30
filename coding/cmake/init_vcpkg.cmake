@@ -40,8 +40,8 @@ set(CMAKE_TOOLCHAIN_FILE "${vcpkg_dir}/scripts/buildsystems/vcpkg.cmake"
 set(VCPKG_TARGET_TRIPLET "${VCPKG_TRIPLET_NAME}" CACHE STRING "目标 triplet")
 set(VCPKG_MANIFEST_DIR "${PKG_TOOL_PATH}" CACHE PATH "vcpkg.json 所在路径")
 
-# 已有构建目录可能带有共享安装树的旧缓存，必须在载入工具链前切换到本工程的安装目录。
-set(VCPKG_INSTALLED_DIR "${VCPKG_INSTALLED_ROOT}" CACHE PATH "OCCT 宿主依赖安装树" FORCE)
+# 在载入工具链前用当前 triplet 的安装路径覆盖旧缓存。
+set(VCPKG_INSTALLED_DIR "${VCPKG_INSTALLED_ROOT}" CACHE PATH "vcpkg 依赖安装目录" FORCE)
 
 # 每次从子模块路径重新设置端口列表，清除旧构建目录缓存的失效端口路径。
 set(VCPKG_OVERLAY_TRIPLETS "${overlay}/triplets" CACHE PATH "自定义 triplet")

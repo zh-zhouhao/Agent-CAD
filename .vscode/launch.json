@@ -12,11 +12,11 @@
       "environment": [
         {
           "name": "PATH",
-          "value": "${env:LOCALAPPDATA}/Programs/Python/Python313;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/bin;${env:PATH}"
+          "value": "${env:LOCALAPPDATA}/Programs/Python/Python313;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh/x64-windows-md-zh/debug/bin;${env:PATH}"
         },
         {
           "name": "QT_PLUGIN_PATH",
-          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/plugins"
+          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh/x64-windows-md-zh/debug/plugins"
         }
       ]
     },
@@ -34,11 +34,11 @@
       "environment": [
         {
           "name": "PATH",
-          "value": "${env:LOCALAPPDATA}/Programs/Python/Python313;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/bin;${env:PATH}"
+          "value": "${env:LOCALAPPDATA}/Programs/Python/Python313;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh/x64-windows-md-zh/debug/bin;${env:PATH}"
         },
         {
           "name": "QT_PLUGIN_PATH",
-          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/plugins"
+          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh/x64-windows-md-zh/debug/plugins"
         },
         {
           "name": "AGENTCAD_PY_DEBUG",
@@ -72,11 +72,11 @@
       "environment": [
         {
           "name": "PATH",
-          "value": "${env:LOCALAPPDATA}/Programs/Python/Python313;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/bin;${env:PATH}"
+          "value": "${env:LOCALAPPDATA}/Programs/Python/Python313;${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh/x64-windows-md-zh/debug/bin;${env:PATH}"
         },
         {
           "name": "QT_PLUGIN_PATH",
-          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh-occt/x64-windows-md-zh/debug/plugins"
+          "value": "${workspaceFolder}/3rd/vcpkg/vcpkg_installed-x64-windows-md-zh/x64-windows-md-zh/debug/plugins"
         },
         {
           "name": "AGENTCAD_PY_DEBUG",
